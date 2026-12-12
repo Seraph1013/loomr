@@ -345,55 +345,64 @@ export function Chat(props) {
   const onDragOver = (e) => { if (!canAttach() || !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!drag()) setDrag(true); };
   const onDragLeave = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); };
   const onDrop = (e) => { if (!canAttach() || !hasFiles(e)) return; e.preventDefault(); setDrag(false); composer?.addFiles(e.dataTransfer.files); };
+  // The bar over the conversation. On a phone the first row already names the project (☰ opens the drawer), so this one only shows
+  // when it has something to do: 2+ live agents to switch, the local session's claude | agy + New, or a lost link to report.
+  const lost = createMemo(() => stale() || (mode() === "local" && chat.link === "error"));
+  const bar = createMemo(() => !props.phone || lost() || (herdr() ? orch.list.length > 1 : mode() === "local" && Boolean(chat.repo)));
   const faceOf = (t) => { const n = orchName()[t] ?? "", k = kind(); return k && n.startsWith(k + " · ") ? n.slice(k.length + 3) : n; };
 
   return (
     <section ref={(el) => (section = el)} aria-label="Orch chat" data-chat-mode={mode()} data-orch={herdr() ? orch.terminal : undefined}
       onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
       <Show when={drag()}><div data-dropzone class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl bg-sheet/85 text-[13px] text-ink-2 shadow-[inset_0_0_0_1.25px_var(--hair-2)] backdrop-blur-[1px]"><ImagePlus class="mr-2 size-4" />Drop images to attach</div></Show>
-      <div class="flex h-13 min-w-0 shrink-0 items-center gap-1 overflow-x-hidden px-3 lg:px-4">
-        {props.lead}
-        <Select label="Project" value={chat.repo} onChange={(v) => chat.pick(v)} placeholder="Pick a project" options={names().map((n) => ({ value: n, label: n }))}
-          class="h-8 max-w-[40%] min-w-0 shrink bg-transparent px-2 text-[13.5px] font-[560] text-ink hover:bg-soft max-lg:h-9" />
-        <span aria-hidden="true" class="shrink-0 text-ink-4 max-sm:hidden">/</span>
-        <Show when={kind()}>{(k) => <span data-chat-kind class="shrink-0 px-1 text-[13px] font-[620] tracking-[0.03em] text-ink max-sm:hidden">{k()}</span>}</Show>
-        <div class="ml-1 flex min-w-0 flex-1 items-center justify-end gap-2.5">
-          <Switch>
-            <Match when={herdr()}>
-              {/* Live top-level Herdr agents of this repo, real ORCHs first: one soft capsule each, the picked one raised. 3+ of them on a
-                  phone scroll sideways inside this lane (ml-auto keeps a short row right-aligned and a long one scrollable from its start). */}
-              <div data-orch-lane class="no-scrollbar flex min-w-0 flex-1 overflow-x-auto overscroll-x-contain max-sm:-mr-3 max-sm:pr-3">
-                <div role="radiogroup" aria-label="Live agents" class="seg mr-auto shrink-0 whitespace-nowrap max-sm:mr-0 max-sm:ml-auto">
-                  <For each={orch.list} keyed={(o) => o.terminal}>{(o) => (
-                    <button type="button" role="radio" aria-checked={orch.terminal === o().terminal ? "true" : "false"} data-orch-pick={o().terminal}
-                      title={(o().name || o().terminal) + (o().cwd ? " · " + o().cwd : "") + (o().guarded ? " · guarded" : "")}
-                      aria-label={orchName()[o().terminal]} onClick={() => orch.select(o().terminal)} class="seg-btn">{faceOf(o().terminal)}</button>
+      <Show when={bar()}>
+        <div data-chat-bar class="flex h-13 min-w-0 shrink-0 items-center gap-1 overflow-x-hidden px-3 lg:px-4">
+          {props.lead}
+          {/* The rail picks the project; only while it is folded does the bar carry a picker. */}
+          <Show when={props.picker}>
+            <Select label="Project" value={chat.repo} onChange={(v) => chat.pick(v)} placeholder="Pick a project" options={names().map((n) => ({ value: n, label: n }))}
+              class="h-8 max-w-[40%] min-w-0 shrink bg-transparent px-2 text-[13.5px] font-[560] text-ink hover:bg-soft" />
+            <span aria-hidden="true" class="shrink-0 text-ink-4">/</span>
+          </Show>
+          <Show when={kind()}>{(k) => <span data-chat-kind class="shrink-0 px-1 text-[13px] font-[620] tracking-[0.03em] text-ink max-sm:hidden">{k()}</span>}</Show>
+          <div class="ml-1 flex min-w-0 flex-1 items-center justify-end gap-2.5">
+            <Switch>
+              <Match when={herdr()}>
+                {/* Live top-level Herdr agents of this repo, real ORCHs first: one soft capsule each, the picked one raised. 3+ of them on a
+                    phone scroll sideways inside this lane, up to the screen's edge unless the status sits there. */}
+                <div data-orch-lane class={cn("no-scrollbar flex min-w-0 flex-1 overflow-x-auto overscroll-x-contain", !lost() && "max-sm:-mr-3 max-sm:pr-3")}>
+                  <div role="radiogroup" aria-label="Live agents" class="seg mr-auto shrink-0 whitespace-nowrap">
+                    <For each={orch.list} keyed={(o) => o.terminal}>{(o) => (
+                      <button type="button" role="radio" aria-checked={orch.terminal === o().terminal ? "true" : "false"} data-orch-pick={o().terminal}
+                        title={(o().name || o().terminal) + (o().cwd ? " · " + o().cwd : "") + (o().guarded ? " · guarded" : "")}
+                        aria-label={orchName()[o().terminal]} onClick={() => orch.select(o().terminal)} class="seg-btn">{faceOf(o().terminal)}</button>
+                    )}</For>
+                  </div>
+                </div>
+              </Match>
+              <Match when={mode() === "local"}>
+                <div role="radiogroup" aria-label="Orch agent" class="seg mr-auto shrink-0">
+                  <For each={AGENTS}>{(a) => (
+                    <button type="button" role="radio" aria-checked={chat.agent === a ? "true" : "false"} disabled={!chat.repo}
+                      onClick={() => a !== chat.agent && setAsk({ title: "Switch to " + a + "?", description: "Clears the current " + chat.repo + " chat and starts a new " + a + " session.", run: () => chat.reset(a) })}
+                      class="seg-btn disabled:cursor-not-allowed">{a}</button>
                   )}</For>
                 </div>
-              </div>
-            </Match>
-            <Match when={mode() === "local"}>
-              <div role="radiogroup" aria-label="Orch agent" class="seg mr-auto shrink-0">
-                <For each={AGENTS}>{(a) => (
-                  <button type="button" role="radio" aria-checked={chat.agent === a ? "true" : "false"} disabled={!chat.repo}
-                    onClick={() => a !== chat.agent && setAsk({ title: "Switch to " + a + "?", description: "Clears the current " + chat.repo + " chat and starts a new " + a + " session.", run: () => chat.reset(a) })}
-                    class="seg-btn disabled:cursor-not-allowed">{a}</button>
-                )}</For>
-              </div>
-            </Match>
-          </Switch>
-          <span data-chat-status class="hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-[560] text-ink-2 sm:inline-flex"
-            title={stale() ? "Herdr " + orch.terminal + " · retrying · " + orch.error : herdr() ? "Herdr " + orch.terminal + " · " + (orch.status ?? "live") : chat.link}>
-            <span class={cn("dot", link()[0])} /><span>{link()[1]}</span>
-          </span>
-          <Show when={mode() === "local"}>
-            <Button variant="ghost" size="xs" disabled={!chat.repo} class="h-7.5 shrink-0 rounded-lg px-2.5 whitespace-nowrap max-lg:h-9"
-              onClick={() => setAsk({ title: "New session?", description: "Clears the " + chat.repo + " chat and starts a new session.", run: () => chat.reset() })}>
-              <SquarePen class="size-3.5" /><span class="max-sm:sr-only">New</span>
-            </Button>
-          </Show>
+              </Match>
+            </Switch>
+            <span data-chat-status class={cn("shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-[560] text-ink-2 sm:inline-flex", lost() ? "inline-flex" : "hidden")}
+              title={stale() ? "Herdr " + orch.terminal + " · retrying · " + orch.error : herdr() ? "Herdr " + orch.terminal + " · " + (orch.status ?? "live") : chat.link}>
+              <span class={cn("dot", link()[0])} /><span>{link()[1]}</span>
+            </span>
+            <Show when={mode() === "local"}>
+              <Button variant="ghost" size="xs" disabled={!chat.repo} class="h-7.5 shrink-0 rounded-lg px-2.5 whitespace-nowrap max-lg:h-9"
+                onClick={() => setAsk({ title: "New session?", description: "Clears the " + chat.repo + " chat and starts a new session.", run: () => chat.reset() })}>
+                <SquarePen class="size-3.5" /><span class="max-sm:sr-only">New</span>
+              </Button>
+            </Show>
+          </div>
         </div>
-      </div>
+      </Show>
 
       <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <ScrollArea ref={(el) => { viewEl = el; scroller.viewport(el); }} class="fade-y min-h-0 min-w-0 flex-1">

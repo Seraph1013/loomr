@@ -158,8 +158,10 @@ export default function App() {
     </Show>
   );
   const chatThreads = createMemo(() => (feed.all()?.threads ?? []).filter((t) => t.repo === chat.repo));
-  const chatView = () => <Chat chat={chat} orch={orch} threads={chatThreads()} events={feed.all()?.events ?? {}} act={act} repos={d()?.repos ?? []} quote={quote()} onQuoted={() => setQuote(null)} lead={expandBtn()} />;
+  const chatView = () => <Chat chat={chat} orch={orch} threads={chatThreads()} events={feed.all()?.events ?? {}} act={act} repos={d()?.repos ?? []} quote={quote()} onQuoted={() => setQuote(null)} lead={expandBtn()} phone={!wide()} picker={wide() && !sideOpen()} />;
   const center = () => <Show when={focus()} keyed fallback={chatView()}>{(id) => <WorkerView id={id} data={feed.all()} onBack={() => setFocus(null)} act={act} lead={expandBtn()} />}</Show>;
+  // The phone's one project label: over the Chat the project it talks to (the scope may be All), elsewhere the scope.
+  const here = () => (tab() === "chat" && !focus() && chat.repo) || feed.repo() || "All";
   const themeBtn = () => (
     <button type="button" class="icon-btn max-lg:size-10" onClick={() => theme.toggle()} aria-label={theme.dark() ? "Light mode" : "Dark mode"} title={theme.dark() ? "Light mode" : "Dark mode"}>
       <Show when={theme.dark()} fallback={<Moon />}><Sun /></Show>
@@ -201,12 +203,12 @@ export default function App() {
         <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overflow-x-hidden">
           <div class="flex h-13 min-w-0 shrink-0 items-center gap-2 px-3">
             <button type="button" aria-label="Open workspaces" title="Workspaces" onClick={() => setDrawer(true)}
-              class="flex h-10 min-w-0 flex-1 basis-0 cursor-pointer items-center gap-2 rounded-[10px] px-1.5 text-left text-[14px] font-[620] text-ink transition-colors hover:bg-soft">
-              <Menu class="size-[18px] shrink-0 text-ink-2" /><span class="min-w-0 truncate">{feed.repo() || "All"}</span>
-              <Show when={(d()?.repos ?? []).some((r) => r.blocked > 0)}><span class="dot red" /></Show>
+              class="flex h-10 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 rounded-[10px] px-1.5 text-left text-[14px] font-[620] text-ink transition-colors hover:bg-soft">
+              <span class="relative flex shrink-0"><Menu class="size-[18px] text-ink-2" /><Show when={(d()?.repos ?? []).some((r) => r.blocked > 0)}><span class="dot red absolute -top-0.5 -right-1" /></Show></span>
+              <span data-here class="min-w-0 truncate">{here()}</span>
             </button>
             <TabsList class="shrink-0">{TABS.map((t) => <Trigger t={t} />)}</TabsList>
-            <div class="flex min-w-0 flex-1 basis-0 justify-end">{themeBtn()}</div>
+            <div class="flex flex-[1_0_2.5rem] justify-end">{themeBtn()}</div>
           </div>
           <Show when={tab() === "chat"} fallback={<Board />}>
             <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden rounded-t-[16px] bg-sheet shadow-[var(--shadow)]">{center()}</div>

@@ -3,6 +3,7 @@
 // answers blocked cards (including long-copy options), snoozes 1d/3d with auto-rebound, quotes a thread into the ORCH composer,
 // filters Threads by search, quotes a message inline (hover Quote / selection pill → "Re" chip → a minimal Re [HH:MM] "anchor" — text send),
 // asserts zero horizontal overflow / zero right-edge clipping / zero bounding-box overlap at 1440px, 1280px, 1080px, 1040px, 390px, 375px, 360px and 320px,
+// the Chat bar: no project picker on a phone or beside an open rail, no bar at all over a phone's lone session,
 // card footers whole inside their cards, and paper-and-ink only (no blue anywhere; a tiny red / green status dot is the one hue),
 // sticks the chat to the bottom only while the reader is there (a ↓ pill otherwise; each capsule and tab keeps its scroll),
 // grows the composer to ~5 lines then scrolls inside, shows a send at once (a failed one keeps an inline Retry),
@@ -1068,6 +1069,30 @@ try {
     await greyIs(tree, "t9", "a worker of the other workspace");
     if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("the scope did not follow the worker");
   });
+  await step("Chat bar, desktop: the project picker shows only while the rail is folded and still switches projects; capsules and status stay either way", async () => {
+    const pane = tree.locator('section[aria-label="Orch chat"]'), bar = pane.locator("[data-chat-bar]"), picker = pane.getByLabel("Project", { exact: true });
+    const kept = async (when) => {
+      await bar.getByRole("radiogroup", { name: "Live agents" }).waitFor();
+      if (!(await bar.locator("[data-chat-status]").isVisible())) throw new Error(when + ": the status left the bar");
+      await assertNoOverflow(tree); await assertInkOnly(tree, when); await assertAllWhite(tree, when);
+    };
+    await rail.locator("[data-orchestrator], [data-terminal='t1']").first().click();
+    await tree.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
+    if (await picker.count()) throw new Error("a project picker beside the open rail");
+    await kept("rail open");
+    await tree.getByLabel("Collapse sidebar").click();
+    await picker.waitFor();
+    if ((await picker.inputValue()) !== "alpha") throw new Error("the picker reads " + (await picker.inputValue()));
+    await kept("rail folded");
+    await picker.selectOption("beta");
+    await tree.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
+    await picker.selectOption("alpha");
+    await tree.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
+    await tree.screenshot({ path: join(out, "desktop-chat-bar-folded.png") });
+    await tree.getByLabel("Expand sidebar").click();
+    await tree.locator('[data-cols="3"]').waitFor();
+    if (await picker.count()) throw new Error("the picker stayed after the rail opened");
+  });
   await step("rail: the folded left column survives a reload, and so does the unfolded one", async () => {
     await tree.getByLabel("Collapse sidebar").click();
     await tree.locator('[data-cols="2"]').waitFor();
@@ -1685,6 +1710,53 @@ try {
     await phone.setViewportSize({ width: 390, height: 844 });
   });
 
+  await step("phone Chat bar: gone over a lone session (the chat starts at the top), back as Retrying while the feed fails, back with the capsules at 2+, never a project picker", async () => {
+    HC_ORCH.terminals = HC.terminals.filter((t) => !["t2", "t2qm", "t11"].includes(t.address)); // alpha keeps t1 and its workers
+    await new Promise((r) => setTimeout(r, 1600));
+    const p = await open({ url: baseOrch, viewport: { width: 390, height: 844 }, colorScheme: "light", isMobile: true, hasTouch: true });
+    const pane = p.locator('section[aria-label="Orch chat"]'), bar = pane.locator("[data-chat-bar]"), status = bar.locator("[data-chat-status]");
+    const top = () => pane.evaluate((el) => Math.round(el.querySelector("[data-scroll-viewport]").getBoundingClientRect().top - el.getBoundingClientRect().top));
+    const clean = async (when) => {
+      if (await p.getByLabel("Project", { exact: true }).count()) throw new Error(when + ": a project picker on the phone");
+      await assertNoOverflow(p); await assertInkOnly(p, when); await assertAllWhite(p, when);
+    };
+    const cut = () => bar.evaluate((el) => { const s = el.querySelector("[data-chat-status]").getBoundingClientRect(); return el.scrollWidth > el.clientWidth + 1 || s.width <= 0 || s.right > innerWidth; });
+    try {
+      await p.getByRole("tab", { name: /Chat/ }).click();
+      await p.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
+      await pane.getByText("收到：手机上接着问").waitFor();
+      if (await bar.count()) throw new Error("a bar over a lone session");
+      if ((await top()) !== 0) throw new Error("the chat starts " + (await top()) + "px down");
+      if ((await p.locator("[data-here]").innerText()).trim() !== "alpha") throw new Error("the top row does not name the chat's project: " + (await p.locator("[data-here]").innerText()));
+      const clipped = await p.locator("[data-here]").evaluate((el) => { const t = el.firstChild, was = t.data, cut = () => el.scrollWidth > el.clientWidth; const a = cut(); t.data = "nawaban"; const b = cut(); t.data = was; return [a, b]; });
+      if (clipped.some(Boolean)) throw new Error("the phone's only project name is cut at 390px beside the Inbox count: alpha, nawaban " + clipped);
+      if ((await p.getByLabel("Ask Orch").getAttribute("placeholder")) !== "Message ORCH · agy…") throw new Error("the composer does not name the session");
+      for (const w of [375, 360, 320, 390]) { await p.setViewportSize({ width: w, height: 844 }); await clean(w + " lone session"); }
+      await p.waitForTimeout(300);
+      await p.screenshot({ path: join(out, "phone-chat-lone-session.png") });
+      feedDown = "flockbook-modfeed timed out after 15000ms";
+      await status.filter({ hasText: "Retrying" }).waitFor({ timeout: 8000 });
+      await clean("390 retrying");
+      await p.setViewportSize({ width: 320, height: 844 });
+      if (await cut()) throw new Error("Retrying is cut at 320px");
+      feedDown = null;
+      await bar.waitFor({ state: "detached", timeout: 8000 });
+      HC_ORCH.terminals = HC.terminals;
+      await new Promise((r) => setTimeout(r, 1600));
+      await p.reload();
+      await pane.getByRole("radio", { name: "Session · claude" }).waitFor();
+      for (const w of [320, 390]) { await p.setViewportSize({ width: w, height: 844 }); await assertPhoneCapsules(p, w); await clean(w + " capsules"); }
+      await p.screenshot({ path: join(out, "phone-chat-capsules.png") });
+      await pane.getByRole("radio", { name: "Session · claude" }).click();
+      await p.locator('[data-chat-mode="herdr"][data-orch="t2"]').waitFor();
+      feedDown = "flockbook-modfeed timed out after 15000ms";
+      await pane.getByText("只看").waitFor();
+      await status.filter({ hasText: "Retrying" }).waitFor({ timeout: 8000 });
+      await p.setViewportSize({ width: 320, height: 844 });
+      if (await cut()) throw new Error("Retrying is cut beside the capsules at 320px");
+    } finally { feedDown = null; HC_ORCH.terminals = HC.terminals; await p.context().close(); }
+  });
+
   await step("a failing modfeed poll keeps the conversation: no 'Herdr feed unavailable' under it, a quiet Retrying status, Live again after", async () => {
     const p = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" }), pane = p.locator('section[aria-label="Orch chat"]');
     await p.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
@@ -1875,6 +1947,34 @@ try {
     await assertNoOverflow(local);
     await local.mouse.move(0, 0);
     await local.screenshot({ path: join(out, "desktop-fallback-chat.png") });
+  });
+  await step("phone, local /api/chat/* session: the bar keeps claude | agy and New, a lost stream reads Reconnecting, whole at 320px, no project picker", async () => {
+    const p = await open({ url: baseLocal, viewport: { width: 390, height: 844 }, colorScheme: "light", isMobile: true, hasTouch: true });
+    const bar = p.locator('section[aria-label="Orch chat"] [data-chat-bar]');
+    const whole = async (when) => {
+      if (await p.getByLabel("Project", { exact: true }).count()) throw new Error(when + ": a project picker on the phone");
+      const bad = await bar.evaluate((el) => { const rs = [...el.querySelectorAll("button, [data-chat-status]")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0); return el.scrollWidth > el.clientWidth + 1 || rs.some((r, i) => r.right > innerWidth || (i && r.left < rs[i - 1].right - 1)); });
+      if (bad) throw new Error(when + ": the bar's controls are cut or overlap");
+      await assertNoOverflow(p); await assertInkOnly(p, when); await assertAllWhite(p, when);
+    };
+    await p.getByRole("tab", { name: /Chat/ }).click();
+    await p.locator('[data-chat-mode="local"]').waitFor();
+    await bar.getByRole("radio", { name: "claude" }).waitFor();
+    await bar.getByRole("radio", { name: "agy" }).click();
+    await p.getByRole("dialog").getByText("Switch to agy?").waitFor();
+    await p.getByRole("button", { name: "Cancel" }).click();
+    await bar.getByRole("button", { name: "New" }).click();
+    await p.getByRole("dialog").getByText("New session?").waitFor();
+    await p.getByRole("button", { name: "Cancel" }).click();
+    await p.getByRole("dialog").waitFor({ state: "detached" });
+    await whole("390 local");
+    await p.screenshot({ path: join(out, "phone-fallback-chat.png") });
+    // A stream that never opens, without the browser's own network error in the console.
+    await p.addInitScript(() => { window.EventSource = class { static CLOSED = 2; readyState = 0; constructor() { setTimeout(() => this.onerror?.(), 50); } close() {} }; });
+    await p.reload();
+    await bar.locator("[data-chat-status]", { hasText: "Reconnecting" }).waitFor();
+    for (const w of [390, 320]) { await p.setViewportSize({ width: w, height: 844 }); await whole(w + " local reconnecting"); }
+    await p.context().close();
   });
 } finally {
   await browser.close();
