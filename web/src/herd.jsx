@@ -89,7 +89,7 @@ export function Sidebar(props) {
             onClick={() => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); }}>
             <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
             <span data-row-label class="tag">ORCH</span>
-            <span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}</span>
+            <span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}{p.o.tag ? " " + p.o.tag : ""}</span>
           </button>
           <Show when={p.o.workers.length}>
             <button type="button" class="srow-fold" data-fold={key()} aria-expanded={shut() ? "false" : "true"} onClick={() => tree.toggleFold(key())}

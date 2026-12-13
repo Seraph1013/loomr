@@ -1,6 +1,8 @@
 // Pure helpers for the left rail's Workspace tree: no framework, no DOM, so bun test imports them.
 // Every row reads as a human label (ORCH, a thread title, Session, Shell) plus its engine; the raw hc address
 // (t237, t2rb) only ever goes into the row's title tooltip.
+import { orchAgent, repeatTags } from "./orch.js";
+
 export const SHELLS = new Set(["zsh", "bash", "sh", "fish", "nu", "pwsh", "tmux"]);
 const AGENT = { "claude-code": "claude", antigravity: "agy" };
 export const isShell = (t) => !t.thread && SHELLS.has(t.agent);
@@ -27,7 +29,8 @@ export function treeOf(terms) {
 // The rail's directory: Map(repo → { repo, orchs, sessions, away }). `list` is /api/orch/list's answer (the Chat capsules'
 // list); its real ORCHs (leadsOf) are `orchs`, each with its whole subtree as `workers`. A worker stays under the ORCH that
 // runs it even when its thread belongs to another repo: that repo only counts it in `away` ([{ t, repo: where it sits }]).
-// Every other root, with its own subtree, is a session of its repo.
+// Every other root, with its own subtree, is a session of its repo. ORCHs of one repo on the same engine also get `tag`, the
+// "#1"/"#2" of their Chat capsules; a lone one has none.
 export function spacesOf(terms, list = []) {
   const out = new Map(), at = (repo) => out.get(repo) ?? out.set(repo, { repo, orchs: [], sessions: [], away: [] }).get(repo);
   const leads = new Map();
@@ -43,6 +46,10 @@ export function spacesOf(terms, list = []) {
     if (!depth) home = { repo: t.repo, rows: at(t.repo).sessions };
     home.rows.push({ t, depth });
     if (t.repo !== home.repo) at(t.repo).away.push({ t, repo: home.repo });
+  }
+  for (const { orchs } of out.values()) {
+    const tags = repeatTags(orchs.map((o) => ({ terminal: o.id, agent: o.t.agent })), (o) => orchAgent(o.agent));
+    for (const o of orchs) if (tags[o.id]) o.tag = tags[o.id];
   }
   return out;
 }

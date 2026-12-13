@@ -12,13 +12,15 @@ const ASKS = /\u7b49\u4f60[:\uff1a]|\u7b49\u4f60(\u6765)?(\u62cd\u677f|\u5b9a|\u
 export const markerOf = (feedFile, session) => dirname(feedFile) + "/orchestrators/" + session;
 const validSession = (s) => typeof s === "string" && /^[\w:-]{1,128}$/.test(s);
 export const isOrchestrator = (feedFile, session) => validSession(session) && existsSync(markerOf(feedFile, session));
-export function guardedTerminals(feedFile) {
-  const dir = dirname(markerOf(feedFile, "x")), out = new Set();
+// Every readable marker that names its terminal; one without (claude outside a terminal) has no liveness to ask about.
+export function terminalMarkers(feedFile) {
+  const dir = dirname(markerOf(feedFile, "x")), out = [];
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-    try { const t = JSON.parse(readFileSync(dir + "/" + name, "utf8"))?.terminal; if (typeof t === "string" && t) out.add(t); } catch {}
+    try { const m = JSON.parse(readFileSync(dir + "/" + name, "utf8")); if (typeof m?.terminal === "string" && m.terminal) out.push(m); } catch {}
   }
   return out;
 }
+export const guardedTerminals = (feedFile) => new Set(terminalMarkers(feedFile).map((m) => m.terminal));
 export const asksHuman = (text) => typeof text === "string" && ASKS.test(text);
 
 export function isRepoCode(path, home) {

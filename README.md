@@ -50,7 +50,7 @@ loomr orch                         # agy by default (or set LOOMR_ORCH_AGENT)
 loomr orch --agent claude --model opus
 ```
 
-`loomr orch` takes `--agent agy|claude|pi` and `--model <m>`, warm-starts the agent with the repo's L0 brief, and arms the guard for its session (inside a Herdr `hc` terminal; with `--agent claude` anywhere), so the orchestrator splits and dispatches work instead of editing business code. With `claude` it also denies `Edit`, `Write` and `NotebookEdit`.
+`loomr orch` takes `--agent agy|claude|pi` and `--model <m>`, warm-starts the agent with the repo's L0 brief, and arms the guard for its session (inside a Herdr `hc` terminal; with `--agent claude` anywhere), so the orchestrator splits and dispatches work instead of editing business code. With `claude` it also denies `Edit`, `Write` and `NotebookEdit`. One repo has one orchestrator: while another is live there, `loomr orch` refuses and names it; `--force` starts a second one, for a handoff.
 
 **Pick your screen:**
 
@@ -69,7 +69,7 @@ loomr orch --agent claude --model opus
 
 | Command | What it does |
 | --- | --- |
-| `loomr orch` | start the repo's orchestrator here (`--agent agy\|claude\|pi`, `--model <m>`) |
+| `loomr orch` | start the repo's orchestrator here (`--agent agy\|claude\|pi`, `--model <m>`; `--force` beside a live one) |
 | `loomr ls` | list threads, blocked first; `--all` adds retired ones |
 | `loomr show <T>` | a thread's status and event chain; `--since <cursor>` for only what is new |
 | `loomr post --repo <r> --title "..." --launch` | post a thread and start a worker in its own worktree (`--launch` with the default `claude` worker needs `--model <m>`) |

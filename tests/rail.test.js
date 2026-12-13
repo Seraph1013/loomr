@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { orchNames } from "../web/src/orch.js";
 import { currentRow, leadsOf, orchOnly, placeOf, readOrchMode, readSide, rowLabel, spacesOf, writeOrchMode, writeSide } from "../web/src/rail.js";
 
 const T = [
@@ -53,6 +54,18 @@ test("spacesOf: each workspace holds its ORCHs (the list's order) with their sub
   expect(ids(a.sessions)).toEqual([["t5", 0], ["t4", 0]]);
   expect(s.get("beta")).toMatchObject({ orchs: [], away: [] });
   expect(ids(s.get("beta").sessions)).toEqual([["t50", 0]]);
+});
+
+test("spacesOf: ORCHs of one workspace on the same engine carry their Chat capsule's #1/#2, whoever the list puts first; a lone one carries none", () => {
+  const list = [{ terminal: "t9z", repo: "alpha", agent: "antigravity", guarded: true }, { terminal: "t2", repo: "alpha", agent: "claude-code", guarded: true },
+    { terminal: "t237", repo: "alpha", agent: "antigravity", guarded: true }, { terminal: "b", repo: "beta", agent: "antigravity", guarded: true }];
+  const terms = list.map((o) => ({ address: o.terminal, agent: o.agent, repo: o.repo }));
+  const tags = (l) => Object.fromEntries([...spacesOf(terms, l).values()].flatMap((s) => s.orchs.map((o) => [o.id, o.tag])));
+  expect(tags(list)).toEqual({ t237: "#1", t9z: "#2", t2: undefined, b: undefined });
+  expect(tags([...list].reverse())).toEqual(tags(list));
+  const names = orchNames(leadsOf(list.filter((o) => o.repo === "alpha"), terms));
+  for (const id of ["t237", "t9z"]) expect(names[id]).toBe("ORCH · agy " + tags(list)[id]);
+  expect(tags(list.slice(1))).toEqual({ t2: undefined, t237: undefined, b: undefined });
 });
 
 test("spacesOf: a worker on another repo's thread stays under its ORCH; its own repo only points there", () => {

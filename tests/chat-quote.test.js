@@ -70,12 +70,14 @@ test("messageQuote / selectionQuote build the composer chip's quote", () => {
   expect(selectionQuote("   ")).toBe(null);
 });
 
-test("orchNames: Chat capsules read ORCH · <engine>, #1/#2 in list order only when engines repeat, never the raw terminal id", () => {
+test("orchNames: Chat capsules read ORCH · <engine>, #1/#2 only when engines repeat, never the raw terminal id", () => {
   expect(orchNames([{ terminal: "t1", agent: "antigravity", orch: true }, { terminal: "t2", agent: "claude-code", orch: true }, { terminal: "t2qm", agent: "antigravity", orch: true }]))
     .toEqual({ t1: "ORCH · agy #1", t2: "ORCH · claude", t2qm: "ORCH · agy #2" });
   expect(orchNames([{ terminal: "t237", agent: "antigravity", orch: true }])).toEqual({ t237: "ORCH · agy" });
   expect(orchNames([{ terminal: "t5", agent: "", orch: true }])).toEqual({ t5: "ORCH · ?" });
   expect(orchNames()).toEqual({});
+  const pair = [{ terminal: "t1", agent: "antigravity", orch: true }, { terminal: "t2qm", agent: "antigravity", orch: true }];
+  expect(orchNames([...pair].reverse())).toEqual(orchNames(pair)); // the working one moves to the front, its number does not
 });
 
 test("orchNames: a plain session never reads ORCH: its explicit name, else Session · <engine>; the header names a kind only when all share it", () => {

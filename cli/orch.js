@@ -1,6 +1,7 @@
 // loomr orch: start an interactive orchestrator (agy by default, or claude, or pi) in a repo, warm with its L0 brief, guard on.
 import { existsSync } from "node:fs";
-import { markerOf, setRole } from "./guard.js";
+import { basename } from "node:path";
+import { markerOf, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const ORCH_ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The orchestrator skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
@@ -23,6 +24,19 @@ export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard 
   const [cmd, ...args] = ORCH_AGENTS[agent]({ model, prompt, session: guard?.own ? guard.session : null });
   return { agent, cwd, repo, cmd, args, briefChars: brief.length, guard: guard && { session: guard.session, terminal: guard.terminal } };
 }
+
+// One repo, one orchestrator: the markers of the same repo in other terminals, one per terminal as {terminal, agent}, live or
+// not (the caller asks the runtime). A `loomr guard on` marker records no repo: its cwd names it, as it does for `loomr orch`.
+export function otherOrchs(file, { repo, env }) {
+  const bare = (t) => t.replace(/^hc:/, ""), out = new Map();
+  const self = new Set([env.FEED_TERMINAL, env.HC_TERMINAL_ID, env.REX_BLOCK].filter(Boolean).map(bare));
+  for (const m of terminalMarkers(file)) {
+    const terminal = bare(m.terminal), agent = m.agent ?? out.get(terminal)?.agent ?? null;
+    if (!self.has(terminal) && (m.repo ?? basename(m.cwd ?? "")) === repo) out.set(terminal, { terminal, agent });
+  }
+  return [...out.values()];
+}
+export const refusal = (repo, live) => `${repo} already has a live orchestrator: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
 
 const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
 

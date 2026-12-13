@@ -1,5 +1,5 @@
 import { test, expect, afterAll } from "bun:test";
-import { mkdtempSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { run } from "../cli/feed.js";
@@ -36,6 +36,7 @@ test("loomr --help lists orch", async () => {
   expect(out).toContain("loomr orch [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd]");
   expect(out).toContain("[--agent claude|agy|codex|pi]");
   expect(out).toContain("LOOMR_ORCH_AGENT");
+  expect(out.split("\n").find((l) => l.startsWith("loomr orch "))).toContain("[--force]");
 });
 
 test("orch --print-cmd defaults to agy -i with role + L0 brief, no --model, no guard outside a terminal, no state change", async () => {
@@ -143,6 +144,45 @@ test("orch without --print-cmd turns the guard on for the terminal before the ag
   const dir = tmp();
   await run(["orch", "--dir", dir], { env: { FEED_FILE: file2, FEED_LIVE: "", HC_TERMINAL_ID: "t43" }, exec: fakeHc().exec, spawnTty: async () => 0 });
   expect(existsSync(markerOf(file2, "t43"))).toBe(true);
+});
+
+// loomr orch in repo alpha from terminal t42, with `markers` (session → marker) already on disk.
+async function second(markers, { args = [], env = {}, terminals } = {}) {
+  const dir = tmp(), file = join(dir, "feed-v2.jsonl"), repoDir = join(tmp(), "alpha"), spawned = [], hc = fakeHc(terminals);
+  await Bun.write(join(repoDir, ".keep"), "");
+  for (const [session, m] of Object.entries(markers)) setRole(file, session, true, m);
+  const files = () => readdirSync(dir, { recursive: true }).sort().map((p) => [p, statSync(join(dir, p)).isFile() ? readFileSync(join(dir, p), "utf8") : null]);
+  const before = files(), e = { FEED_FILE: file, HOME: tmp(), HC_TERMINAL_ID: "t42", ...(terminals ? {} : { FEED_LIVE: "t42,t237,t5" }), ...env };
+  const res = await run(["orch", "--dir", repoDir, ...args], { env: e, now: BASE, exec: hc.exec, spawnTty: async (argv) => { spawned.push(argv[0]); return 0; } }).catch((err) => err);
+  return { res, spawned: spawned.length, untouched: JSON.stringify(files()) === JSON.stringify(before), hc };
+}
+const T237 = { terminal: "t237", agent: "agy", repo: "alpha", cwd: "/u/alpha" };
+
+test("orch refuses a second live orchestrator of the same repo: exit 1, names its terminal and agent, starts and writes nothing", async () => {
+  const { res, spawned, untouched } = await second({ t237: T237 });
+  expect(res).toBeInstanceOf(Error);
+  expect([res.exit, res.message]).toEqual([1, "alpha already has a live orchestrator: t237 (agy); reuse it, or pass --force to start another"]);
+  expect([spawned, untouched]).toEqual([0, true]);
+  // every live one is named, one marker per terminal; a `guard on` marker has no repo or agent, only its cwd
+  const many = await second({ t237: T237, "S-1": { terminal: "t237", cwd: "/u/alpha" }, "S-2": { terminal: "t5", cwd: "/u/alpha" } });
+  expect(many.res.message).toContain("live orchestrator: t237 (agy), t5; reuse it");
+  // without FEED_LIVE the runtime answers
+  const asked = await second({ t237: T237 }, { terminals: [{ address: "t237", state: "live" }] });
+  expect([asked.res.exit, asked.spawned]).toEqual([1, 0]);
+});
+
+test("orch starts beside a dead marker, this terminal's own, another repo's and one without a terminal; --force starts beside a live one", async () => {
+  const starts = async (...a) => { const r = await second(...a); expect([r.res.code, r.spawned]).toEqual([0, 1]); return r; };
+  await starts({ t237: T237 }, { env: { FEED_LIVE: "t42" } });
+  await starts({ t237: T237 }, { terminals: [{ address: "t237", state: "exited" }, { address: "t42", state: "live" }] });
+  await starts({ t42: { ...T237, terminal: "t42" }, "S-1": { ...T237, terminal: "t42" } });
+  await starts({ t237: { ...T237, repo: "beta", cwd: "/u/beta" } });
+  await starts({ t237: T237 }, { args: ["--repo", "beta"] });
+  await starts({ "S-1": { ...T237, terminal: null } });
+  await starts({ t237: T237 }, { args: ["--force"] });
+  const printed = await second({ t237: T237 }, { args: ["--print-cmd"] }); // prints only, so nothing to refuse
+  expect([printed.res.code, printed.spawned, printed.untouched]).toEqual([0, 0, true]);
+  expect((await starts({}, { terminals: [] })).hc.calls).toEqual([]); // no other marker: no runtime is asked
 });
 
 // Feed: OLD1 idle 25h (nudge); LIVE1 on live t9; BLK1 blocked; VER1 verified; NEW1 1h old; WD1 withdrawn;

@@ -1199,6 +1199,29 @@ try {
     same([await inbox(), await om.evaluate(() => localStorage.getItem("loomr.repo"))], [fullInbox, ""], "scope after beta hid");
     await greyIs(om, "*", "the scoped workspace is hidden");
   });
+  await step("two live ORCHs on one engine read ORCH agy #1 / #2 in the rail, the numbers of their Chat capsules; back to one, the row is plain ORCH agy again", async () => {
+    const metas = () => omRail.locator("[data-orch-row]").evaluateAll((els) => els.map((e) => e.dataset.orchRow + "=" + [".tag", "[data-row-meta]"].map((s) => e.querySelector(s).innerText.trim()).join(" ")).join("|"));
+    same(await metas(), "t1=ORCH agy", "one ORCH");
+    setRole(fileOrch, "S-second", true, { terminal: "t2qm", agent: "antigravity", repo: "alpha" });
+    try {
+      await om.waitForTimeout(1600); // past the server's hc cache
+      await om.reload();
+      await omRail.locator('[data-orch-row="t2qm"]').waitFor();
+      same(await metas(), "t1=ORCH agy #1|t2qm=ORCH agy #2", "two ORCHs");
+      await omRail.locator('[data-orch-row="t2qm"] .srow-main').click();
+      await om.locator('[data-chat-mode="herdr"][data-orch="t2qm"]').waitFor();
+      const picked = om.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio", { name: "ORCH · agy #2" });
+      if ((await picked.getAttribute("aria-checked")) !== "true") throw new Error("the rail's #2 is not the capsule's #2");
+      await assertNoOverflow(om);
+      await assertInkOnly(om, "two ORCHs");
+      await om.mouse.move(700, 5);
+      await om.screenshot({ path: join(out, "rail-two-orchs.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
+    } finally { setRole(fileOrch, "S-second", false); }
+    await om.waitForTimeout(1600);
+    await om.reload();
+    await omRail.locator('[data-orch-row="t1"]').waitFor();
+    same(await metas(), "t1=ORCH agy", "back to one ORCH");
+  });
   await step("ORCH mode: with no live ORCH a quiet empty state turns it off in one click; a phone drawer has the same switch", async () => {
     HC_ORCH.terminals = HC.terminals.filter((t) => t.address === "t4" || t.address === "t5");
     await om.waitForTimeout(1600); // past the server's hc cache

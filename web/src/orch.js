@@ -4,15 +4,21 @@ const SHORT = { "claude-code": "claude", antigravity: "agy" };
 export const orchAgent = (a) => SHORT[a] ?? (a || "?");
 export const orchLabel = (o) => o.terminal + " · " + orchAgent(o.agent);
 // What a human reads for each live agent of leadsOf (capsules, placeholder): a real orchestrator is "ORCH · <engine>", a plain
-// session its explicit name, else "Session · <engine>"; "#1"/"#2" (list order) only when a label repeats. The raw terminal
-// address stays in tooltips only.
+// session its explicit name, else "Session · <engine>"; "#1"/"#2" only when a label repeats. The raw terminal address stays
+// in tooltips only.
 export const orchKind = (o) => (o?.orch ? "ORCH" : "Session");
+// { terminal: "#n" } for the entries whose label repeats, shared by the capsules and the rail. Numbered by terminal id, not by
+// list order: the list moves whoever is working to the front, and a number must stay with its agent.
+export const repeatTags = (list, label) => {
+  const same = new Map(), out = {};
+  for (const o of list) { const l = label(o); same.set(l, [...(same.get(l) ?? []), o.terminal]); }
+  for (const ids of same.values()) if (ids.length > 1) ids.sort().forEach((id, i) => { out[id] = "#" + (i + 1); });
+  return out;
+};
 export const orchNames = (list = []) => {
   const base = (o) => (!o.orch && o.name && o.name !== o.terminal ? o.name : orchKind(o) + " · " + orchAgent(o.agent));
-  const total = {}, seen = {}, out = {};
-  for (const o of list) { const b = base(o); total[b] = (total[b] ?? 0) + 1; }
-  for (const o of list) { const b = base(o); seen[b] = (seen[b] ?? 0) + 1; out[o.terminal] = b + (total[b] > 1 ? " #" + seen[b] : ""); }
-  return out;
+  const tags = repeatTags(list, base);
+  return Object.fromEntries(list.map((o) => [o.terminal, base(o) + (tags[o.terminal] ? " " + tags[o.terminal] : "")]));
 };
 // The kind every capsule shares (the header says it once, the capsules drop it), or null when ORCHs and sessions mix.
 export const sharedKind = (list = []) => (new Set(list.map(orchKind)).size === 1 ? orchKind(list[0]) : null);
