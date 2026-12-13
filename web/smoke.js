@@ -560,7 +560,7 @@ try {
     await chip.click();
     const detail = chatPane.locator('[data-quiet="quiet-tl1"] [data-quiet-detail]');
     await detail.getByText("3 tool calls (read, edit, shell…) done without a reply").waitFor();
-    await detail.getByText("已静默处理 2 条协作 · 3 次工具调用").waitFor();
+    await detail.getByText("Handled quietly: 2 worker notes · 3 tool calls").waitFor();
     await assertNoOverflow(page);
     await assertSingleLineChrome(page);
   });

@@ -68,7 +68,7 @@ export async function state(file, { repo = null, env = process.env, exec = spawn
 // at most once per DAY_MS per thread. No orchestrator, no nudge; it never throws.
 export const NUDGE_EVERY_MS = 600_000, DAY_MS = 24 * 3600 * 1000;
 const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell"]);
-export const nudgeText = (thread, age) => `<loomr> IDLE: ${thread} (${age}) 无活 Worker，请重派、挂 blocked 或 withdraw`;
+export const nudgeText = (thread, age) => `<loomr> IDLE: ${thread} (${age}) has no live worker: re-dispatch, raise blocked, or withdraw`;
 
 export function idleThreads(snapshots, { now = Date.now(), minIdleMs = DAY_MS } = {}) {
   const byId = new Map(snapshots.map((t) => [t.thread, t])), out = [];

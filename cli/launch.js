@@ -8,7 +8,7 @@ export const AGENTS = {
   agy: (model, prompt) => ["agy", ...(model ? ["--model", model] : []), "-i", prompt],
   pi: (model, prompt) => ["pi", ...(model ? ["--model", model] : []), prompt],
 };
-export const DEFAULT_ACCEPT = "照线程正文的完成标准逐条贴证据";
+export const DEFAULT_ACCEPT = "Post evidence for each acceptance criterion in the thread.";
 export const slugOf = (thread) => thread.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "thread";
 export const nameOf = (thread) => slugOf(thread).slice(0, 32).replace(/-+$/, "");
 // Same-repo door numbers for a new worker: parent, then needs, then verified-or-evidenced siblings (newest first). No bodies, no cross-repo, no retired threads.
@@ -25,11 +25,11 @@ export function relatedThreads(target, threads, limit = 3) {
     .forEach((t) => add("sibling", t));
   return out;
 }
-export const relatedLines = (related) => related.length ? ["相关线程（按需 loomr show <ID>）：", ...related.map((r) => "- [" + r.rel + "] " + r.thread + "：" + r.title)] : [];
+export const relatedLines = (related) => related.length ? ["Related threads (loomr show <ID> as needed):", ...related.map((r) => "- [" + r.rel + "] " + r.thread + ": " + r.title)] : [];
 export const firstPrompt = (thread, accept, related = []) => [
-  "你是线程 " + thread + " 的 worker。" + (accept && accept !== DEFAULT_ACCEPT ? "补充提示：" + accept : ""),
-  "实现方式全权由你决定，目标是以最高效准确的方式达成验收标准；仅在触及不可逆操作或要求冲突时，才挂 `blocked` 请拍板。",
-  "先跑 loomr show " + thread + " 读取唯一要求（intent 与最新 decision）。进展用 loomr reply " + thread + " --kind progress，证据用 loomr reply " + thread + " --kind evidence --cmd <命令> --exit <码> --head <commit>，请拍板用 loomr reply " + thread + " --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A>。非阻塞环境/工具异常跑 harness-friction --tool <名> \"<现象>\" 记账继续。",
+  "You are the worker for thread " + thread + "." + (accept && accept !== DEFAULT_ACCEPT ? " Note: " + accept : ""),
+  "You own the implementation. Meet the acceptance criteria by the most efficient, accurate route. Raise `blocked` only for an irreversible action or conflicting requirements.",
+  "Run loomr show " + thread + " first: its intent and latest decision are the only requirements. Progress: loomr reply " + thread + " --kind progress. Evidence: loomr reply " + thread + " --kind evidence --cmd <command> --exit <code> --head <commit>. Decision needed: loomr reply " + thread + " --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A>. Non-blocking environment or tool fault: log it with harness-friction --tool <name> \"<symptom>\" and keep going.",
   ...relatedLines(related),
 ].join("\n");
 

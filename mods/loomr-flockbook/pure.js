@@ -1,4 +1,4 @@
-// 纯 1v1 chat projection + orchestrator identity helpers (pure JS, no gpui/herdr).
+// Pure 1v1 chat projection + orchestrator identity helpers (pure JS, no gpui/herdr).
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -28,7 +28,8 @@ export function visibleRows(rows, { pure = false, expandedFolds = new Set() } = 
   return out;
 }
 
-export const foldLabel = (fold, open = false) => `已静默处理 ${[fold.notes && `${fold.notes} 条协作`, fold.tools && `${fold.tools} 次工具调用`].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const foldLabel = (fold, open = false) => `${[fold.notes && count(fold.notes, "quiet worker note"), fold.tools && count(fold.tools, fold.notes ? "tool call" : "quiet tool call")].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
 export function shownIndexOf(shown, id) {
   const i = shown.findIndex((r) => r.id === id);
   return i >= 0 ? i : shown.findIndex((r) => r.k === "fold" && r.items.some((x) => x.id === id));
@@ -76,7 +77,7 @@ export function agentTitle(a, k, { orchestrator = false, space = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [k?.name, a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
     ?? realName(String(k?.cwd ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
-    ?? (orchestrator ? "编排者" : a?.program?.name ?? a?.app ?? "Agent");
+    ?? (orchestrator ? "ORCH" : a?.program?.name ?? a?.app ?? "Agent");
 }
 export const tabTitle = (tab, lead, k, opts) => (tab.named && realName(tab.name, [lead?.program?.name, lead?.app])) || (lead ? agentTitle(lead, k, opts) : tab.name);
 export const orchestratorFirst = (tabs, isOrch) => [...tabs.filter(isOrch), ...tabs.filter((t) => !isOrch(t))];

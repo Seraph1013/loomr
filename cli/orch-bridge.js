@@ -74,7 +74,8 @@ export const isNote = (r) => r?.k === "user" && (r.from != null || NOTE_RE.test(
 export const isTool = (r) => r?.k === "tools" || r?.k === "tool" || r?.k === "tool_group";
 const blank = (r) => r?.k === "assistant" && !String(r.text ?? "").trim() && !r.pics?.length && !r.images;
 const calls = (r) => (r.chips?.length ? r.chips.reduce((n, c) => n + Math.max(1, c.calls?.length ?? 0), 0) : Math.max(1, r.calls?.length ?? 0));
-export const quietLabel = (q) => "已静默处理 " + [q.notes && q.notes + " 条协作", q.tools && q.tools + " 次工具调用"].filter(Boolean).join(" · ");
+const count = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+export const quietLabel = (q) => "Handled quietly: " + [q.notes && count(q.notes, "worker note"), q.tools && count(q.tools, "tool call")].filter(Boolean).join(" · ");
 
 export function foldOrch(rows) {
   const out = [];

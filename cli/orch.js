@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { markerOf, setRole } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
-export const ORCH_ROLE = (repo) => `你是 loomr 编排者，负责 repo ${repo}，本会话已 guard on。你不直接修改仓库代码：拆票、用 loomr 派 worker、按证据验收；超过 3 条命令的多步调研或批量探针交给只读 sub-agent 或 worker，保持主上下文干净。协议见 orchestrator skill。下面的 L0 brief 只是现状地图，不是任务：等用户开口再行动。`;
+export const ORCH_ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The orchestrator skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
 export const ORCH_AGENTS = {
   claude: ({ model, prompt, session }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...(session ? ["--session-id", session] : []), "--append-system-prompt", prompt],
   agy: ({ model, prompt }) => ["agy", ...(model ? ["--model", model] : []), "-i", prompt],

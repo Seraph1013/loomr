@@ -195,7 +195,7 @@ test("stop: orchestrator reports pass; asking in chat with no blocked card is ex
     const r = await cli(b, ["guard", "stop"], stop(b, m));
     expect([m, r.code]).toEqual([m, 2]);
     expect(r.err).toContain("--kind blocked");
-    expect(r.err).toContain("待决");
+    expect(r.err).toContain("Inbox");
   }
 });
 

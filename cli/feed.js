@@ -392,7 +392,7 @@ export function workerClockLine(t, now = Date.now(), prevUpdated = t?.updated) {
   if (!t?.dispatched_at) return null;
   const elapsed = now - Date.parse(t.dispatched_at), idle = prevUpdated ? now - Date.parse(prevUpdated) : 0;
   if (!Number.isFinite(elapsed) || !Number.isFinite(idle)) return null;
-  return `clock ${new Date(now).toISOString()} · elapsed ${fmtElapsed(elapsed)} · idle ${fmtElapsed(idle)}${idle >= 45 * 60e3 ? " · cache-ttl 接近 1h，注意补 progress 或收口" : ""}`;
+  return `clock ${new Date(now).toISOString()} · elapsed ${fmtElapsed(elapsed)} · idle ${fmtElapsed(idle)}${idle >= 45 * 60e3 ? " · cache-ttl near 1h: report progress or close out" : ""}`;
 }
 
 const verifyTag = (v) => (v ? `v:${shortHead(v.head)}${v.exit === 0 ? "✓" : "✗"}` : null);
@@ -428,17 +428,17 @@ export function okrView(snapshots, { repo = null, all = false, now = Date.now() 
     loose: r.loose,
   };
 }
-const powerStats = (s) => `${s.live_on_o}/${s.live} LIVE 在推 O（${s.live_loose} 散票）· 活跃 O ${s.active_o}`;
+const powerStats = (s) => `${s.live_on_o}/${s.live} LIVE on active Os (${s.live_loose} loose) · active Os ${s.active_o}`;
 export function formatOkr({ summary: s, okrs, loose }) {
-  const lines = [`主力算力: ${powerStats(s)}${s.retired_hidden ? ` · ${s.retired_hidden} retired hidden, --all shows them` : ""}`];
-  if (!okrs.length) lines.push("没有活跃 O：用 loomr post --okr --repo <r> --title <t> 把 1～3 场近期战役标为 O");
+  const lines = [`Force: ${powerStats(s)}${s.retired_hidden ? ` · ${s.retired_hidden} retired hidden, --all shows them` : ""}`];
+  if (!okrs.length) lines.push("No active O: mark 1-3 current campaigns with loomr post --okr --repo <r> --title <t>");
   for (const o of okrs) {
-    const tail = o.retired ? o.status : o.stalled ? "停滞 " + o.stalled_for : o.done ? "KR 全✓ 待收口" : "活跃";
+    const tail = o.retired ? o.status : o.stalled ? "stalled " + o.stalled_for : o.done ? "all KR✓, close out" : "active";
     lines.push(`◎ ${o.thread} ${o.repo} ` + [`${o.kr.verified}/${o.kr.total} KR✓`, `LIVE ${o.live}`, o.blocked && `⟂ ${o.blocked}`, tail, clip(o.title, 40)].filter(Boolean).join(" · "));
     for (const a of o.artifacts) lines.push("  🔗 " + (a.label ? clip(a.label, 40) + " · " : "") + a.url + " ^" + a.thread);
     for (const c of o.children) lines.push(`${"  ".repeat(c.depth)}${markOf(c.status)} ${c.thread} ${c.status} ${clip(c.title ?? "(no intent)", 40)}`);
   }
-  return [...lines, `散票（非 O）：LIVE ${loose.live} · ready ${loose.ready} · stale ${loose.stale}`].join("\n") + "\n";
+  return [...lines, `Loose (no O): LIVE ${loose.live} · ready ${loose.ready} · stale ${loose.stale}`].join("\n") + "\n";
 }
 
 export function briefView(events, snapshots, { repo = null, now = Date.now() } = {}) {
@@ -453,7 +453,7 @@ export function briefView(events, snapshots, { repo = null, now = Date.now() } =
   return { repo, summary, okrs: okrs.map(({ thread, title, kr, live, blocked }) => ({ thread, title, kr, live, blocked })), idle, blocked: pick("blocked"), live: pick("live"), ready: queue("ready"), stale: queue("stale") };
 }
 export function formatBrief(view, now = Date.now()) {
-  const head = `L0 brief · ${view.repo ?? "all repos"} · 主力算力 ${powerStats(view.summary)}`;
+  const head = `L0 brief · ${view.repo ?? "all repos"} · Force ${powerStats(view.summary)}`;
   const oLine = (o) => "◎ " + [`${o.thread} ${o.kr.verified}/${o.kr.total} KR✓`, `LIVE ${o.live}`, o.blocked && `⟂ ${o.blocked}`, clip(o.title, 28)].filter(Boolean).join(" · ");
   const tLine = (st) => (t) => "  " + [t.thread, st && t.status, !view.repo && t.repo, "cursor:" + t.cursor, relTime(t.updated, now), clip(t.title ?? "(no intent)", 28)].filter(Boolean).join(" ");
   let out;
@@ -515,7 +515,7 @@ export function formatShow({ thread: t, events, cursor }, { since = null, now = 
       lines.push(kept ? text.split("\n").map((l) => "  " + l).join("\n") + (more ? "\n  " + more : "") : "  " + text + (more ? " " + more : ""));
       if (hidden) { cut++; hiddenBytes += hidden; }
     }
-    if (e.options) lines.push("  options: " + e.options.map((o) => o.label + (o.recommended ? " (推荐)" : "")).join(" | "));
+    if (e.options) lines.push("  options: " + e.options.map((o) => o.label + (o.recommended ? " (recommended)" : "")).join(" | "));
     if (e.evidence) { const ev = e.evidence; lines.push("  ⊢ " + [ev.cmd && "$ " + ev.cmd, ev.exit !== null && "exit " + ev.exit, ev.head && "@" + shortHead(ev.head), ev.summary, ev.url && "🔗 " + ev.url].filter(Boolean).join(" · ")); }
   });
   if (!events.length) lines.push(`(no events after ${since})`);
@@ -753,7 +753,7 @@ export async function run(argv, deps = {}) {
       for (const ref of [v.parent, ...needs].filter(Boolean)) if (!known.has(ref)) usage("unknown thread: " + ref);
       if (known.has(thread)) usage("thread exists: " + thread);
       const active = v.okr && !v.force ? activeOs(snapshots, v.repo) : [];
-      if (active.length >= OKR_CAP) throw new Exit(1, `okr cap: ${v.repo} already has ${active.length} active Os (max ${OKR_CAP}); close one first (loomr withdraw <O> "达成"), or --force:\n` + active.map((t) => `  ◎ ${t.thread} ${clip(t.title, 40)}`).join("\n"));
+      if (active.length >= OKR_CAP) throw new Exit(1, `okr cap: ${v.repo} already has ${active.length} active Os (max ${OKR_CAP}); close one first (loomr withdraw <O> "met"), or --force:\n` + active.map((t) => `  ◎ ${t.thread} ${clip(t.title, 40)}`).join("\n"));
       return { kind: "intent", role: pickRole("post", v.role, "orchestrator"), thread, repo: v.repo, title: v.title, parent_thread: v.parent ?? null, needs, body, goal: v.okr ? true : null };
     });
     if (!v.launch) return posted;

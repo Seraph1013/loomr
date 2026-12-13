@@ -87,8 +87,8 @@ test("parseModfeed + foldOrch: keeps user/assistant/footer, folds <loomr>/<hc> n
   expect(rows.map((r) => r.id)).toEqual(["u1", "a1", "tl1", "n1", "n2", "tg1", "a2", "f-a2", "n3", "u2", "a3", "f-a3"]);
   const shown = foldOrch(rows);
   expect(shown.map((r) => r.k + ":" + r.id)).toEqual(["user:u1", "quiet:quiet-tl1", "assistant:a2", "footer:f-a2", "quiet:quiet-n3", "user:u2", "assistant:a3", "footer:f-a3"]);
-  expect(shown[1]).toMatchObject({ k: "quiet", count: 4, notes: 2, tools: 4, label: "已静默处理 2 条协作 · 4 次工具调用" });
-  expect(shown[4]).toMatchObject({ count: 1, notes: 1, tools: 0, label: "已静默处理 1 条协作" });
+  expect(shown[1]).toMatchObject({ k: "quiet", count: 4, notes: 2, tools: 4, label: "Handled quietly: 2 worker notes · 4 tool calls" });
+  expect(shown[4]).toMatchObject({ count: 1, notes: 1, tools: 0, label: "Handled quietly: 1 worker note" });
   expect(shown[3].text).toBe("16:28 · Worked 1m 22s · 4 tools");
   // a later splice rewinds rows; an error line surfaces
   expect(parseModfeed(jsonl([{ type: "row", id: "a", k: "user", text: "x" }, { type: "row", id: "b", k: "user", text: "y" }, { type: "splice", at: 1 }, { type: "row", id: "c", k: "assistant", text: "z" }])).rows.map((r) => r.id)).toEqual(["a", "c"]);

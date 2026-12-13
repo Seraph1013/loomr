@@ -4,9 +4,10 @@ import { dirname, extname, resolve } from "node:path";
 export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 export const BRIEF_MATCHER = "compact|clear";
 export const STOP_WINDOW_MS = 600_000;
-export const STOP_REASON = "你在回复里口头向人类请示了，但未写入右侧『待决』面板。可逆决策请直接自主拍板推进；确需人类拍板，请先执行 loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<背景>\" 再停。";
+export const STOP_REASON = "You asked the human in chat, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<context>\" first, then stop.";
 const CODE = new Set("js mjs cjs jsx ts mts cts tsx py rb go rs java kt kts swift c h cc cpp hpp m mm cs php sh bash zsh fish sql vue svelte css scss sass less html lua dart scala ex exs zig ipynb json jsonc yaml yml toml".split(" "));
-const ASKS = /等你[:：]|等你(来)?(拍板|定|决定|确认|选|回复)|请(你)?拍板|你(来)?定[吧。？?！!]|由你(来)?定|选\s*\S{1,20}?\s*还是|[AB12一二]\s*还是\s*[AB12一二]|你回[「"“]|确认一下|要不要|是否需要你|\bwaiting (for|on) your\b|\byour call\b|\bshould I\b|\bdo you want me to\b|\bwhich (one|option) (do|would|should) you\b|\blet me know (which|whether|if)\b/i;
+// Chinese asking phrases first (\u-escaped: waiting for you, please decide, you decide, pick A or B, reply with, confirm, shall I), then English ones.
+const ASKS = /\u7b49\u4f60[:\uff1a]|\u7b49\u4f60(\u6765)?(\u62cd\u677f|\u5b9a|\u51b3\u5b9a|\u786e\u8ba4|\u9009|\u56de\u590d)|\u8bf7(\u4f60)?\u62cd\u677f|\u4f60(\u6765)?\u5b9a[\u5427\u3002\uff1f?\uff01!]|\u7531\u4f60(\u6765)?\u5b9a|\u9009\s*\S{1,20}?\s*\u8fd8\u662f|[AB12\u4e00\u4e8c]\s*\u8fd8\u662f\s*[AB12\u4e00\u4e8c]|\u4f60\u56de[\u300c"\u201c]|\u786e\u8ba4\u4e00\u4e0b|\u8981\u4e0d\u8981|\u662f\u5426\u9700\u8981\u4f60|\bwaiting (for|on) your\b|\byour call\b|\bshould I\b|\bdo you want me to\b|\bwhich (one|option) (do|would|should) you\b|\blet me know (which|whether|if)\b/i;
 
 export const markerOf = (feedFile, session) => dirname(feedFile) + "/orchestrators/" + session;
 const validSession = (s) => typeof s === "string" && /^[\w:-]{1,128}$/.test(s);
@@ -117,7 +118,7 @@ export function verdict(input, home) {
     : tool === "NotebookEdit" && ti.notebook_path ? [ti.notebook_path]
     : tool === "Bash" && typeof ti.command === "string" ? bashTargets(ti.command) : [];
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
-  return path ? "编排者会话不直接改业务代码（" + tool + " → " + path + "）。改用 loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body - 派给 worker；确需亲手改，先 loomr guard off。" : null;
+  return path ? "An orchestrator session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
 }
 
 function armed(text, feedFile, env) {
@@ -165,7 +166,7 @@ function inherit(text, feedFile, env) {
 export async function briefHook(text, feedFile, env, build) {
   const input = armed(text, feedFile, env) ?? inherit(text, feedFile, env);
   if (!input) return null;
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "loomr L0 brief（compact/clear 后自动装回；下钻 L1 show --since，L2 body）\n" + (await build(input.cwd)) } });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "loomr L0 brief (reloaded after compact/clear; drill down: L1 show --since, L2 body)\n" + (await build(input.cwd)) } });
 }
 
 export function setRole(feedFile, session, on, meta = {}) {

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 export const NAME = "loomr-flockbook";
 const MARK = ".loomr-flockbook";
 const CHAT_METHODS = "\n  shownRows(f = this.feed()) {\n    if (!f) return [];\n    const pure = pureOn(f.address), folds = [...this.open].filter(isFoldId).join(\"\\n\"), m = this.shown;\n    if (m && m.rows === f.rows && m.pure === pure && m.open === this.open && m.folds === folds) return m.out;\n    const out = visibleRows(f.rows, { pure, expandedFolds: this.open });\n    this.shown = { rows: f.rows, pure, open: this.open, folds, out, address: f.address };\n    if (m && m.address === f.address && m.pure !== pure) { this.split = null; this.follow = true; this.toNewest(); }\n    return out;\n  }\n  shownIndex(id, expand = true) {\n    const rows = this.shownRows(), i = shownIndexOf(rows, id);\n    if (i < 0 || rows[i].id === id || !expand) return i;\n    this.open.add(rows[i].id);\n    return this.shownRows().findIndex((r) => r.id === id);\n  }\n  fold(row, t) { return v_flex().w_full().py(CHIP_PAD_Y).child(h_flex().child(chip(t).child(foldLabel(row, this.open.has(row.id))))); }\n\n";
-const ORCH_SETTING = '  { key: "orchestrator_mode", title: "编排者模式", choices: [[true, "On", "on"], [false, "Off", "off"]], about: "编排者的对话折叠后台协作（worker 来信与工具调用），点折叠条原地展开。Worker 的对话始终完整。" },\n';
+const ORCH_SETTING = '  { key: "orchestrator_mode", title: "Orch mode", choices: [[true, "On", "on"], [false, "Off", "off"]], about: "The orchestrator\'s chat folds background work (worker notes and tool calls) into one chip; click it to expand in place. A worker\'s chat always shows in full." },\n';
 
 export const STEPS = [
   ["chat.js", "  feed() { return this.address ? this.feeds.get(this.address) : null; }\n", CHAT_METHODS + "  feed() { return this.address ? this.feeds.get(this.address) : null; }\n"],
@@ -45,7 +45,7 @@ export const STEPS = [
   ["config.js", "summary_by: [\"own\", \"claude\", \"codex\", \"pi\"] };", "summary_by: [\"own\", \"claude\", \"codex\", \"pi\"], orchestrator_mode: [true, false] };"],
   ["settings.js", "  { key: \"text_size\", title: \"Text size\",", ORCH_SETTING + "  { key: \"text_size\", title: \"Text size\","],
   ["settings.js", "[\"CHAT\", [\"text_size\", \"status_row\"]]", "[\"CHAT\", [\"orchestrator_mode\", \"text_size\", \"status_row\"]]"],
-  // 减法: no Since you left card, no Needs you / Overview rows (spec01-panel owns them), no update line in the sidebar.
+  // Removed: no Since you left card, no Needs you / Overview rows (spec01-panel owns them), no update line in the sidebar.
   ["chat.js", ".when(Boolean(f?.rows.length) && this.away?.address === this.address, (el) =>", ".when(false, (el) =>"],
   ["side.js", "      .child(row(\"side-needs\", \"bell\", \"Needs you\", () => showNeeds(), badge, screen === \"needs\"))\n      .child(row(\"side-overview\", \"grid\", \"Overview\", () => showOverview(), null, screen === \"overview\"))\n", ""],
   ["side.js", "const update = updateLine(t, this);", "const update = null;"],

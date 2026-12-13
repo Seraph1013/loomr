@@ -7,8 +7,9 @@ import { makeEvent, readEvents, reduceThreads, DEFAULT_FILE } from "./feed.js";
 export const SAMPLE_SIZE = 25;
 const FENCE = /^```json#([a-z]+)-([a-z-]+)@\d+\n([\s\S]*?)\n```/;
 const TERMINAL = /^t[0-9a-z]+$/, AGENT = /(^|[:+])(cc|agy|cx)-[0-9a-z]/, MIRROR = /^(github:|board:client$)/;
-const SYSTEM_PREFIXES = ["retire:", "停滞：", "closed by "];
-const TEXT_KINDS = [["回报：阻塞", "blocked"], ["卡点：", "blocked"], ["已完成：", "evidence"], ["验收", "evidence"], ["根因", "evidence"], ["进展：", "progress"], ["下一步：", "progress"], ["派发 brief：", "progress"], ["retire:", "progress"], ["停滞：", "progress"]];
+// Prefixes the board writes in Chinese, \u-escaped. SYSTEM_PREFIXES: stalled. TEXT_KINDS: report blocked, stuck, done, acceptance, root cause, progress, next step, dispatch brief, stalled.
+const SYSTEM_PREFIXES = ["retire:", "\u505c\u6ede\uff1a", "closed by "];
+const TEXT_KINDS = [["\u56de\u62a5\uff1a\u963b\u585e", "blocked"], ["\u5361\u70b9\uff1a", "blocked"], ["\u5df2\u5b8c\u6210\uff1a", "evidence"], ["\u9a8c\u6536", "evidence"], ["\u6839\u56e0", "evidence"], ["\u8fdb\u5c55\uff1a", "progress"], ["\u4e0b\u4e00\u6b65\uff1a", "progress"], ["\u6d3e\u53d1 brief\uff1a", "progress"], ["retire:", "progress"], ["\u505c\u6ede\uff1a", "progress"]];
 const ts = (v) => new Date(typeof v === "number" ? v : Date.parse(v)).toISOString();
 const repoOfRef = (ref, fb) => /^(?:file:\/\/)?\/.*\/([^/@]+)@([0-9a-f]{7,40})$/.exec(ref)?.[1] ?? /github\.com\/[^/]+\/([^/]+)\//.exec(ref)?.[1] ?? fb;
 
@@ -16,7 +17,7 @@ function convertReply(reply, ctx) {
   const m = FENCE.exec(reply.text ?? ""), fence = m ? { kind: m[2], payload: JSON.parse(m[3]) } : null;
   const profile = reply.by?.profile || null;
   const base = { id: "b" + reply.id, ts: ts(reply.createdAt), thread: ctx.key, repo: ctx.repo, author: profile || reply.by?.principal || "unknown" };
-  const agentRole = (profile && ctx.dispatchers.has(profile)) || (reply.text ?? "").startsWith("编排者") ? "orchestrator" : ctx.dispatched || ctx.claimants.size ? "worker" : "orchestrator";
+  const agentRole = (profile && ctx.dispatchers.has(profile)) || (reply.text ?? "").startsWith("\u7f16\u6392\u8005" /* orchestrator */) ? "orchestrator" : ctx.dispatched || ctx.claimants.size ? "worker" : "orchestrator";
   const roleTerminal = (role) => (role === "orchestrator" ? ctx.orchestratorTerminal : role === "worker" ? ctx.terminal : null);
   if (fence) {
     const p = fence.payload;
@@ -30,7 +31,7 @@ function convertReply(reply, ctx) {
       const role = p.by === "user" ? "human" : agentRole;
       return { ...base, role, kind: "decision", terminal: roleTerminal(role), body: [p.question, "→ " + p.verdict, ...(p.rejected ?? []).map((r) => "✗ " + r)].filter(Boolean).join("\n") };
     }
-    if (fence.kind === "ask") return { ...base, role: agentRole, kind: "blocked", blocked_kind: "awaiting_approval", terminal: roleTerminal(agentRole), body: [p.decision, ...(p.options ?? []).map((o, i) => `${i + 1}. ${o.choice}（${o.tradeoff}，${o.door}）`), p.recommendation && "推荐：" + p.recommendation].filter(Boolean).join("\n") };
+    if (fence.kind === "ask") return { ...base, role: agentRole, kind: "blocked", blocked_kind: "awaiting_approval", terminal: roleTerminal(agentRole), body: [p.decision, ...(p.options ?? []).map((o, i) => `${i + 1}. ${o.choice} (${o.tradeoff}, ${o.door})`), p.recommendation && "Recommended: " + p.recommendation].filter(Boolean).join("\n") };
     if (fence.kind === "link") return { ...base, repo: repoOfRef(p.ref, ctx.repo), role: agentRole, kind: "evidence", terminal: roleTerminal(agentRole), body: null, evidence: { cmd: null, exit: null, head: p.kind === "commit" ? /([0-9a-f]{7,40})$/.exec(p.ref)?.[1] ?? null : null, summary: p.kind + " " + p.ref } };
     if (fence.kind === "resolve" || fence.kind === "web-answer") return { ...base, role: "human", kind: "reply", body: p.words ?? JSON.stringify(p) };
     return { ...base, role: agentRole, kind: "reply", terminal: roleTerminal(agentRole), body: JSON.stringify(p) };
@@ -47,8 +48,8 @@ function convertTaskEvent(row, ctx) {
   if (row.event_type === "task.claimed") { ctx.claimants.add(who); return null; }
   if (row.event_type === "task.blocked") return { ...base, kind: "blocked", blocked_kind: p.kind, body: p.reason ?? null };
   if (row.event_type === "task.unblocked") return { ...base, kind: "reply", body: "unblocked" };
-  if (row.event_type === "task.completed") return { ...base, kind: "decision", body: ["完成", p.result].filter(Boolean).join("：") };
-  if (row.event_type === "task.canceled") return { ...base, kind: "decision", body: ["取消", p.reason].filter(Boolean).join("：") };
+  if (row.event_type === "task.completed") return { ...base, kind: "decision", body: ["Completed", p.result].filter(Boolean).join(": ") };
+  if (row.event_type === "task.canceled") return { ...base, kind: "decision", body: ["Canceled", p.reason].filter(Boolean).join(": ") };
   return null;
 }
 

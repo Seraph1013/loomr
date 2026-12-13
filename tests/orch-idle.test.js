@@ -45,7 +45,7 @@ test("orch --print-cmd defaults to agy -i with role + L0 brief, no --model, no g
   expect(plan).toMatchObject({ agent: "agy", cwd: repoDir, repo: "alpha", cmd: "agy", guard: null });
   expect(plan.args).toHaveLength(2);
   expect(plan.args[0]).toBe("-i");
-  expect(plan.args[1]).toContain("loomr 编排者，负责 repo alpha");
+  expect(plan.args[1]).toContain("loomr orchestrator for repo alpha");
   expect(plan.args[1]).toContain("L0 brief · alpha");
   expect(plan.args).not.toContain("--model");
   expect(plan.args).not.toContain("--disallowedTools");
@@ -70,7 +70,7 @@ test("orch --agent claude --print-cmd: Edit,Write,NotebookEdit denied, role + L0
   expect(plan).toMatchObject({ agent: "claude", cwd: repoDir, repo: "alpha", cmd: "claude" });
   expect(plan.args[plan.args.indexOf("--disallowedTools") + 1]).toBe("Edit,Write,NotebookEdit");
   const sys = plan.args[plan.args.indexOf("--append-system-prompt") + 1];
-  expect(sys).toContain("loomr 编排者，负责 repo alpha");
+  expect(sys).toContain("loomr orchestrator for repo alpha");
   expect(sys).toContain("L0 brief · alpha");
   expect(plan.briefChars).toBeGreaterThan(0);
   expect(sys.length).toBeGreaterThan(plan.briefChars);
@@ -95,7 +95,7 @@ test("orch --agent pi --print-cmd: pi is a first-class orchestrator, prompt as i
   const bare = JSON.parse((await orch(["--agent", "pi", "--print-cmd"])).r.out);
   expect(bare).toMatchObject({ agent: "pi", cmd: "pi", repo: "alpha", guard: null });
   expect(bare.args).toHaveLength(1);
-  expect(bare.args[0]).toContain("loomr 编排者，负责 repo alpha");
+  expect(bare.args[0]).toContain("loomr orchestrator for repo alpha");
   expect(bare.args[0]).toContain("L0 brief · alpha");
   expect(bare.args).not.toContain("--disallowedTools");
   const { r } = await orch(["--agent", "pi", "--model", "sonnet", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
@@ -175,7 +175,7 @@ test("nudgeIdle: one silent chat line per top-level thread idle > 24h with no li
   const file = await idleFeed(), chat = chatFake(["alpha", "beta"]), nudgedMap = new Map(), env = { FEED_LIVE: "t9" };
   expect(await nudgeIdle({ file, env, chat, now: BASE, nudgedMap })).toBe(2);
   expect(chat.sent).toEqual([
-    ["alpha", "<loomr> IDLE: OLD1 (25h) 无活 Worker，请重派、挂 blocked 或 withdraw"],
+    ["alpha", "<loomr> IDLE: OLD1 (25h) has no live worker: re-dispatch, raise blocked, or withdraw"],
     ["beta", nudgeText("P3", "26h")],
   ]);
   expect([...nudgedMap.keys()].sort()).toEqual(["OLD1", "P3"]);

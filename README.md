@@ -4,7 +4,7 @@
 
 # Loomr
 
-A boss-eye workbench for running AI coding agents: you talk to one orchestrator, it hands tickets to workers, and every ticket lives as an auditable thread.
+An event-sourced control plane for running AI coding agents: you talk to one orchestrator, it hands tickets to workers, and every ticket lives as an auditable thread.
 
 ## 1. What is Loomr
 

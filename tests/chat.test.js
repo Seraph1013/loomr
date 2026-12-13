@@ -39,7 +39,7 @@ test("a human turn streams back token by token, lands once in chat/<repo>.jsonl,
   await until(() => seen.some((m) => m.type === "assistant"));
   expect(argvs[0]).toEqual(AGENTS.claude.argv(null, ROLE("alpha") + "\n\nL0 brief · alpha"));
   expect(argvs[0]).toContain("--include-partial-messages");
-  expect(sysOf(argvs[0])).toContain("不直接修改仓库代码");
+  expect(sysOf(argvs[0])).toContain("You do not edit repo code");
   expect(sysOf(argvs[0])).toContain("L0 brief · alpha");
   expect(argvs[0]).not.toContain("--resume");
   const deltas = seen.filter((m) => m.type === "delta").map((m) => m.text);

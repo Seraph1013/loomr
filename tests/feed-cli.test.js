@@ -318,7 +318,7 @@ test("board import maps roles and kinds from explicit board signals; a completed
   expect(dispatch.terminal).toBe("t0");
   expect([link.repo, link.evidence.head]).toEqual(["herdr-spec01", "abc1234"]);
   expect(ask.blocked_kind).toBe("awaiting_approval");
-  expect(done.body).toBe("完成：merged");
+  expect(done.body).toBe("Completed: merged");
   expect(reduceThreads(events).find((t) => t.thread === "FIX").status).toBe("STALE");
 });
 
@@ -502,9 +502,9 @@ test("dispatch --launch builds a wt/<slug> worktree beside the repo, starts the 
   const argv = run.slice(run.indexOf("--") + 1);
   expect(argv.slice(0, 7)).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", "claude", "--model", "opus"]);
   expect(argv[7]).toContain("loomr show SHIP-IT");
-  expect(argv[7]).toContain("实现方式全权由你决定，目标是以最高效准确的方式达成验收标准；仅在触及不可逆操作或要求冲突时，才挂 `blocked` 请拍板。");
-  expect(argv[7].match(/不可逆/g)).toHaveLength(1);
-  expect(argv[7]).not.toContain("红线");
+  expect(argv[7]).toContain("You own the implementation. Meet the acceptance criteria by the most efficient, accurate route. Raise `blocked` only for an irreversible action or conflicting requirements.");
+  expect(argv[7].match(/irreversible/g)).toHaveLength(1);
+  expect(argv[7]).not.toMatch(/red line/i);
   expect(argv[7]).toContain("tests green");
   const dispatch = (await readEvents(file)).at(-1);
   expect(dispatch.assignee).toEqual({ worker: "claude-ship-it", terminal: "tl1", runtime: "hc", worktree: tree });
@@ -584,7 +584,7 @@ test("blocked takes options and one recommended answer, exports them in ls and s
   const [t] = JSON.parse((await feed(file, ["ls", "--json"], { live: "" })).out);
   expect(t).toMatchObject({ status: "BLOCKED:needs_input", blocked_reason: "A or B?", blocked_options: options });
   expect((await feed(file, ["show", "OPT", "--json"], { live: "" })).out).toContain('"options":[{"label":"A","recommended":false},{"label":"B","recommended":true}]');
-  expect((await feed(file, ["show", "OPT"], { live: "" })).out).toContain("  options: A | B (推荐)");
+  expect((await feed(file, ["show", "OPT"], { live: "" })).out).toContain("  options: A | B (recommended)");
   expect((await feed(file, ["ls"], { live: "" })).out).toContain("OPT BLOCKED:needs_input nawaban");
 
   await feed(file, ["reply", "OPT", "--kind", "reply", "--role", "human", "B"]);
@@ -918,15 +918,15 @@ test("okr derives KR verified/total, subtree LIVE and BLOCKED, stalls, the O-vs-
   const r = await feed(file, ["okr", "--repo", "r"], { live: "t5,t6" });
   expect(r.code).toBe(0);
   expect(r.out).toBe([
-    "主力算力: 1/2 LIVE 在推 O（1 散票）· 活跃 O 3 · 1 retired hidden, --all shows them",
-    "◎ O3 r 0/1 KR✓ · LIVE 0 · ⟂ 1 · 停滞 now · Blocked O",
+    "Force: 1/2 LIVE on active Os (1 loose) · active Os 3 · 1 retired hidden, --all shows them",
+    "◎ O3 r 0/1 KR✓ · LIVE 0 · ⟂ 1 · stalled now · Blocked O",
     "  ⟂ B1 BLOCKED:needs_input stuck KR",
-    "◎ O2 r 0/0 KR✓ · LIVE 0 · 停滞 now · Idle O",
-    "◎ O1 r 1/2 KR✓ · LIVE 1 · 活跃 · Main O",
+    "◎ O2 r 0/0 KR✓ · LIVE 0 · stalled now · Idle O",
+    "◎ O1 r 1/2 KR✓ · LIVE 1 · active · Main O",
     "  ✓ K1 VERIFIED:abc1234 KR one",
     "  ○ K2 OPEN KR two",
     "    ● G1 LIVE:t5 grand",
-    "散票（非 O）：LIVE 1 · ready 1 · stale 1",
+    "Loose (no O): LIVE 1 · ready 1 · stale 1",
   ].join("\n") + "\n");
 
   const later = Date.now() + 3 * 86400000;
@@ -954,15 +954,15 @@ test("okr --repo filters, --all adds retired Os, --json parses, and a log with n
   await feed(done, ["post", "--repo", "r", "--title", "kr", "--thread", "WK", "--parent", "W"]);
   await feed(done, ["reply", "WK", "--kind", "evidence", "--cmd", "t", "--exit", "0", "--head", "fedcba98", "ok"]);
   await feed(done, ["verify", "--repo", "r", "--head", "fedcba98", "--cmd", "t", "--exit", "0"]);
-  expect((await feed(done, ["okr"], { live: "" })).out).toContain("◎ W r 1/1 KR✓ · LIVE 0 · KR 全✓ 待收口 · Won");
+  expect((await feed(done, ["okr"], { live: "" })).out).toContain("◎ W r 1/1 KR✓ · LIVE 0 · all KR✓, close out · Won");
 
   const empty = tempFile();
   for (const f of [empty, (await feed(empty, ["post", "--repo", "r", "--title", "loose", "--thread", "L"]), empty)]) {
     const r = await feed(f, ["okr"], { live: "" });
     expect(r.code).toBe(0);
-    expect(r.out).toContain("没有活跃 O：用 loomr post --okr");
+    expect(r.out).toContain("No active O: mark 1-3 current campaigns with loomr post --okr");
   }
-  expect((await feed(tempFile(), ["okr"], { live: "" })).out).toBe("主力算力: 0/0 LIVE 在推 O（0 散票）· 活跃 O 0\n没有活跃 O：用 loomr post --okr --repo <r> --title <t> 把 1～3 场近期战役标为 O\n散票（非 O）：LIVE 0 · ready 0 · stale 0\n");
+  expect((await feed(tempFile(), ["okr"], { live: "" })).out).toBe("Force: 0/0 LIVE on active Os (0 loose) · active Os 0\nNo active O: mark 1-3 current campaigns with loomr post --okr --repo <r> --title <t>\nLoose (no O): LIVE 0 · ready 0 · stale 0\n");
 });
 
 
@@ -1138,7 +1138,7 @@ test("brief: O lines, BLOCKED/LIVE with cursor, ready/stale top 5 with +N more, 
 
   const out = (await feed(file, ["brief"], { live: "tlive" })).out;
   const lines = out.trimEnd().split("\n");
-  expect(lines[0]).toBe("L0 brief · all repos · 主力算力 1/1 LIVE 在推 O（0 散票）· 活跃 O 1");
+  expect(lines[0]).toBe("L0 brief · all repos · Force 1/1 LIVE on active Os (0 loose) · active Os 1");
   expect(lines[1]).toBe("◎ O1 1/3 KR✓ · LIVE 1 · ⟂ 1 · Win the launch");
   expect(out).toContain("BLOCKED 1\n  B1 BLOCKED:needs_input r cursor:" + b1cursor + " now Needs a call\n");
   expect(out).toContain("LIVE 1\n  K2 LIVE:tlive r cursor:" + k2cursor + " now KR running\n");
@@ -1232,7 +1232,7 @@ test("okr pins each O's latest 2 artifacts from its non-retired subtree: explici
   expect(pins.O3).toEqual([]);
   expect(view.okrs.find((o) => o.thread === "O2").artifacts[0].label).toBe("预览 见 。");
   const text = (await feed(file, ["okr"], { live: "" })).out;
-  expect(text).toContain("◎ O r 0/2 KR✓ · LIVE 0 · 停滞 now · 官网\n  🔗 原型 · ~/proto/index.html ^G\n  🔗 B 版 again · https://b.example/ ^K2\n  ○ K1");
+  expect(text).toContain("◎ O r 0/2 KR✓ · LIVE 0 · stalled now · 官网\n  🔗 原型 · ~/proto/index.html ^G\n  🔗 B 版 again · https://b.example/ ^K2\n  ○ K1");
   expect(text.split("\n").filter((l) => l.includes("🔗"))).toHaveLength(3);
   const k1 = reduceThreads(await readEvents(file)).find((t) => t.thread === "K1");
   expect(k1.artifacts.map((a) => a.url)).toEqual(["https://b.example/", "https://newest-inferred.example/"]);
@@ -1434,14 +1434,14 @@ test("skills: both SKILL.md stay short, share the launch prompt's axis verbatim,
   const read = (n) => readFileSync(join(import.meta.dir, "../skills", n, "SKILL.md"), "utf8");
   const orch = read("orchestrator"), worker = read("loomr"), axis = firstPrompt("T", "").split("\n")[1];
   expect(orch.trimEnd().split("\n").length).toBeLessThanOrEqual(32);
-  expect(worker.trimEnd().split("\n").length).toBeLessThanOrEqual(26);
+  expect(worker.trimEnd().split("\n").length).toBeLessThanOrEqual(24);
   for (const s of [orch, worker]) expect(s).toContain("> " + axis);
-  for (const k of ["管边界，不管过程", "Mission Command", "决策分级", "Management by Exception", "实验", "审美偏好", "人类关心的交付物", "--parent", "WIP Limit", "IDLE", "withdraw", "用户指定永远优先", "/compact", "低水位", "journal/YYYY-MM.md"]) expect(orch).toContain(k);
-  expect(orch.split("\n").find((l) => l.startsWith("1. "))).toMatch(/硬边界.*`OWNS`.*`MUST NOT TOUCH`/);
+  for (const k of ["Own boundaries", "Mission Command", "Management by Exception", "Reversible decisions", "experiment", "taste preferences", "event-sourced `decision`", "deliverable a human cares about", "Artifact-centric", "--parent", "WIP limit: 3 active Os per repo", "Reconcile `IDLE`", "withdraw", "user's pick always wins", "Progressive disclosure", "/compact", "low water", "`HEAD`-bound attestation", "2-round verification circuit breaker", "journal/YYYY-MM.md"]) expect(orch).toContain(k);
+  expect(orch.split("\n").find((l) => l.startsWith("1. "))).toMatch(/hard boundaries.*disjoint `OWNS` \/ `MUST NOT TOUCH`/);
   // A decision made in Chat lands in the feed, or the blocked card would stay in every Inbox.
-  expect(orch.split("\n").find((l) => l.startsWith("2. "))).toMatch(/Chat.*`blocked`.*`loomr reply <T> --kind decision`.*`withdraw`.*落盘.*`hc send`/);
+  expect(orch.split("\n").find((l) => l.startsWith("2. "))).toMatch(/`blocked`.*Chat.*`loomr reply <T> --kind decision`.*`withdraw` in the feed.*never a bare `hc send`/);
   expect(orch).not.toMatch(/gemini|opus|sonnet|gpt-|neon/i);
-  for (const k of ["--url", "人话结论", "PR"]) expect(worker).toContain(k);
+  for (const k of ["--url", "delivered outcome in plain words", "PR"]) expect(worker).toContain(k);
 });
 
 test("skills: the harness rule is one line in both SKILL.md (Golden Path, Drift & Stop-the-line, Contract Ratcheting and Pruning), and no version-step jargon comes back", () => {
@@ -1450,10 +1450,10 @@ test("skills: the harness rule is one line in both SKILL.md (Golden Path, Drift 
   const skills = ["skills/orchestrator/SKILL.md", "skills/loomr/SKILL.md"], [orch, worker] = skills.map(ruleOf);
   for (const rule of [orch, worker]) {
     expect(rule.length).toBe(1);
-    for (const k of ["仓内有 harness 入口", "黄金路径（Golden Path）", "唯一默认通道", "禁止手工拼接跳过", "契约漂移", "停线（Drift & Stop-the-line）", "Fail-Fast", "修契约与回归测试再重跑", "禁止违规绕过", "Contract Ratcheting", "“改契约 + 改测试”同一提交修剪（Contract Pruning）"]) expect(rule[0]).toContain(k);
+    for (const k of ["If the repo has a harness entry", "Golden Path", "the only default path", "never hand-assemble a substitute", "contract drift", "Drift & Stop-the-line", "fail fast", "fix the contract and its regression test, then rerun", "Never bypass it", "Contract Ratcheting", "Contract Pruning: drop an outdated rule only by changing contract and test in one commit"]) expect(rule[0]).toContain(k);
   }
-  expect(orch[0]).toMatch(/^6\. .*同权共版本.*`GREEN`/);
-  expect(worker[0]).toMatch(/evidence 的 `--cmd`.*`RED`.*`OWNS`.*`blocked`/);
+  expect(orch[0]).toMatch(/^6\. .*versioned with the code.*`GREEN`/);
+  expect(worker[0]).toMatch(/evidence `--cmd`.*`RED`.*`OWNS`.*`blocked`/);
   for (const k of ["Golden Path", "Drift & Stop-the-line", "Contract Ratcheting", "Contract Pruning"]) expect(read("README.md")).toContain(k);
   for (const p of [...skills, "README.md", "scripts/harness.sh"]) expect(read(p)).not.toMatch(/\bA ?\+ ?\d|Living Harness/i);
 });
@@ -1552,7 +1552,7 @@ test("firstPrompt: no related threads keeps the prompt byte-identical; related o
   expect(firstPrompt("T", "x", [])).toBe(base);
   expect(base.split("\n")).toHaveLength(3);
   const withRel = firstPrompt("T", "x", [{ rel: "parent", thread: "P", title: "Parent work", status: "OPEN" }, { rel: "needs", thread: "N", title: "Need", status: "VERIFIED:a" }, { rel: "sibling", thread: "S", title: "Sib", status: "STALE" }]);
-  expect(withRel).toBe(base + "\n相关线程（按需 loomr show <ID>）：\n- [parent] P：Parent work\n- [needs] N：Need\n- [sibling] S：Sib");
+  expect(withRel).toBe(base + "\nRelated threads (loomr show <ID> as needed):\n- [parent] P: Parent work\n- [needs] N: Need\n- [sibling] S: Sib");
 });
 
 test("dispatch --launch hands the worker its same-repo parent/needs/sibling door numbers, and a thread with none gets the plain prompt", async () => {
@@ -1575,7 +1575,7 @@ test("dispatch --launch hands the worker its same-repo parent/needs/sibling door
   expect((await feed(file, ["dispatch", "ALONE", "--launch", "--runtime", "hc", "--repo-dir", rig.repo, "--model", "opus"], { exec: rig.exec })).code).toBe(0);
   const promptOf = (i) => rig.runs[i].at(-1);
   const { firstPrompt, DEFAULT_ACCEPT } = await import("../cli/launch.js");
-  expect(promptOf(0)).toBe(firstPrompt("SHIP-IT", DEFAULT_ACCEPT) + "\n相关线程（按需 loomr show <ID>）：\n- [parent] EPIC：Epic\n- [needs] SCHEMA：Schema first\n- [sibling] SIB-OK：Done sibling");
+  expect(promptOf(0)).toBe(firstPrompt("SHIP-IT", DEFAULT_ACCEPT) + "\nRelated threads (loomr show <ID> as needed):\n- [parent] EPIC: Epic\n- [needs] SCHEMA: Schema first\n- [sibling] SIB-OK: Done sibling");
   expect(promptOf(0)).not.toContain("SECRET-PARENT-BODY");
   expect(promptOf(1)).toBe(firstPrompt("ALONE", DEFAULT_ACCEPT));
   expect(promptOf(1)).toContain("harness-friction --tool");
@@ -1612,7 +1612,7 @@ test("worker clock: FEED_THREAD worker gets wall-clock, elapsed, idle and 1h cac
   const rep65 = await workerCall(["reply", "TIMED", "--kind", "progress", "halfway"], t0 + 65 * 60e3);
   const repLines = rep65.out.trim().split("\n");
   expect(repLines[0]).toMatch(/^ok e\S+ TIMED$/);
-  expect(repLines[1]).toBe("clock 2026-12-10T11:05:00.000Z · elapsed 1h5m · idle 1h5m · cache-ttl 接近 1h，注意补 progress 或收口");
+  expect(repLines[1]).toBe("clock 2026-12-10T11:05:00.000Z · elapsed 1h5m · idle 1h5m · cache-ttl near 1h: report progress or close out");
 
   // Worker show 30s after that reply: elapsed is 1h5m, idle resets to <1m, cache-ttl warning clears.
   const showAfter = (await workerCall(["show", "TIMED"], t0 + 65.5 * 60e3)).out.trim().split("\n");

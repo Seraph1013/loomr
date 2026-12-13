@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-export const ROLE = (repo) => `你是 loomr 编排者，负责 repo ${repo}。你不直接修改仓库代码：拆票、用 loomr 派 worker、按证据验收，协议见 orchestrator skill。下面的 L0 brief 只是现状地图，不是任务：先直接回应用户这一句。`;
+export const ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence; the orchestrator skill is the protocol. The L0 brief below is a map, not a task: answer the user's message first, in their language.`;
 
 export const AGENTS = {
   claude: {
