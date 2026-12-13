@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js";
-import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, SquareTerminal, Waypoints } from "./icons.jsx";
+import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, LoomrMark, LoomrWordmark, SquareTerminal } from "./icons.jsx";
 import { plain, clip, statusLed, age, handleOf, ROLE_NAME } from "../../mods/spec01-panel/panel.js";
 import { ScrollArea, cn } from "./ui.jsx";
 import { Body, Count, DecisionOptions, Dot } from "./bits.jsx";
@@ -17,8 +17,10 @@ export const termLed = (t, byId) => (byId.get(t.thread)?.status?.startsWith("BLO
 
 export const Brand = (props) => (
   <div class={cn("flex h-9 min-w-0 shrink-0 items-center gap-[9px] px-2", props.class)}>
-    <span class="flex size-[22px] shrink-0 items-center justify-center rounded-[7px] bg-sheet text-ink shadow-[var(--shadow-chip)]"><Waypoints class="size-3" /></span>
-    <span class="whitespace-nowrap text-[14px] font-[640] tracking-[-0.01em] text-ink">Loomr</span>
+    <span role="img" aria-label="Loomr" class="flex shrink-0 items-center gap-2 text-[#111111] dark:text-white">
+      <LoomrMark class="size-6" />
+      <LoomrWordmark class="h-[15px] w-[53px]" />
+    </span>
     {props.children}
   </div>
 );

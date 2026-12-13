@@ -1,5 +1,7 @@
 <p align="right"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
+<p align="center"><img src="assets/loomr-logo.svg" width="160" alt="Loomr"></p>
+
 # Loomr
 
 A boss-eye workbench for running AI coding agents: you talk to one orchestrator, it hands tickets to workers, and every ticket lives as an auditable thread.

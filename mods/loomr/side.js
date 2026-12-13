@@ -117,7 +117,7 @@ export class SideView {
           .child(div().text_size(12.5).text_color(t.muted).child("No live ORCH"))
           .child(div().id("side-show-all").h(24).px(8).ml(-8).flex().items_center().rounded(6).text_size(12.5).text_color(t.foreground)
             .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(flip).child("Show all workspaces")))))
-      .child(row("side-loomr", "sliders", "Loomr", () => showSettings()))
+      .child(row("side-loomr", "loomr", "Loomr", () => showSettings()))
       .child(row("side-settings", "gear", "Settings", () => run("app.settings")));
   }
 }

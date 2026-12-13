@@ -267,6 +267,22 @@ async function assertPhoneCapsules(page, vw) {
   if (bad.length) throw new Error(bad.join("; "));
 }
 
+// The rail's brand: both vectors drawn, named Loomr, clear of the ORCH switch, and zero-hue in the theme that is on.
+async function assertBrand(page) {
+  const m = await page.evaluate(() => {
+    const el = document.querySelector('aside[aria-label="Projects and live terminals"] [role="img"][aria-label="Loomr"]');
+    if (!el) return null;
+    const box = (n) => { const r = n.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height }; };
+    const mark = el.querySelector('svg[data-brand="mark"]'), word = el.querySelector('svg[data-brand="wordmark"]');
+    return { dark: document.documentElement.classList.contains("dark"), mark: box(mark), word: box(word), next: box(el.nextElementSibling), last: box(el.parentElement.lastElementChild), rail: box(el.closest("aside")),
+      back: getComputedStyle(mark.children[0]).fill, ink: getComputedStyle(mark.children[1]).fill, stroke: getComputedStyle(word).stroke, cap: getComputedStyle(word).strokeLinecap };
+  });
+  if (!m) throw new Error("no Loomr brand in the rail");
+  const [ink, back] = m.dark ? ["rgb(255, 255, 255)", "rgb(82, 82, 82)"] : ["rgb(17, 17, 17)", "rgb(212, 212, 212)"];
+  if (m.ink !== ink || m.stroke !== ink || m.back !== back || m.cap !== "round") throw new Error("brand colours: " + JSON.stringify(m));
+  if (m.mark.w !== 24 || m.mark.h !== 24 || m.word.w < 40 || m.word.l < m.mark.r || m.word.r > m.next.l || m.last.r > m.rail.r) throw new Error("brand layout: " + JSON.stringify(m));
+}
+
 async function assertNoOverflow(page) {
   const bad = await page.evaluate(() => {
     const issues = [];
@@ -530,6 +546,7 @@ try {
     const raw = HC.terminals.map((t) => t.address).filter((a) => new RegExp("(^|[^A-Za-z0-9])" + a + "([^A-Za-z0-9]|$)").test(text));
     if (raw.length) throw new Error("raw terminal ids printed in the rail: " + raw.join(","));
     for (const [t] of roles) if (!(await row(t).getAttribute("title"))?.includes(t)) throw new Error(t + " lost its address tooltip");
+    await assertBrand(page);
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(out, "desktop-left-rail.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
   });
@@ -869,6 +886,7 @@ try {
   });
   await page.mouse.move(0, 0);
   await page.waitForTimeout(300); // the theme's colour transitions
+  await step("the rail's brand turns white on dark, its back layer dark grey", () => assertBrand(page));
   await page.screenshot({ path: join(out, "desktop-dark-chat.png") });
 
   const noTui = async (w) => {
@@ -1406,6 +1424,8 @@ try {
   await step("theme toggle switches to light", async () => {
     await page.getByLabel("Light mode").click();
     if (await page.evaluate(() => document.documentElement.classList.contains("dark"))) throw new Error("still .dark");
+    await page.waitForTimeout(300);
+    await assertBrand(page);
   });
   await step("Threads tab light: zero clipping", async () => {
     await assertNoOverflow(page);
@@ -1457,6 +1477,7 @@ try {
     await lapDark.locator('[data-cols="3"]').waitFor();
     await lapDark.locator('[data-pending-card="WEB-GPU"]').getByText("向量模型要不要上常驻 GPU").waitFor();
     await lapDark.getByText("O-WEB 进展").waitFor();
+    await assertBrand(lapDark); // the rail at its narrowest
     await assertNoOverflow(lapDark);
     await assertSingleLineChrome(lapDark);
     await assertLongDecisionGeometry(lapDark, "WEB-GPU");
