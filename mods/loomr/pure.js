@@ -1,4 +1,4 @@
-// Orchestrator 1v1 chat projection, orchestrator identity/naming, sidebar tree, composer delivery receipts, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
+// Lead 1v1 chat projection, Lead identity/naming, sidebar tree, composer delivery receipts, quote merge & fuzzy command helpers (pure JS, no gpui/herdr).
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -37,10 +37,10 @@ export function shownIndexOf(shown, id) {
   return i >= 0 ? i : shown.findIndex((r) => r.k === "fold" && r.items.some((x) => x.id === id));
 }
 
-export const ORCH = "ORCH";
+export const LEAD = "LEAD";
 export const bare = (address) => String(address ?? "").replace(/^hc:/, "");
 const SHELLS = new Set(["zsh", "bash", "sh", "fish", "nu", "pwsh", "tmux"]);
-// The real orchestrators, the same rule as the web rail's leadsOf: a live top-level agent that is guarded (its address or its
+// The real Leads, the same rule as the web rail's leadsOf: a live top-level agent that is guarded (its address or its
 // name) or has a live worker (an agent, not a shell) right under it. One alone in its space is a plain session.
 export function orchestrators(agents = [], terms = [], guarded = new Set()) {
   const ids = agents.map((a) => bare(a.address)), known = new Set(ids), term = new Map(), busy = new Set();
@@ -58,11 +58,30 @@ export function orchestrators(agents = [], terms = [], guarded = new Set()) {
 
 export const pureFor = (isOrchestrator, mode = true) => Boolean(isOrchestrator) && mode !== false;
 
-export function guardedTerminals(text) {
-  const out = new Set();
+// The marker files of <feed dir>/orchestrators, one "<file name>\t<json>" a line (the file name may be missing): `ids`, the
+// guarded terminals, and `names`, terminal → the custom name a person gave its Lead. A name-only marker ({guard: false, name},
+// cli/guard.js) has no `terminal`, its file name is the terminal; it names and never guards.
+export function readMarkers(text) {
+  const ids = new Set(), names = {};
   for (const line of String(text ?? "").split("\n")) {
-    try { const t = JSON.parse(line)?.terminal; if (typeof t === "string" && t) out.add(bare(t)); } catch {}
+    const at = line.indexOf("\t"), key = at > 0 && line[0] !== "{" ? line.slice(0, at) : "";
+    let m;
+    try { m = JSON.parse(key ? line.slice(at + 1) : line); } catch { continue; }
+    if (!m || typeof m !== "object") continue;
+    const own = typeof m.terminal === "string" && m.terminal ? bare(m.terminal) : "";
+    if (own && m.guard !== false) ids.add(own);
+    if (typeof m.name === "string" && m.name && (own || key)) names[own || bare(key)] = m.name;
   }
+  return { ids, names };
+}
+export const guardedTerminals = (text) => readMarkers(text).ids;
+
+// Leads of one workspace that read the same get "#1", "#2": numbered by terminal id, not by place, so a number stays with its
+// Lead (as web/src/orch.js repeatTags). `leads`: [{ id, space, label }] → { id: "#n" }.
+export function repeatTags(leads) {
+  const same = new Map(), out = {};
+  for (const l of leads) { const k = JSON.stringify([l.space ?? null, l.label]); same.set(k, [...(same.get(k) ?? []), l.id]); }
+  for (const ids of same.values()) if (ids.length > 1) ids.sort().forEach((id, i) => { out[id] = `#${i + 1}`; });
   return out;
 }
 
@@ -79,11 +98,13 @@ export function engineOf(a, k) {
   return ENGINES[app] ?? (app || null);
 }
 
+// The name Herdr has for a terminal, unless it is only its address ("t237").
+const termName = (k) => (k?.name && (bare(k.name) === bare(k.address) || /^(hc:)?t\d+$/i.test(k.name)) ? null : k?.name);
 export function agentTitle(a, k, { orchestrator = false, space = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
-  return [k?.name, a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
+  return [termName(k), a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
     ?? realName(String(k?.cwd ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
-    ?? (orchestrator ? ORCH : a?.program?.name ?? a?.app ?? "Agent");
+    ?? (orchestrator ? LEAD : a?.program?.name ?? a?.app ?? "Agent");
 }
 
 export const tabTitle = (tab, lead, k, opts) =>
@@ -91,7 +112,7 @@ export const tabTitle = (tab, lead, k, opts) =>
 
 // Sidebar rows as a parent → child tree, flattened depth first; each row gets its `depth`.
 // Node: { key, parent?, home?, orch? }. A node hangs under `parent` when that key is listed, else under `home`
-// (a same-tab agent's tab lead), else at the top. Top-level orchestrator subtrees come first; siblings keep
+// (a same-tab agent's tab lead), else at the top. Top-level Lead subtrees come first; siblings keep
 // list order; a parent cycle is cut where the walk meets it again.
 export function treeRows(nodes) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
@@ -109,7 +130,7 @@ export function treeRows(nodes) {
   return out;
 }
 
-// The sidebar tree's geometry, stock Herdr `agents/main.js` tree lines: a top row (an ORCH or a tab on its own)
+// The sidebar tree's geometry, stock Herdr `agents/main.js` tree lines: a top row (a Lead or a tab on its own)
 // keeps SIDE_ROW.top and draws no line at all; a row under a parent steps down to SIDE_ROW.kid and starts at
 // SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark.
 export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
@@ -149,7 +170,7 @@ export function sideLayout(rows) {
   });
 }
 
-// The active space's rows in two sections: `squads`, each ORCH top row with everything under it; `sessions`, every
+// The active space's rows in two sections: `squads`, each Lead top row with everything under it; `sessions`, every
 // other top row (a regular tab) with what is under it. `count`: the sessions' top rows.
 export function sideSections(rows) {
   const squads = [], sessions = [];
@@ -160,7 +181,7 @@ export function sideSections(rows) {
   }
   return { squads, sessions, count: sessions.filter((r) => (r.depth ?? 0) === 0).length };
 }
-// A row that runs no agent (a shell, a plain program): ORCH mode leaves it out, as the web rail does.
+// A row that runs no agent (a shell, a plain program): Lead mode leaves it out, as the web rail does.
 export const shellLike = (agent, term) => { const app = term?.agent ?? agent?.program?.key; return app ? SHELLS.has(app) : !agent; };
 export const sessionsLabel = (n, collapsed = false) => `Sessions (${n}) ${collapsed ? "▸" : "▾"}`;
 

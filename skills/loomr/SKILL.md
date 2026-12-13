@@ -10,7 +10,7 @@ description: "Loomr worker protocol: read the thread's requirements, report prog
 ```sh
 # Read. The intent plus the latest decision or human reply is the only requirement.
 loomr show <T> [--since <cursor>] [--full]; loomr body <event_id>; loomr search <query>
-# Report. Evidence notifies the orchestrator. --summary: the delivered outcome in plain words. --url pins to the OKR card and the close-out ledger.
+# Report. Evidence notifies the lead. --summary: the delivered outcome in plain words. --url pins to the OKR card and the close-out ledger.
 loomr reply <T> --kind progress "<one line>"
 loomr reply <T> --kind evidence --cmd "<acceptance command>" --exit 0 --head <sha> --summary "<outcome>" --url <preview|screenshot|PR> "<notes>"
 loomr reply <T> --kind evidence --file <path> --summary "<outcome>" "<notes>"

@@ -10,7 +10,7 @@ const withKey = (s, k) => (s.has(k) ? s : new Set(s).add(k));
 export function createTree({ feed, chat, orch, orchs, focus, setFocus, valid }) {
   const [open, setOpen] = createSignal(new Set()), [shut, setShut] = createSignal(new Set());
   const [shells, setShells] = createSignal(false), [orchPicked, setOrchPicked] = createSignal(false);
-  // ORCH mode keeps its own folds: its few workspaces start open, and turning it off finds the full directory as it was.
+  // Lead mode keeps its own folds: its few workspaces start open, and turning it off finds the full directory as it was.
   const [orchMode, setOrchMode] = createSignal(readOrchMode(localStorage)), [folded, setFolded] = createSignal(new Set());
   const terms = () => feed.all()?.terminals ?? [];
   // The Chat's own list is the fresher one for its project.
@@ -60,7 +60,7 @@ export function createTree({ feed, chat, orch, orchs, focus, setFocus, valid }) 
     // Opening a workspace also scopes the right column and the Chat to it; folding one changes nothing else.
     toggleSpace: (r) => { if (isOpen(r)) return orchMode() ? setFolded((s) => withKey(s, r)) : setOpen((s) => without(s, r)); expand(r); if (feed.repo() !== r) scope(r); },
     scope: (r) => { if (r) expand(r); scope(r); },
-    // A plain top-level session talks in the Chat like an ORCH does; any other agent opens its WorkerView. An agent of another
+    // A plain top-level session talks in the Chat like a Lead does; any other agent opens its WorkerView. An agent of another
     // workspace takes a narrowed scope (and the Chat) along; All Workspaces stays All.
     pickAgent: (r, id) => {
       if (talks().has(id)) return pickOrch(r, id);

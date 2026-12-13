@@ -1,11 +1,11 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onSettled } from "solid-js";
 import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, Pencil, LoomrMark, LoomrWordmark, SquareTerminal } from "./icons.jsx";
-import { plain, clip, statusLed, age, handleOf, ROLE_NAME } from "../../mods/spec01-panel/panel.js";
+import { plain, clip, statusLed, age, handleOf } from "../../mods/spec01-panel/panel.js";
 import { ScrollArea, cn } from "./ui.jsx";
 import { Body, Count, DecisionOptions, Dot } from "./bits.jsx";
 import { Composer } from "./chat.jsx";
 import { renameOrch } from "./data.js";
-import { chatMode, orchAgent } from "./orch.js";
+import { chatMode, orchAgent, roleName } from "./orch.js";
 import { agentOf, foldKey, isShell, rowLabel } from "./rail.js";
 import { LOCAL } from "./tree.js";
 import { Evidence } from "./work.jsx";
@@ -46,7 +46,7 @@ const Toggle = (props) => (
   </button>
 );
 
-// An ORCH's name, written in place on the paper: no box, only a hairline drawn under it. Enter or leaving it saves, Esc does not;
+// A Lead's name, written in place on the paper: no box, only a hairline drawn under it. Enter or leaving it saves, Esc does not;
 // onEnd(text | null, byKey). 16px on a phone, so iOS does not zoom the page in.
 const NAME_MAX = 32; // as in cli/guard.js
 function NameField(props) {
@@ -65,7 +65,7 @@ function NameField(props) {
   });
   return (
     <span class="relative flex min-w-0 flex-1 items-center">
-      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="ORCH name" title={props.error || undefined}
+      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="Lead name" title={props.error || undefined}
         aria-invalid={props.error ? "true" : undefined} autocomplete="off" spellcheck={false} enterkeyhint="done"
         onBlur={() => { if (document.activeElement !== el) end(true, false); }}
         class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-[560] text-ink outline-none placeholder:font-normal placeholder:text-ink-3 max-lg:text-[16px]" />
@@ -105,7 +105,7 @@ export function Sidebar(props) {
   // A fold's red dot only shows while it hides the blocked row itself.
   const Alarm = (p) => <Show when={p.shut && alarm(p.rows)}><span data-alarm class="dot red" title="Blocked inside" /></Show>;
 
-  // The ORCH row: its name opens the Chat, its count folds its workers. A double click, or the pencil that only a pointer, the
+  // The Lead row: its name opens the Chat, its count folds its workers. A double click, or the pencil that only a pointer, the
   // keyboard or (on a touch screen) the row in use brings out, turns the name into a NameField.
   const Orch = (p) => {
     const id = () => p.o.id, active = () => tree.orchRow() === id(), key = () => foldKey.orch(id()), shut = () => tree.isShut(key());
@@ -126,24 +126,24 @@ export function Sidebar(props) {
           <Show when={!edit()} fallback={
             <div class="srow-main cursor-text">
               <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
-              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>ORCH</span>
+              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
               <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"Default (" + engine() + ")"} onEnd={save} />
             </div>
           }>
             <button type="button" class="srow-main" aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
               onDblClick={() => rename()}
               data-orchestrator={active() ? "" : undefined} data-orch-terminal={active() && !p.o.local ? id() : undefined}
-              data-terminal={active() ? undefined : id()} data-depth={active() ? undefined : "0"} data-role={active() ? undefined : "ORCH"}
+              data-terminal={active() ? undefined : id()} data-depth={active() ? undefined : "0"} data-role={active() ? undefined : "Lead"}
               onClick={() => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); }}>
               <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
-              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>ORCH</span>
+              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
               <Show when={p.o.name} fallback={<span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}{p.o.tag ? " " + p.o.tag : ""}</span>}>
                 <span data-row-name class="min-w-0 truncate font-[560] text-ink">{p.o.name}</span>
                 <span data-row-meta class="m flex-1">{p.o.tag}</span>
               </Show>
             </button>
             <Show when={!p.o.local}>
-              <button type="button" data-rename-orch aria-label={"Rename ORCH " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
+              <button type="button" data-rename-orch aria-label={"Rename Lead " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
                 class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
                   active() && "[@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100")}>
                 <Pencil class="size-3" />
@@ -178,7 +178,7 @@ export function Sidebar(props) {
           </Show>
           <Show when={!shut()}><Rows rows={p.s.sessions} repo={p.r} base={0} /></Show>
         </Show>
-        <Show when={away().length}><p data-away class="px-2 py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under ORCH in {away().join(", ")}</p></Show>
+        <Show when={away().length}><p data-away class="px-2 py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
         <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="px-2 py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
       </div>
     );
@@ -208,7 +208,7 @@ export function Sidebar(props) {
     <aside aria-label="Projects and live terminals" class={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", props.class)}>
       <Show when={props.brand !== false}>
         <Brand class="mb-1.5 max-lg:h-10">
-          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label="ORCH mode" title="Only ORCHs and their workers" class="ml-auto max-lg:h-10">ORCH</Toggle>
+          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label="Lead mode" title={tree.orchMode() ? "Show all workspaces" : "Only Leads and their workers"} class="ml-auto max-lg:h-10">Lead</Toggle>
           <Show when={props.onCollapse}><button type="button" class="icon-btn size-7" onClick={() => props.onCollapse()} aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><PanelLeftClose /></button></Show>
         </Brand>
       </Show>
@@ -228,7 +228,7 @@ export function Sidebar(props) {
           <For each={tree.repos()}>{(r) => <Space r={r} />}</For>
           <Show when={tree.noOrch()}>
             <div data-no-orch class="flex min-w-0 flex-col items-start px-2 py-1.5">
-              <p class="text-[12px] leading-relaxed text-ink-3">No live ORCH</p>
+              <p class="text-[12px] leading-relaxed text-ink-3">No live Lead</p>
               <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>Show all workspaces</button>
             </div>
           </Show>
@@ -254,7 +254,7 @@ const Top = (props) => (
 
 function Step(props) {
   const e = () => props.e;
-  const role = () => ROLE_NAME[e().role] ?? e().role;
+  const role = () => roleName(e().role);
   return (
     <li data-kind={e().kind}>
       <span class={cn("tl-dot", e().kind === "blocked" && !props.open ? "" : TL_DOT[e().kind])} />
@@ -281,7 +281,7 @@ function Step(props) {
           <Show when={props.open}><DecisionOptions choices={e().options ?? []} disabled={props.act.busy} onPick={(label) => props.act.send(props.th.thread, label)} class="mt-1" /></Show>
         </Match>
         <Match when={e().kind === "decision" || e().kind === "reply"}>
-          <Top e={e()} act={props.act} action={e().kind === "reply" ? "Reply" : e().role === "orchestrator" ? "Orch decision" : "Decision"} />
+          <Top e={e()} act={props.act} action={e().kind === "reply" ? "Reply" : e().role === "orchestrator" ? "Lead decision" : "Decision"} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
         </Match>
         <Match when={STEP_LABEL[e().kind]}>
@@ -317,7 +317,7 @@ export function WorkerView(props) {
     <section aria-label="Worker view" data-worker={props.id} class="flex min-h-0 min-w-0 flex-1 flex-col">
       <div class="flex h-13 shrink-0 items-center gap-2 px-3 lg:px-4">
         {props.lead}
-        <button type="button" onClick={() => props.onBack()} aria-label="Back to Orch" class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />Chat</button>
+        <button type="button" onClick={() => props.onBack()} aria-label="Back to Chat" class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />Chat</button>
         <span aria-hidden="true" class="shrink-0 text-ink-4 max-sm:hidden">/</span>
         <div class="flex min-w-0 flex-1 items-center gap-2" title={term().cwd ? name() + " · " + term().cwd : name()}>
           <span class="shrink-0 font-mono text-[12px] text-ink-2">@{props.id}</span>

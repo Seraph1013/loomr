@@ -1,4 +1,4 @@
-// The "side" view: sidebar header (collapse, terminal, Resources), New tab, Workspaces with vertical Tabs for the active space (or, in ORCH mode, the live ORCHs' squads), and Settings.
+// The "side" view: sidebar header (collapse, terminal, Resources), New tab, Workspaces with vertical Tabs for the active space (or, in Lead mode, the live Leads' squads), and Settings.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, run, closeOverlay, props, shared, setShared } from "herdr";
@@ -9,6 +9,7 @@ import { showSettings, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_
 import { statusMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
 import { sideTabs, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces } from "./loomr.js";
+import { LeadNames } from "./leadname.js";
 
 const drag = dragger("y");
 
@@ -25,6 +26,7 @@ export class SideView {
     this.floating = props()?.peek === true;
     this.slid = !this.floating;
     if (!this.floating) { this.top = {}; startTop(cx, this.top, "side"); }
+    this.names = new LeadNames(cx);
     if (!this.slid) cx?.timer?.after?.(16, (cx2) => { this.slid = true; cx2?.notify?.(); });
   }
 
@@ -46,7 +48,7 @@ export class SideView {
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(Boolean(extra), (el) => el.child(extra));
 
-    // ORCH mode: only the workspaces with a live ORCH, each with its squads open; else every workspace, the active one open.
+    // Lead mode: only the workspaces with a live Lead, each with its squads open; else every workspace, the active one open.
     const squads = orchMode() ? orchSpaces() : null;
     const list = squads ? spaces().filter((s) => squads.has(s.id)) : spaces();
     const flip = (_e, cx) => { drag.cancel(cx); toggleOrchMode(); cx?.notify?.(); };
@@ -96,9 +98,9 @@ export class SideView {
         .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Workspaces"))
         .child(div().id("side-orch-mode").h(20).px(7).mr(4).flex_none().flex().items_center().rounded(10).text_size(10.5).font_weight(600)
           .bg(squads ? t.selected : t.chrome).text_color(squads ? t.foreground : t.dim)
-          .tooltip(squads ? "Show all workspaces" : "Only ORCHs and their workers")
+          .tooltip(squads ? "Show all workspaces" : "Only Leads and their workers")
           .hover((s) => s.bg(squads ? t.selected : t.hover).text_color(t.foreground))
-          .on_mouse_down("left", stop).on_click(flip).child("ORCH"))
+          .on_mouse_down("left", stop).on_click(flip).child("Lead"))
         .child(div().id("space-new").size(20).rounded(5).flex().items_center().justify_center().text_color(t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => run("space.new"))
           .child(svg(icon("plus")).size(12))))
@@ -111,10 +113,10 @@ export class SideView {
           const to = d ? dropPlace(list, d) : -1;
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });
         })
-        .children(list.flatMap((s) => (squads ? [space(s), sideTabs(t, this.floating, s, squads.get(s.id))]
-          : s.active ? [space(s), sideTabs(t, this.floating)] : [space(s)])))
+        .children(list.flatMap((s) => (squads ? [space(s), sideTabs(t, this.floating, s, squads.get(s.id), this.names)]
+          : s.active ? [space(s), sideTabs(t, this.floating, s, null, this.names)] : [space(s)])))
         .when(Boolean(squads) && !list.length, (el) => el.child(v_flex().id("side-no-orch").px(10).pt(6).gap(4).items_start()
-          .child(div().text_size(12.5).text_color(t.muted).child("No live ORCH"))
+          .child(div().text_size(12.5).text_color(t.muted).child("No live Lead"))
           .child(div().id("side-show-all").h(24).px(8).ml(-8).flex().items_center().rounded(6).text_size(12.5).text_color(t.foreground)
             .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(flip).child("Show all workspaces")))))
       .child(row("side-loomr", "loomr", "Loomr", () => showSettings()))

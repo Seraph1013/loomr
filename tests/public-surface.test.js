@@ -7,7 +7,7 @@ import { run } from "../cli/feed.js";
 const ROOT = join(import.meta.dir, "..");
 const CJK = /[\u4e00-\u9fff]/;
 const SWITCH = "\u7b80\u4f53\u4e2d\u6587"; // README.md's language-switch label, allowed once
-const SKILLS = ["loomr", "orchestrator"];
+const SKILLS = ["lead", "loomr"];
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const filesIn = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true, recursive: true })
   .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(ROOT.length + 1)).filter((p) => !p.includes("node_modules/"));

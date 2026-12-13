@@ -1,7 +1,7 @@
-// Interrupt-free delivery: a notice (evidence, a human's answer, a worker's blocked) for an orchestrator that is mid-turn
+// Interrupt-free delivery: a notice (evidence, a human's answer, a worker's blocked) for a lead that is mid-turn
 // (hc status "working") waits in a queue beside the feed log; serve flushes it once that terminal goes idle (or the
 // oldest item waited maxWaitMs), merged into one line per terminal. A terminal that is gone drops its queue, and so does
-// a notice that is moot by flush time (see `moot`): it would only wake the orchestrator.
+// a notice that is moot by flush time (see `moot`): it would only wake the lead.
 import { appendFileSync, existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeRuntime } from "./runtime.js";
@@ -27,7 +27,7 @@ export const enqueueNotification = (file, { to, runtime, thread, kind = "evidenc
   appendItems(queuePath(file), [{ to, runtime, thread, kind, summary, text, msg, ts }]);
 
 // Receipts of raw sends that reached their terminal (`send --raw`, then `reply --role human`, are two commands, run by
-// serve or by the panel): only a receipt lets the orchestrator's copy say the worker already has the answer. Text is
+// serve or by the panel): only a receipt lets the lead's copy say the worker already has the answer. Text is
 // kept as a hash; the file starts over at 64 KB, and a lost receipt only makes the copy say "not sent".
 const RECEIPT_MS = 60_000;
 const receiptPath = (file) => join(dirname(file), "raw-sent.jsonl");

@@ -1,4 +1,4 @@
-// Flockbook settings (<appHome>/flockbook/config.json) and the settings dialog (General, with Orch mode first).
+// Flockbook settings (<appHome>/flockbook/config.json) and the settings dialog (General, with Lead mode first).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
@@ -68,13 +68,13 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
   assert.equal(file, "{ orchestrator_mode: false", "a file the person broke is theirs to fix");
 });
 
-test("Orch mode is the first row in General → CHAT, on by default, and toggles in config.json", async () => {
+test("Lead mode is the first row in General → CHAT, on by default, and toggles in config.json", async () => {
   file = JSON.stringify({ mine: 1 });
   await loadConfig();
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Orch mode The orchestrator's chat folds/);
+  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Lead mode A Lead's chat folds/);
   assert.equal(opt(el, "orchestrator_mode", "on")._a.bg, "#selected");
   press(opt(el, "orchestrator_mode", "off"));
   await new Promise((r) => setTimeout(r, 5));

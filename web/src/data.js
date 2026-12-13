@@ -78,7 +78,7 @@ export function createSnooze() {
   return { map, snooze: (thread, ms) => setMap(store.snooze(thread, ms)), unsnooze: (thread) => setMap(store.unsnooze(thread)) };
 }
 
-// An orchestrator's repo as /api/orch/list reads it: the first segment of where, whatever thread its terminal owns.
+// A lead's repo as /api/orch/list reads it: the first segment of where, whatever thread its terminal owns.
 const repoOfWhere = (t) => String(t.where ?? "").split(" / ")[0].trim();
 export function createFeed() {
   const [repo, setRepoState] = createSignal(localStorage.getItem("loomr.repo") || "");
@@ -107,7 +107,7 @@ export function createFeed() {
   };
 }
 
-// The local /api/chat/* Orch session (the fallback when no Herdr orchestrator is live): SSE stream + history.
+// The local /api/chat/* Lead session (the fallback when no Herdr lead is live): SSE stream + history.
 export function createChat() {
   const first = localStorage.getItem("loomr.chat.repo") || "";
   const [s, setS] = createSignal({ repo: first, agent: "claude", msgs: [], draft: "", waiting: false, note: "", link: "idle" });
@@ -133,7 +133,7 @@ export function createChat() {
       if (m.type === "delta") patch((o) => ({ draft: o.draft + m.text }));
       else if (m.type === "human") patch((o) => ({ msgs: [...o.msgs, m], waiting: true, note: "" }));
       else if (m.type === "assistant") patch((o) => ({ msgs: [...o.msgs, m], draft: "", waiting: false }));
-      else if (m.type === "error") patch({ draft: "", waiting: false, note: "Orch error · " + m.text });
+      else if (m.type === "error") patch({ draft: "", waiting: false, note: "Lead error · " + m.text });
       else if (m.type === "reset") patch({ msgs: [], draft: "", waiting: false, note: "New session started" });
     };
   };
@@ -156,7 +156,7 @@ export function createChat() {
 const [renames, setRenames] = createSignal({});
 const named = (list) => list && list.map((o) => (renames()[o.terminal] ? { ...o, custom_name: renames()[o.terminal].name } : o));
 const relist = new Set();
-// Names a live ORCH, "" back to its default; rejects with the server's error, the old name shown again.
+// Names a live Lead, "" back to its default; rejects with the server's error, the old name shown again.
 export async function renameOrch(terminal, name) {
   const mine = { name };
   setRenames((o) => ({ ...o, [terminal]: mine }));
@@ -183,7 +183,7 @@ export function createOrchs() {
   return createMemo(() => named(list()));
 }
 
-// The Chat tab's live Herdr agent for a repo: /api/orch/list picks it (a real ORCH first; `terms`, every live terminal or null
+// The Chat tab's live Herdr agent for a repo: /api/orch/list picks it (a real Lead first; `terms`, every live terminal or null
 // while unknown, tells which have workers), /api/orch/feed is polled
 // every ORCH_POLL_MS with an ETag while the page is visible, /api/orch/send types into it. No live one: list stays [].
 // A send is optimistic: its bubble shows at once, settles into the echoed feed row, and on a failed send stays with Retry.

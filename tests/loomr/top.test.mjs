@@ -33,7 +33,7 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
 });
 
-test("no ORCH here: every tab sits under Sessions (N), expanded by default; a click folds it and back", () => {
+test("no Lead here: every tab sits under Sessions (N), expanded by default; a click folds it and back", () => {
   const render = () => new SideView(fakeCx()).render(fakeCx());
   let el = render();
   const ids = () => byId(el, "side-tabs").kids.map((k) => k._a.id);

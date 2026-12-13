@@ -46,7 +46,7 @@ export default function App() {
   let started = false;
   const d = () => feed.data();
 
-  // First Chat project: the remembered one, else the scoped repo; under All, the first repo with a live Herdr agent, a real ORCH first.
+  // First Chat project: the remembered one, else the scoped repo; under All, the first repo with a live Herdr agent, a real Lead first.
   createEffect(d, (data) => {
     const remembered = untrack(() => chat.repo || feed.repo());
     if (started || !(remembered || data)) return;

@@ -67,7 +67,7 @@ test("post, dispatch, reply and verify write explicit events that ls, ls --json 
   expect(p).toMatchObject({ thread: "P", children: ["C"], status: "VERIFIED:children", verified: true, shell: true });
 
   const show = (await feed(file, ["show", "C"], { live: "" })).out;
-  expect(show).toContain("[orchestrator/dispatch] orch@t1 → w1@t9\n  tests green");
+  expect(show).toContain("[lead/dispatch] orch@t1 → w1@t9\n  tests green");
   expect(show).toContain("[worker/evidence] w1@t9\n  done\n  ⊢ $ bun test · exit 0 · @abc1234 · 9 pass");
   const view = JSON.parse((await feed(file, ["show", "C", "--json"], { live: "" })).out);
   expect(view.events).toHaveLength(3);
@@ -81,7 +81,7 @@ test("show --since prints only events after the cursor and rejects foreign curso
   await feed(file, ["reply", "C", "--kind", "decision", "--role", "orchestrator", "go with B"]);
   const delta = (await feed(file, ["show", "C", "--since", first], { live: "" })).out;
   expect(delta).not.toMatch(/step one|full spec/);
-  expect(delta).toContain("[orchestrator/decision] orch@t1\n  go with B");
+  expect(delta).toContain("[lead/decision] orch@t1\n  go with B");
   const last = delta.trim().split("\n").at(-1).split(" ")[1];
   expect((await feed(file, ["show", "C", "--since", last], { live: "" })).out).toContain("no events after");
   const parentEvent = (await readEvents(file)).find((e) => e.thread === "P").id;
@@ -408,7 +408,7 @@ test("withdraw and supersede are immutable facts: ls hides retired threads, --al
   expect(snap.A2).toMatchObject({ retired: null, needs_retired: {}, status: "OPEN" });
 
   const show = (await feed(file, ["show", "A"], { live: "" })).out;
-  expect(show).toContain("[orchestrator/supersede] orch@t1 → A2\n  scope moved to A2");
+  expect(show).toContain("[lead/supersede] orch@t1 → A2\n  scope moved to A2");
   expect((await feed(file, ["show", "X"], { live: "" })).out).toContain("[human/withdraw] orch@t1\n  not needed");
 
   for (const args of [["dispatch", "A", "--worker", "w", "--terminal", "t2", "--accept", "x"], ["dispatch", "X", "--worker", "w", "--terminal", "t2", "--force", "--accept", "x"]]) {
@@ -813,11 +813,11 @@ test("post --launch writes intent and dispatch in one command and starts the wor
   expect(evs[1].terminal).toBe("t9");
 });
 
-test("reply --kind evidence notifies the live orchestrator terminal; reply --kind decision notifies the live worker", async () => {
+test("reply --kind evidence notifies the live lead terminal; reply --kind decision notifies the live worker", async () => {
   const ctx = await repoWithThread("NOTIFY-1");
-  ctx.fake.live.add("t1"); // orchestrator terminal is live
+  ctx.fake.live.add("t1"); // lead terminal is live
   const head = await headOf(ctx.worktree);
-  // Worker posts evidence -> orchestrator t1 is notified
+  // Worker posts evidence -> lead t1 is notified
   const evRes = await run(["reply", "NOTIFY-1", "--kind", "evidence", "--cmd", "bun test", "--exit", "0", "--head", head, "--summary", "all green", "done"],
     { env: { FEED_FILE: ctx.file, FEED_AUTHOR: "w", FEED_TERMINAL: ctx.terminal }, exec: ctx.fake.exec });
   expect(evRes.code).toBe(0);
@@ -825,7 +825,7 @@ test("reply --kind evidence notifies the live orchestrator terminal; reply --kin
   const evSend = ctx.fake.calls.find((c) => c[0] === "send" && c[1] === "t1");
   expect(evSend).toBeTruthy();
   expect(evSend[2]).toContain("NOTIFY-1 evidence ready");
-  // Orchestrator posts decision -> live worker terminal is notified
+  // Lead posts decision -> live worker terminal is notified
   ctx.fake.calls.length = 0;
   const decRes = await run(["reply", "NOTIFY-1", "--kind", "decision", "--role", "orchestrator", "use approach B"],
     { env: { FEED_FILE: ctx.file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" }, exec: ctx.fake.exec });
@@ -987,7 +987,7 @@ test("reparent hangs a loose thread on an O, moves it O→O and detaches it; ls,
   expect((await feed(file, ["ls"], { live: "t5,t6" })).out).toMatch(/^L1 LIVE:t6 r \^O2 /m);
   const show = (await feed(file, ["show", "O2"], { live: "t5,t6" })).out;
   expect(show.split("\n")[0]).toContain("children:L1");
-  expect((await feed(file, ["show", "L1"], { live: "t5,t6" })).out).toMatch(/\[orchestrator\/reparent\] orch@t1 → \^O2\n  predates O2/);
+  expect((await feed(file, ["show", "L1"], { live: "t5,t6" })).out).toMatch(/\[lead\/reparent\] orch@t1 → \^O2\n  predates O2/);
   let view = await okr();
   expect(view.summary).toMatchObject({ live: 2, live_on_o: 2, live_loose: 0 });
   expect(O(view, "O2")).toMatchObject({ kr: { verified: 0, total: 1 }, live: 1, stalled: false, children: [{ thread: "L1", depth: 1 }] });
@@ -1035,7 +1035,7 @@ test("reparent keeps a blocked thread blocked, dedupes on --idempotency-key, and
     [["reparent", "A", "--parent", "C"], /cycle: C is under A/],
     [["reparent", "O5", "--parent", "O1"], /retired: O5 is WITHDRAWN/],
     [["reparent", "L2", "--parent", "O5"], /retired: O5 is WITHDRAWN/],
-    [["reparent", "L2", "--parent", "O1", "--role", "worker"], /--role for reparent must be orchestrator\|human/],
+    [["reparent", "L2", "--parent", "O1", "--role", "worker"], /--role for reparent must be lead\|human/],
   ];
   for (const [args, msg] of bad) {
     const r = await feed(file, args);
@@ -1312,7 +1312,7 @@ test("prune withdraws only loose OPEN/STALE non-O threads idle past --older-than
   expect(status.VER1).toStartWith("VERIFIED:");
   expect((await feed(file, ["prune", "--repo", "r"], { live, now: later })).out).toStartWith("nothing to prune");
   expect(lines(file).length).toBe(before + 2);
-  expect((await feed(file, ["show", "OPEN1"])).out).toContain("[orchestrator/intent]");
+  expect((await feed(file, ["show", "OPEN1"])).out).toContain("[lead/intent]");
 });
 
 test("prune rejects a malformed --older-than with exit 2 and writes nothing; Nm, Nh and Nd parse", async () => {
@@ -1432,7 +1432,7 @@ test("journal: verify, withdraw, supersede and prune append one deterministic li
 test("skills: both SKILL.md stay short, share the launch prompt's axis verbatim, carry the deliverable, exception, WIP, low-water and --url rules, and name no model ID", async () => {
   const { firstPrompt } = await import("../cli/launch.js");
   const read = (n) => readFileSync(join(import.meta.dir, "../skills", n, "SKILL.md"), "utf8");
-  const orch = read("orchestrator"), worker = read("loomr"), axis = firstPrompt("T", "").split("\n")[1];
+  const orch = read("lead"), worker = read("loomr"), axis = firstPrompt("T", "").split("\n")[1];
   expect(orch.trimEnd().split("\n").length).toBeLessThanOrEqual(32);
   expect(worker.trimEnd().split("\n").length).toBeLessThanOrEqual(24);
   for (const s of [orch, worker]) expect(s).toContain("> " + axis);
@@ -1447,7 +1447,7 @@ test("skills: both SKILL.md stay short, share the launch prompt's axis verbatim,
 test("skills: the harness rule is one line in both SKILL.md (Golden Path, Drift & Stop-the-line, Contract Ratcheting and Pruning), and no version-step jargon comes back", () => {
   const read = (p) => readFileSync(join(import.meta.dir, "..", p), "utf8");
   const ruleOf = (p) => read(p).split("\n").filter((l) => l.includes("scripts/harness.sh"));
-  const skills = ["skills/orchestrator/SKILL.md", "skills/loomr/SKILL.md"], [orch, worker] = skills.map(ruleOf);
+  const skills = ["skills/lead/SKILL.md", "skills/loomr/SKILL.md"], [orch, worker] = skills.map(ruleOf);
   for (const rule of [orch, worker]) {
     expect(rule.length).toBe(1);
     for (const k of ["If the repo has a harness entry", "Golden Path", "the only default path", "never hand-assemble a substitute", "contract drift", "Drift & Stop-the-line", "fail fast", "fix the contract and its regression test, then rerun", "Never bypass it", "Contract Ratcheting", "Contract Pruning: drop an outdated rule only by changing contract and test in one commit"]) expect(rule[0]).toContain(k);
@@ -1581,7 +1581,7 @@ test("dispatch --launch hands the worker its same-repo parent/needs/sibling door
   expect(promptOf(1)).toContain("harness-friction --tool");
 });
 
-test("worker clock: FEED_THREAD worker gets wall-clock, elapsed, idle and 1h cache-TTL pacing on show and reply; orchestrator and other threads stay unchanged", async () => {
+test("worker clock: FEED_THREAD worker gets wall-clock, elapsed, idle and 1h cache-TTL pacing on show and reply; lead and other threads stay unchanged", async () => {
   const file = tempFile();
   const t0 = Date.parse("2026-12-10T10:00:00.000Z");
   await feed(file, ["post", "--repo", "app", "--title", "Timed task", "--thread", "TIMED"], { now: t0 });
@@ -1595,7 +1595,7 @@ test("worker clock: FEED_THREAD worker gets wall-clock, elapsed, idle and 1h cac
     now,
   });
 
-  // Orchestrator show (no FEED_THREAD): no clock line.
+  // Lead show (no FEED_THREAD): no clock line.
   const orchShow = await feed(file, ["show", "TIMED"], { live: "t9", now: t0 + 25 * 60e3 });
   expect(orchShow.out).not.toContain("clock ");
 

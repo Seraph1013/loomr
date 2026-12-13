@@ -1,6 +1,6 @@
 // Headless smoke & geometric regression suite of the built page against a seeded throwaway feed:
 // renders the Inbox | Threads workbench (Chat | Inbox | Threads on a phone, no OKR tab), streams a chat turn, peeks a terminal,
-// answers blocked cards (including long-copy options), snoozes 1d/3d with auto-rebound, quotes a thread into the ORCH composer,
+// answers blocked cards (including long-copy options), snoozes 1d/3d with auto-rebound, quotes a thread into the Lead composer,
 // filters Threads by search, quotes a message inline (hover Quote / selection pill → "Re" chip → a minimal Re [HH:MM] "anchor" — text send),
 // asserts zero horizontal overflow / zero right-edge clipping / zero bounding-box overlap at 1440px, 1280px, 1080px, 1040px, 390px, 375px, 360px and 320px,
 // the Chat bar: no project picker on a phone or beside an open rail, no bar at all over a phone's lone session,
@@ -8,11 +8,11 @@
 // sticks the chat to the bottom only while the reader is there (a ↓ pill otherwise; each capsule and tab keeps its scroll),
 // grows the composer to ~5 lines then scrolls inside, shows a send at once (a failed one keeps an inline Retry),
 // opens light-first (neutral paper canvas, white sheet) even under a dark system, toggles light/dark themes, and fails on any console error or page error. Screenshots land in argv[2] (default /tmp/loomr-web-deliv-shots).
-// Chat: alpha has one real ORCH (t1 agy, guarded, with workers) and two plain sessions (t2 claude, t2qm agy), which are never
-// labelled ORCH; beta's lone agent (t4) is a plain session too. The Chat tab reads /api/orch/list, polls
+// Chat: alpha has one real Lead (t1 agy, guarded, with workers) and two plain sessions (t2 claude, t2qm agy), which are never
+// labelled Lead; beta's lone agent (t4) is a plain session too. The Chat tab reads /api/orch/list, polls
 // /api/orch/feed (ETag 304s) for the faked flockbook-modfeed rows, folds quiet chips, sends via /api/orch/send (hc send) and
 // switches capsules; a second server whose hc lists no orchestrator proves the fallback to the local /api/chat/* session.
-// ORCH mode runs on its own server and feed copy, where beta (no ORCH) holds a blocked thread.
+// Lead mode runs on its own server and feed copy, where beta (no Lead) holds a blocked thread.
 // Chat pending cards run on a third server and feed copy (alpha: three blocked threads, beta: one): the Inbox's cards inside the
 // chat flow, the chat's own project only, side by side in one swipeable lane, gone from Chat and Inbox at once when settled.
 // Pictures: the faked modfeed has `picture` (feed --pictures rows carry pics, `picture` writes real PNGs), so row thumbnails
@@ -188,12 +188,12 @@ const base = "http://127.0.0.1:" + server.port;
 const serverLocal = serve({ port: 0, env: serveEnv, exec: execLocal, chat });
 const baseLocal = "http://127.0.0.1:" + serverLocal.port;
 
-// ORCH mode's desk: a copy of the feed with beta blocked on the human, and an hc that swallows sends (the main one logs them).
+// Lead mode's desk: a copy of the feed with beta blocked on the human, and an hc that swallows sends (the main one logs them).
 mkdirSync(join(dir, "orch-mode"));
 const fileOrch = join(dir, "orch-mode", "feed-v2.jsonl"), HC_ORCH = { terminals: HC.terminals }, readOrch = hcExec(HC_ORCH);
 const execOrch = async (cmd) => (cmd[0] === "hc" && cmd[1] === "send" ? { code: 0, stdout: "", stderr: "" } : readOrch(cmd));
 copyFileSync(file, fileOrch);
-await feed(["post", "--repo", "beta", "--thread", "BETA-ASK", "--title", "beta 没有 ORCH 的待决"], "", { FEED_FILE: fileOrch }, execOrch);
+await feed(["post", "--repo", "beta", "--thread", "BETA-ASK", "--title", "beta 没有 Lead 的待决"], "", { FEED_FILE: fileOrch }, execOrch);
 await feed(["reply", "BETA-ASK", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", "发", "--option", "不发", "--recommend", "发", "-"], "要不要发？", { FEED_FILE: fileOrch }, execOrch);
 setRole(fileOrch, "S-guard", true, { terminal: "t1", agent: "antigravity", repo: "alpha" });
 const serverOrch = serve({ port: 0, env: { ...serveEnv, FEED_FILE: fileOrch }, exec: execOrch, chat });
@@ -251,7 +251,7 @@ const step = async (name, fn) => { try { await fn(); check(name, true); } catch 
 // capsules scroll sideways inside their own lane on one line, and the conversation's text keeps clear of the right edge.
 async function assertPhoneCapsules(page, vw) {
   const m = await page.evaluate(() => {
-    const doc = document.documentElement, body = document.body, pane = document.querySelector('section[aria-label="Orch chat"]');
+    const doc = document.documentElement, body = document.body, pane = document.querySelector('section[aria-label="Lead chat"]');
     const group = pane.querySelector('[role="radiogroup"][aria-label="Live agents"]'), lane = group.closest("[data-orch-lane]") ?? group;
     const radios = [...group.querySelectorAll('[role="radio"]')].map((b) => { const r = b.getBoundingClientRect(); return { h: Math.round(r.height), lines: Math.round(r.height / parseFloat(getComputedStyle(b).lineHeight || "16")) }; });
     const lr = lane.getBoundingClientRect();
@@ -267,7 +267,7 @@ async function assertPhoneCapsules(page, vw) {
   if (bad.length) throw new Error(bad.join("; "));
 }
 
-// The rail's brand: both vectors drawn, named Loomr, clear of the ORCH switch, and zero-hue in the theme that is on.
+// The rail's brand: both vectors drawn, named Loomr, clear of the Lead switch, and zero-hue in the theme that is on.
 async function assertBrand(page) {
   const m = await page.evaluate(() => {
     const el = document.querySelector('aside[aria-label="Projects and live terminals"] [role="img"][aria-label="Loomr"]');
@@ -463,7 +463,7 @@ async function assertAllWhite(page, where) {
     const ground = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!clear(c)) return c; } return "none"; };
     const seen = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().width > 0);
     const rail = 'aside[aria-label="Projects and live terminals"]', cards = "[data-pending-card], [data-chat-card], [data-stream-card]:not(.calm)";
-    const papers = ["body", "#root > div", "main", rail, '[aria-label="Orch chat"]', "[data-worker]", "[data-panel]", '[role="dialog"]', cards];
+    const papers = ["body", "#root > div", "main", rail, '[aria-label="Lead chat"]', "[data-worker]", "[data-panel]", '[role="dialog"]', cards];
     for (const sel of papers) for (const el of seen(sel)) if (ground(el) !== "rgb(255, 255, 255)") issues.push(sel + " is " + ground(el));
     for (const el of seen([rail, rail + " *", "main", "[data-panel]", cards, "[data-history-panel]"].join(", "))) {
       const cs = getComputedStyle(el);
@@ -484,12 +484,12 @@ try {
     await page.locator('[data-pending-card="WEB-GPU"]').getByText("向量模型要不要上常驻 GPU").waitFor();
     await page.getByText("O-WEB 进展").waitFor();
   });
-  await step("desktop 1440px shows 3 columns: spaces + hc process tree, the ORCH chat, the workbench", async () => {
+  await step("desktop 1440px shows 3 columns: spaces + hc process tree, the Lead chat, the workbench", async () => {
     await page.locator('[data-cols="3"]').waitFor();
     for (const s of ['[data-space="*"]', '[data-space="alpha"]', '[data-space="beta"]', "[data-orchestrator]", '[data-terminal="t9"]', '[data-terminal="t8"]', '[data-terminal="t7"]']) await page.locator(s).waitFor();
     if (await page.locator('[data-terminal="t5"]').count()) throw new Error("zsh shell shown by default");
     if (await page.locator('[data-terminal="t3"]').count()) throw new Error("exited terminal shown");
-    await page.getByLabel("Ask Orch").waitFor();
+    await page.getByLabel("Ask Lead").waitFor();
     await page.getByRole("tab", { name: /Inbox/ }).waitFor();
   });
   await step("desktop right column has exactly 2 tabs: Inbox | Threads (no OKR, no feed)", async () => {
@@ -504,33 +504,33 @@ try {
     await assertCardFoot(page);
     await assertInkOnly(page, "1440 dark inbox");
   });
-  const chatPane = page.locator('section[aria-label="Orch chat"]');
-  await step("Chat connects to alpha's live Herdr agents: guarded t1 first, ORCH · agy / Session · claude / Session · agy capsules (only t1 is an ORCH; raw tXXX only in tooltips and the placeholder free of it), no claude|agy + New", async () => {
+  const chatPane = page.locator('section[aria-label="Lead chat"]');
+  await step("Chat connects to alpha's live Herdr agents: guarded t1 first, Lead · agy / Session · claude / Session · agy capsules (only t1 is a Lead; raw tXXX only in tooltips and the placeholder free of it), no claude|agy + New", async () => {
     await page.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     const radios = chatPane.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio");
     const caps = await radios.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-    if (caps.join("|") !== "ORCH · agy|Session · claude|Session · agy") throw new Error("capsules are " + caps.join("|"));
+    if (caps.join("|") !== "Lead · agy|Session · claude|Session · agy") throw new Error("capsules are " + caps.join("|"));
     const engines = (await radios.allInnerTexts()).map((t) => t.trim());
-    if (engines.join("|") !== "ORCH · agy|Session · claude|Session · agy") throw new Error("capsule faces read " + engines.join("|") + " (an ORCH and sessions: each says its own kind)");
+    if (engines.join("|") !== "Lead · agy|Session · claude|Session · agy") throw new Error("capsule faces read " + engines.join("|") + " (a Lead and sessions: each says its own kind)");
     if (await chatPane.locator("[data-chat-kind]").count()) throw new Error("the header names one kind over a mixed list");
-    if ((await chatPane.getByRole("radio", { name: "ORCH · agy" }).getAttribute("aria-checked")) !== "true") throw new Error("t1 not picked");
+    if ((await chatPane.getByRole("radio", { name: "Lead · agy" }).getAttribute("aria-checked")) !== "true") throw new Error("t1 not picked");
     const tips = await chatPane.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio").evaluateAll((els) => els.map((e) => e.dataset.orchPick + "=" + (e.getAttribute("title") ?? "")));
     for (const tip of tips) { const [t, title] = tip.split("="); if (!title.startsWith(t + " ")) throw new Error("capsule " + t + " lost its address tooltip: " + title); }
-    const ph = await page.getByLabel("Ask Orch").getAttribute("placeholder");
-    if (ph !== "Message ORCH · agy…") throw new Error("placeholder reads " + JSON.stringify(ph));
+    const ph = await page.getByLabel("Ask Lead").getAttribute("placeholder");
+    if (ph !== "Message Lead · agy…") throw new Error("placeholder reads " + JSON.stringify(ph));
     const head = await chatPane.locator(":scope > div").first().innerText();
     const raw = HC.terminals.map((t) => t.address).filter((a) => new RegExp("(^|[^A-Za-z0-9])" + a + "([^A-Za-z0-9]|$)").test(head + " " + ph));
     if (raw.length) throw new Error("raw terminal ids in the chat header / placeholder: " + raw.join(","));
-    if (await chatPane.getByRole("radiogroup", { name: "Orch agent" }).count()) throw new Error("claude|agy switch still shown");
+    if (await chatPane.getByRole("radiogroup", { name: "Lead agent" }).count()) throw new Error("claude|agy switch still shown");
     if (await chatPane.getByRole("button", { name: "New" }).count()) throw new Error("New session button still shown");
     if ((await chatPane.locator("[data-chat-status]").innerText()).trim() !== "Live") throw new Error("status should read Live for an idle orchestrator");
   });
-  await step("left rail is human-only: ORCH (no 1v1) · agy, active t1 not repeated, its workers nest under it, sessions apart, no raw tXXX as visible text", async () => {
+  await step("left rail is human-only: Lead (no 1v1) · agy, active t1 not repeated, its workers nest under it, sessions apart, no raw tXXX as visible text", async () => {
     const rail = page.locator('aside[aria-label="Projects and live terminals"]'), orchRow = rail.locator("[data-orchestrator]");
     const head = (await orchRow.innerText()).replace(/\s+/g, " ").trim();
-    if (head !== "ORCH agy") throw new Error("ORCH row reads " + JSON.stringify(head));
-    if ((await orchRow.getAttribute("data-orch-terminal")) !== "t1" || !(await orchRow.getAttribute("title"))?.includes("t1")) throw new Error("ORCH row lost its t1 tooltip");
-    if (await rail.locator('[data-terminal="t1"]').count()) throw new Error("the active ORCH t1 is rendered again as a tree row");
+    if (head !== "LEAD agy") throw new Error("Lead row reads " + JSON.stringify(head));
+    if ((await orchRow.getAttribute("data-orch-terminal")) !== "t1" || !(await orchRow.getAttribute("title"))?.includes("t1")) throw new Error("Lead row lost its t1 tooltip");
+    if (await rail.locator('[data-terminal="t1"]').count()) throw new Error("the active Lead t1 is rendered again as a tree row");
     const roles = await rail.locator("[data-terminal]").evaluateAll((els) => els.map((e) => [e.dataset.terminal, e.dataset.depth, e.dataset.role]));
     const want = [["t9", "1", "Worker"], ["t8", "2", "Session"], ["t6", "1", "Worker"], ["t7", "1", "Worker"], ["t2", "0", "Session"], ["t2qm", "0", "Session"], ["t11", "0", "Session"]];
     if (JSON.stringify(roles) !== JSON.stringify(want)) throw new Error("rail rows " + JSON.stringify(roles));
@@ -539,8 +539,8 @@ try {
     if ((await row("t9").locator("[data-row-meta]").innerText()).trim() !== "Worker · claude · WEB-UI") throw new Error("t9 meta " + (await row("t9").locator("[data-row-meta]").innerText()));
     if ((await row("t8").locator("[data-row-label]").innerText()).trim() !== "vite-dev") throw new Error("t8 should keep its explicit name");
     if ((await row("t7").locator("[data-row-label]").innerText()).trim() !== "确认构建产物入库方式") throw new Error("t7 should read its thread title");
-    for (const [t, eng] of [["t2", "claude"], ["t2qm", "agy"]]) if ((await row(t).innerText()).replace(/\s+/g, " ").trim() !== "Session " + eng) throw new Error(t + " should read Session " + eng + ", never ORCH");
-    if ((await rail.locator(".tag").allInnerTexts()).join("|") !== "ORCH") throw new Error("more than one ORCH tag in the rail");
+    for (const [t, eng] of [["t2", "claude"], ["t2qm", "agy"]]) if ((await row(t).innerText()).replace(/\s+/g, " ").trim() !== "Session " + eng) throw new Error(t + " should read Session " + eng + ", never Lead");
+    if ((await rail.locator(".tag").allInnerTexts()).join("|") !== "LEAD") throw new Error("more than one Lead tag in the rail");
     const text = await rail.innerText();
     if (/1v1/.test(text)) throw new Error("1v1 still in the left rail");
     const raw = HC.terminals.map((t) => t.address).filter((a) => new RegExp("(^|[^A-Za-z0-9])" + a + "([^A-Za-z0-9]|$)").test(text));
@@ -572,7 +572,7 @@ try {
     if (!seen.includes(304)) throw new Error("no 304 among " + seen.join(","));
   });
   await step("send goes to the live orchestrator via /api/orch/send (hc send t1), shows at once and its answer lands in the feed", async () => {
-    await page.getByLabel("Ask Orch").fill("截图前最后确认一下？");
+    await page.getByLabel("Ask Lead").fill("截图前最后确认一下？");
     await page.keyboard.press("Enter");
     await chatPane.locator('[data-row="user"]').getByText("截图前最后确认一下？").waitFor();
     await chatPane.getByText("收到：截图前最后确认一下？").waitFor();
@@ -584,7 +584,7 @@ try {
   });
   // Selects a phrase inside the first rendered message paragraph containing it (scrolled to the middle), like a drag would.
   const selectPhrase = (p, phrase) => p.evaluate((phrase) => {
-    const walk = document.createTreeWalker(document.querySelector('section[aria-label="Orch chat"]'), NodeFilter.SHOW_TEXT);
+    const walk = document.createTreeWalker(document.querySelector('section[aria-label="Lead chat"]'), NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       const i = n.data.indexOf(phrase);
       if (i < 0 || !n.parentElement.closest("[data-quotable]")) continue;
@@ -597,7 +597,7 @@ try {
   }, phrase);
   const chipText = async (chip) => (await chip.innerText()).replace(/\s+/g, " ").trim();
   await step("message Quote: hover reveals one quiet Quote per message, chip shows Re HH:MM + anchor, × / Esc clear it, a send carries only Re [HH:MM] \"anchor\" — text", async () => {
-    const ta = page.getByLabel("Ask Orch"), chip = chatPane.locator("[data-quote-chip]"), btn = chatPane.locator('[data-quote-row="a0"]');
+    const ta = page.getByLabel("Ask Lead"), chip = chatPane.locator("[data-quote-chip]"), btn = chatPane.locator('[data-quote-row="a0"]');
     await page.mouse.move(0, 0);
     if (Number(await btn.evaluate((el) => getComputedStyle(el).opacity)) !== 0) throw new Error("Quote visible without hover");
     const n = await chatPane.locator('[data-row="assistant"]:has([data-quote-row="a0"]) [data-quote-row]').count();
@@ -610,7 +610,7 @@ try {
     const time = hhmm(A0_TS);
     if (!/^\d\d:\d\d$/.test(time)) throw new Error("fixture ts gave no time");
     if ((await chipText(chip)) !== "Re " + time + " 是的，右侧差 1px，已记到 WEB-UI") throw new Error("chip reads " + JSON.stringify(await chipText(chip)));
-    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Orch", null, { timeout: 2000 }).catch(() => { throw new Error("composer not focused after Quote"); });
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Ask Lead", null, { timeout: 2000 }).catch(() => { throw new Error("composer not focused after Quote"); });
     if ((await ta.inputValue()) !== "") throw new Error("the quote leaked into the textarea");
     await chip.getByRole("button", { name: "Clear quote" }).click();
     await chip.waitFor({ state: "detached" });
@@ -633,9 +633,9 @@ try {
     if (await chip.count()) throw new Error("chip left after the send");
   });
   await step("selection Quote: a phrase highlighted inside one message floats a paper Quote pill; it sets Re: \"phrase\" and sends Re: \"phrase\" — text; a two-message selection shows no pill", async () => {
-    const ta = page.getByLabel("Ask Orch"), chip = chatPane.locator("[data-quote-chip]"), pill = chatPane.locator("[data-quote-pill]");
+    const ta = page.getByLabel("Ask Lead"), chip = chatPane.locator("[data-quote-chip]"), pill = chatPane.locator("[data-quote-pill]");
     await page.evaluate(() => {
-      const ms = [...document.querySelectorAll('section[aria-label="Orch chat"] [data-quotable]')], r = document.createRange();
+      const ms = [...document.querySelectorAll('section[aria-label="Lead chat"] [data-quotable]')], r = document.createRange();
       r.setStart(ms[0], 0); r.setEnd(ms[1], ms[1].childNodes.length);
       const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     });
@@ -720,7 +720,7 @@ try {
     if ((await chatPane.locator('[data-row="user"]').last().innerText()).includes(PASTE)) throw new Error("the paste path shows as text");
   });
   await step("paste + drop + ×: a pasted and a dropped image join the strip, × removes one, an SVG is refused with a reason, text + image sends as withFiles", async () => {
-    const ta = page.getByLabel("Ask Orch");
+    const ta = page.getByLabel("Ask Lead");
     const b64 = (f) => f.buffer.toString("base64");
     const put = async (sel, type, f) => page.evaluate(([sel, type, b64, name]) => {
       const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
@@ -729,8 +729,8 @@ try {
       if (type === "paste") el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
       else { el.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true })); el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true })); }
     }, [sel, type, b64(f), f.name]);
-    await put('section[aria-label="Orch chat"] textarea', "paste", pngFile("pasted.png", 200, 200, "c"));
-    await put('section[aria-label="Orch chat"] [data-row]', "drop", pngFile("dropped.png", 300, 160, "a"));
+    await put('section[aria-label="Lead chat"] textarea', "paste", pngFile("pasted.png", 200, 200, "c"));
+    await put('section[aria-label="Lead chat"] [data-row]', "drop", pngFile("dropped.png", 300, 160, "a"));
     await chatPane.locator('[data-attachment="ok"]').nth(1).waitFor();
     await chatPane.locator("[data-attach-input]").setInputFiles({ name: "x.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") });
     await chatPane.locator('[data-attachment="err"]').waitFor();
@@ -759,19 +759,19 @@ try {
     if ((await chatPane.locator("[data-chat-status]").innerText()).trim() !== "Working") throw new Error("t2 should read Working");
     if ((await page.evaluate(() => localStorage.getItem("loomr.orch.alpha"))) !== "t2") throw new Error("pick not remembered");
     if ((await page.getByLabel("Message Session · claude").getAttribute("placeholder")) !== "Message Session · claude…") throw new Error("t2 placeholder");
-    await chatPane.getByRole("radio", { name: "ORCH · agy" }).click();
+    await chatPane.getByRole("radio", { name: "Lead · agy" }).click();
     await page.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     await chatPane.getByText("收到：截图前最后确认一下？").waitFor();
   });
   // The chat viewport's scroll geometry: gap is the distance from the bottom edge.
-  const chatGeo = (p) => p.locator('section[aria-label="Orch chat"] [data-scroll-viewport]').evaluate((v) => ({ top: v.scrollTop, gap: v.scrollHeight - v.scrollTop - v.clientHeight, h: v.clientHeight }));
+  const chatGeo = (p) => p.locator('section[aria-label="Lead chat"] [data-scroll-viewport]').evaluate((v) => ({ top: v.scrollTop, gap: v.scrollHeight - v.scrollTop - v.clientHeight, h: v.clientHeight }));
   await step("sticky bottom + jump pill: new rows follow only at the bottom; reading back up is never pulled down, a ↓ pill jumps to the latest; each capsule keeps its scroll", async () => {
     const vp = chatPane.locator("[data-scroll-viewport]");
     const n0 = ORCH_ROWS.t1.length;
     // Earlier steps scrolled messages into view (Quote, pictures): start from the latest.
-    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Orch chat"] [data-scroll-viewport]'); return document.querySelector("[data-jump-bottom]") || v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
+    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Lead chat"] [data-scroll-viewport]'); return document.querySelector("[data-jump-bottom]") || v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
     if (await chatPane.locator("[data-jump-bottom]").count()) await chatPane.locator("[data-jump-bottom]").click();
-    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Orch chat"] [data-scroll-viewport]'); return v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
+    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Lead chat"] [data-scroll-viewport]'); return v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
     for (let i = 0; i < 14; i++) ORCH_ROWS.t1.push({ id: "fill" + i, k: "assistant", text: "滚动填充第 " + i + " 段：" + "这一段只为让对话足够长，好检验吸底与跳底。".repeat(4), ts: 100 + i });
     await chatPane.getByText("滚动填充第 13 段").waitFor();
     await page.waitForTimeout(300);
@@ -795,7 +795,7 @@ try {
     if ((await chatPane.locator("[data-jump-bottom]").getAttribute("aria-label")) !== "Jump to latest") throw new Error("jump pill unlabeled");
     await chatPane.locator("[data-jump-bottom]").click();
     await chatPane.locator("[data-jump-bottom]").waitFor({ state: "detached" });
-    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Orch chat"] [data-scroll-viewport]'); return v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
+    await page.waitForFunction(() => { const v = document.querySelector('section[aria-label="Lead chat"] [data-scroll-viewport]'); return v.scrollHeight - v.scrollTop - v.clientHeight < 4; });
     // Scroll memory: read t1 halfway up, visit t2 (its own position: the bottom), come back to the same place.
     await vp.hover();
     await page.mouse.wheel(0, -900);
@@ -808,7 +808,7 @@ try {
     if ((await chatGeo(page)).gap > 4) throw new Error("t2 did not open at its latest message");
     await chatPane.locator('[data-orch-pick="t1"]').click();
     await chatPane.getByText("上翻时到达的新消息").waitFor();
-    await page.waitForFunction((top) => Math.abs(document.querySelector('section[aria-label="Orch chat"] [data-scroll-viewport]').scrollTop - top) <= 2, kept.top, { timeout: 5000 })
+    await page.waitForFunction((top) => Math.abs(document.querySelector('section[aria-label="Lead chat"] [data-scroll-viewport]').scrollTop - top) <= 2, kept.top, { timeout: 5000 })
       .catch(async () => { throw new Error("t1 scroll not restored: " + kept.top + " → " + (await chatGeo(page)).top); });
     await chatPane.locator("[data-jump-bottom]").waitFor();
     await chatPane.locator("[data-jump-bottom]").click();
@@ -833,13 +833,13 @@ try {
   await step("optimistic send: the bubble shows at once; a failed send stays with an inline Retry that delivers it", async () => {
     failNextSend = true; expect502 = true;
     const text = "这条第一次会发送失败";
-    await page.getByLabel("Ask Orch").fill(text);
+    await page.getByLabel("Ask Lead").fill(text);
     await page.keyboard.press("Enter");
     const bubble = chatPane.locator('[data-row="user"][data-pending="true"]').filter({ hasText: text });
     await bubble.waitFor({ timeout: 1000 });
     await bubble.locator("[data-send-failed]").waitFor();
     await bubble.getByText("Not delivered").waitFor();
-    if ((await page.getByLabel("Ask Orch").inputValue()) !== "") throw new Error("composer kept the text of an optimistic send");
+    if ((await page.getByLabel("Ask Lead").inputValue()) !== "") throw new Error("composer kept the text of an optimistic send");
     await bubble.locator("[data-retry]").click();
     await chatPane.getByText("收到：" + text).waitFor();
     await chatPane.locator("[data-send-failed]").waitFor({ state: "detached" });
@@ -847,7 +847,7 @@ try {
     if (JSON.stringify(sends.at(-1)) !== JSON.stringify(["t1", text])) throw new Error("Retry sent " + JSON.stringify(sends.at(-1)));
   });
   await step("auto-grow composer: grows smoothly with each line up to ~5 lines, then scrolls inside; a send resets it and lands at the bottom", async () => {
-    const ta = page.getByLabel("Ask Orch");
+    const ta = page.getByLabel("Ask Lead");
     const geo = () => ta.evaluate((el) => ({ h: el.offsetHeight, sh: el.scrollHeight, ch: el.clientHeight, oy: getComputedStyle(el).overflowY }));
     await ta.fill("");
     await page.waitForTimeout(250);
@@ -900,11 +900,11 @@ try {
     await w.locator("[data-goal]").getByText("单文件产物内联进").waitFor();
     await w.locator('[data-kind="dispatch"]').getByText("claude-web-ui").waitFor();
     await w.locator('[data-kind="progress"]').getByText("正在调暗色边框").waitFor();
-    await w.locator('[data-kind="decision"]').getByText("Orch decision").waitFor();
+    await w.locator('[data-kind="decision"]').getByText("Lead decision").waitFor();
     await w.locator('[data-kind="evidence"]').getByText("桌面暗色截图").waitFor();
     await w.locator('[data-kind="evidence"]').getByRole("button", { name: "Copy link" }).waitFor();
     await w.getByLabel("Message claude-web-ui").waitFor();
-    if (await page.getByLabel("Ask Orch").count()) throw new Error("chat still in the middle column");
+    if (await page.getByLabel("Ask Lead").count()) throw new Error("chat still in the middle column");
     await page.waitForTimeout(500);
     await noTui(w);
     if (await page.getByRole("dialog").count()) throw new Error("terminal drawer open by default");
@@ -928,7 +928,7 @@ try {
     await page.getByRole("dialog").waitFor({ state: "detached" });
     await noTui(w);
     await page.locator("[data-orchestrator]").click();
-    await page.getByLabel("Ask Orch").waitFor();
+    await page.getByLabel("Ask Lead").waitFor();
     await page.getByText("收到：截图前最后确认一下？").waitFor();
   });
   await step("desktop terminal badge focuses the BLOCKED worker: an open question with one-click options, no drawer", async () => {
@@ -945,8 +945,8 @@ try {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(out, "desktop-dark-worker-blocked.png") });
-    await page.getByLabel("Back to Orch").click();
-    await page.getByLabel("Ask Orch").waitFor();
+    await page.getByLabel("Back to Chat").click();
+    await page.getByLabel("Ask Lead").waitFor();
   });
   await step("an unbound hc process shows a status card and its composer sends to the terminal", async () => {
     await page.locator('[data-terminal="t8"]').click();
@@ -957,21 +957,21 @@ try {
     await w.getByLabel("Message vite-dev").fill("r");
     await page.keyboard.press("Enter");
     await page.getByText(/Delivered → t8/).waitFor();
-    await page.getByLabel("Back to Orch").click();
-    await page.getByLabel("Ask Orch").waitFor();
+    await page.getByLabel("Back to Chat").click();
+    await page.getByLabel("Ask Lead").waitFor();
   });
   await step("Show shell reveals the zsh among the sessions; a workspace opens beside the others and scopes the Chat, All keeps the tree", async () => {
     await page.getByRole("button", { name: /Show shell/ }).click();
     await page.locator('[data-terminal="t5"]').waitFor();
     if ((await page.locator('[data-terminal="t5"]').innerText()).replace(/\s+/g, " ").trim() !== "Shell zsh") throw new Error("shell row should read Shell zsh");
     await page.locator('[data-space="beta"]').click();
-    const pane = page.locator('section[aria-label="Orch chat"]');
+    const pane = page.locator('section[aria-label="Lead chat"]');
     await page.locator('[data-folder="beta"] [data-terminal="t4"][data-role="Session"][aria-current="true"]').waitFor();
     await page.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
-    if (await page.locator('[data-folder="beta"] [data-orch-row]').count()) throw new Error("beta's lone plain session is tagged ORCH in the rail");
+    if (await page.locator('[data-folder="beta"] [data-orch-row]').count()) throw new Error("beta's lone plain session is tagged Lead in the rail");
     if ((await pane.locator("[data-chat-kind]").innerText()).trim() !== "Session") throw new Error("beta's header should read Session");
     if ((await pane.getByRole("radio").allInnerTexts()).join("|").trim() !== "beta-docs") throw new Error("t4's capsule should read its name");
-    if (/ORCH/.test(await pane.innerText())) throw new Error("ORCH printed over a plain session's chat");
+    if (/Lead/.test(await pane.innerText())) throw new Error("Lead printed over a plain session's chat");
     await page.locator('[data-terminal="t9"]').waitFor();
     await page.locator('[data-space="beta"]').click();
     await page.locator('[data-folder="beta"]').waitFor({ state: "detached" });
@@ -1017,9 +1017,9 @@ try {
     m = await at();
     if (m.stray || !m.below.startsWith("Workspaces")) throw new Error("All was unfolded by a click " + JSON.stringify(m));
   });
-  await step("rail: a single grey row follows what is on screen (ORCH, worker, session, a session in the Chat, All), never the open workspace", async () => {
+  await step("rail: a single grey row follows what is on screen (Lead, worker, session, a session in the Chat, All), never the open workspace", async () => {
     await rail.locator("[data-orchestrator]").click();
-    await greyIs(tree, "t1", "ORCH picked");
+    await greyIs(tree, "t1", "Lead picked");
     await rail.locator('[data-terminal="t9"]').click();
     await tree.locator('section[data-worker="t9"]').waitFor();
     await greyIs(tree, "t9", "worker");
@@ -1036,7 +1036,7 @@ try {
     await tree.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     await greyIs(tree, "t1", "back on t1");
   });
-  await step("rail: ORCH folds its 4 workers alone; folded over a blocked one the red dot moves onto the fold button", async () => {
+  await step("rail: Lead folds its 4 workers alone; folded over a blocked one the red dot moves onto the fold button", async () => {
     const fold = rail.locator('[data-fold="orch:t1"]'), alarm = fold.locator("[data-alarm]");
     if ((await fold.innerText()).trim() !== "4") throw new Error("count reads " + (await fold.innerText()));
     if (await alarm.count()) throw new Error("alarm shown while the blocked rows are visible");
@@ -1049,7 +1049,7 @@ try {
     await tree.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     await rail.locator('[data-terminal="t2"]').waitFor();
     await rail.locator('[data-terminal="t11"]').waitFor();
-    await greyIs(tree, "t1", "folded ORCH");
+    await greyIs(tree, "t1", "folded Lead");
     await assertInkOnly(tree, "rail folded");
     await assertNoOverflow(tree);
     await tree.screenshot({ path: join(out, "rail-folded-light.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
@@ -1058,7 +1058,7 @@ try {
     await greyIs(tree, "t7", "revealed worker");
     if (await alarm.count()) throw new Error("alarm stayed after unfolding");
   });
-  await step("rail: Sessions (3) holds every plain session, is open by default beside the ORCH and folds", async () => {
+  await step("rail: Sessions (3) holds every plain session, is open by default beside the Lead and folds", async () => {
     const head = rail.locator('[data-folder="alpha"] [data-sessions]');
     if ((await head.innerText()).trim() !== "Sessions (3)") throw new Error("heading reads " + (await head.innerText()));
     await head.click();
@@ -1088,7 +1088,7 @@ try {
     if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("the scope did not follow the worker");
   });
   await step("Chat bar, desktop: the project picker shows only while the rail is folded and still switches projects; capsules and status stay either way", async () => {
-    const pane = tree.locator('section[aria-label="Orch chat"]'), bar = pane.locator("[data-chat-bar]"), picker = pane.getByLabel("Project", { exact: true });
+    const pane = tree.locator('section[aria-label="Lead chat"]'), bar = pane.locator("[data-chat-bar]"), picker = pane.getByLabel("Project", { exact: true });
     const kept = async (when) => {
       await bar.getByRole("radiogroup", { name: "Live agents" }).waitFor();
       if (!(await bar.locator("[data-chat-status]").isVisible())) throw new Error(when + ": the status left the bar");
@@ -1128,9 +1128,9 @@ try {
     await tree.context().close();
   });
 
-  // ORCH mode: the rail narrowed to the ORCHs and their workers; the Inbox and All Workspaces never lose a decision.
+  // Lead mode: the rail narrowed to the Leads and their workers; the Inbox and All Workspaces never lose a decision.
   const om = await open({ url: baseOrch, viewport: { width: 1440, height: 900 }, colorScheme: "light" });
-  const omRail = om.locator(RAIL), omSwitch = omRail.getByRole("button", { name: "ORCH mode" });
+  const omRail = om.locator(RAIL), omSwitch = omRail.getByRole("button", { name: "Lead mode" });
   const railRows = () => omRail.evaluate((el) => ({
     spaces: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.getAttribute("aria-expanded") ?? "-")).join(" "),
     rows: [...el.querySelectorAll("[data-orch-row], button[data-terminal]:not(.srow-main)")].map((b) => b.dataset.orchRow ?? b.dataset.terminal).join(" "),
@@ -1138,12 +1138,12 @@ try {
   }));
   const inbox = () => om.locator("[data-pending-card]").evaluateAll((els) => els.map((e) => e.dataset.pendingCard).sort().join(" "));
   const inboxTab = () => om.getByRole("tab", { name: /Inbox/ }).innerText().then((t) => t.replace(/\s+/g, " ").trim());
-  const pressed = async (want) => { if ((await omSwitch.getAttribute("aria-pressed")) !== want) throw new Error("ORCH mode aria-pressed is not " + want); };
-  const modeKept = () => om.evaluate(() => localStorage.getItem("loomr.orchMode"));
+  const pressed = async (want) => { if ((await omSwitch.getAttribute("aria-pressed")) !== want) throw new Error("Lead mode aria-pressed is not " + want); };
+  const modeKept = () => om.evaluate(() => localStorage.getItem("loomr.leadMode"));
   const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(want)); };
   const until = async (read, want, what) => { const end = Date.now() + 3000; let got = await read(); while (JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end) { await om.waitForTimeout(50); got = await read(); } same(got, want, what); };
   let fullRail, fullInbox, fullTab;
-  await step("ORCH mode: off by default; on, only alpha's ORCH and its workers stay (no Sessions, no shell, no red-dotted beta) while All Workspaces and the Inbox keep every decision", async () => {
+  await step("Lead mode: off by default; on, only alpha's Lead and its workers stay (no Sessions, no shell, no red-dotted beta) while All Workspaces and the Inbox keep every decision", async () => {
     await omRail.locator('[data-terminal="t11"]').waitFor();
     await om.locator('[data-pending-card="BETA-ASK"]').waitFor();
     await pressed("false");
@@ -1158,16 +1158,16 @@ try {
     await omSwitch.click();
     await omRail.locator('[data-space="beta"]').waitFor({ state: "detached" });
     await pressed("true");
-    same(await railRows(), { spaces: "*:- alpha:true", rows: "t1 t9 t8 t6 t7", sessions: 0, all: fullRail.all }, "ORCH mode rail");
-    if (await omRail.getByRole("button", { name: /Show shell/ }).count()) throw new Error("Show shell offered in ORCH mode");
-    same([await inbox(), await inboxTab()], [fullInbox, fullTab], "Inbox in ORCH mode");
-    await greyIs(om, "*", "ORCH mode");
-    await assertInkOnly(om, "ORCH mode");
-    await assertAllWhite(om, "ORCH mode");
+    same(await railRows(), { spaces: "*:- alpha:true", rows: "t1 t9 t8 t6 t7", sessions: 0, all: fullRail.all }, "Lead mode rail");
+    if (await omRail.getByRole("button", { name: /Show shell/ }).count()) throw new Error("Show shell offered in Lead mode");
+    same([await inbox(), await inboxTab()], [fullInbox, fullTab], "Inbox in Lead mode");
+    await greyIs(om, "*", "Lead mode");
+    await assertInkOnly(om, "Lead mode");
+    await assertAllWhite(om, "Lead mode");
     for (const w of [1080, 1280, 1440]) { await om.setViewportSize({ width: w, height: 900 }); await assertNoOverflow(om); await assertSingleLineChrome(om); }
     await om.screenshot({ path: join(out, "rail-orch-mode-on.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
   });
-  await step("ORCH mode: survives a reload (its workspaces open), folds on its own, and off restores the whole directory", async () => {
+  await step("Lead mode: survives a reload (its workspaces open), folds on its own, and off restores the whole directory", async () => {
     await om.reload();
     await omRail.locator('[data-terminal="t9"]').waitFor();
     await om.locator('[data-pending-card="BETA-ASK"]').waitFor();
@@ -1183,7 +1183,7 @@ try {
     same(await railRows(), fullRail, "the restored rail");
     await omRail.getByRole("button", { name: /Show shell/ }).click();
   });
-  await step("ORCH mode: hiding the viewed session or the scoped workspace leaves no grey row behind, keeps the view and widens the scope to All", async () => {
+  await step("Lead mode: hiding the viewed session or the scoped workspace leaves no grey row behind, keeps the view and widens the scope to All", async () => {
     await omRail.locator('[data-terminal="t11"]').click();
     await om.locator('section[data-worker="t11"]').waitFor();
     await omSwitch.click();
@@ -1200,30 +1200,30 @@ try {
     same([await inbox(), await om.evaluate(() => localStorage.getItem("loomr.repo"))], [fullInbox, ""], "scope after beta hid");
     await greyIs(om, "*", "the scoped workspace is hidden");
   });
-  await step("two live ORCHs on one engine read ORCH agy #1 / #2 in the rail, the numbers of their Chat capsules; back to one, the row is plain ORCH agy again", async () => {
+  await step("two live Leads on one engine read LEAD agy #1 / #2 in the rail, the numbers of their Chat capsules; back to one, the row is plain LEAD agy again", async () => {
     const metas = () => omRail.locator("[data-orch-row]").evaluateAll((els) => els.map((e) => e.dataset.orchRow + "=" + [".tag", "[data-row-meta]"].map((s) => e.querySelector(s).innerText.trim()).join(" ")).join("|"));
-    same(await metas(), "t1=ORCH agy", "one ORCH");
+    same(await metas(), "t1=LEAD agy", "one Lead");
     setRole(fileOrch, "S-second", true, { terminal: "t2qm", agent: "antigravity", repo: "alpha" });
     try {
       await om.waitForTimeout(1600); // past the server's hc cache
       await om.reload();
       await omRail.locator('[data-orch-row="t2qm"]').waitFor();
-      same(await metas(), "t1=ORCH agy #1|t2qm=ORCH agy #2", "two ORCHs");
+      same(await metas(), "t1=LEAD agy #1|t2qm=LEAD agy #2", "two Leads");
       await omRail.locator('[data-orch-row="t2qm"] .srow-main').click();
       await om.locator('[data-chat-mode="herdr"][data-orch="t2qm"]').waitFor();
-      const picked = om.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio", { name: "ORCH · agy #2" });
+      const picked = om.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio", { name: "Lead · agy #2" });
       if ((await picked.getAttribute("aria-checked")) !== "true") throw new Error("the rail's #2 is not the capsule's #2");
       await assertNoOverflow(om);
-      await assertInkOnly(om, "two ORCHs");
+      await assertInkOnly(om, "two Leads");
       await om.mouse.move(700, 5);
       await om.screenshot({ path: join(out, "rail-two-orchs.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
     } finally { setRole(fileOrch, "S-second", false); }
     await om.waitForTimeout(1600);
     await om.reload();
     await omRail.locator('[data-orch-row="t1"]').waitFor();
-    same(await metas(), "t1=ORCH agy", "back to one ORCH");
+    same(await metas(), "t1=LEAD agy", "back to one Lead");
   });
-  await step("rename an ORCH in place: nothing extra at rest, double-click or the hover pencil, Esc cancels, Enter names the rail row and its Chat capsule, a reload keeps it, empty goes back to ORCH agy", async () => {
+  await step("rename a Lead in place: nothing extra at rest, double-click or the hover pencil, Esc cancels, Enter names the rail row and its Chat capsule, a reload keeps it, empty goes back to LEAD agy", async () => {
     const row = omRail.locator('[data-orch-row="t1"]'), field = row.locator("input[data-rename]"), pencil = row.locator("[data-rename-orch]");
     const reads = () => row.locator(".srow-main").innerText().then((t) => t.replace(/\s+/g, " ").trim());
     const capsule = (name) => om.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio", { name, exact: true });
@@ -1234,7 +1234,7 @@ try {
     const shot = (name) => om.screenshot({ path: join(out, name), clip: { x: 0, y: 0, width: 320, height: 520 } });
     await om.mouse.move(700, 5);
     await om.waitForTimeout(220);
-    same([await reads(), await pencilSeen()], ["ORCH agy", "0,0"], "at rest");
+    same([await reads(), await pencilSeen()], ["LEAD agy", "0,0"], "at rest");
     const rest = await box();
 
     await row.locator(".srow-main").dblclick();
@@ -1244,7 +1244,7 @@ try {
     await om.keyboard.type("Nope");
     await om.keyboard.press("Escape");
     await field.waitFor({ state: "detached" });
-    same([await reads(), await names()], ["ORCH agy", []], "after Esc");
+    same([await reads(), await names()], ["LEAD agy", []], "after Esc");
 
     // A refused save brings the field back with what was typed and the reason, and the row never keeps a name nobody stored.
     await om.route("**/api/orch/rename", (r) => r.fulfill({ contentType: "application/json", body: '{"ok":false,"error":"disk full"}' }));
@@ -1256,7 +1256,7 @@ try {
     await om.keyboard.press("Escape");
     await field.waitFor({ state: "detached" });
     await om.unroute("**/api/orch/rename");
-    same(await reads(), "ORCH agy", "after a refused save");
+    same(await reads(), "LEAD agy", "after a refused save");
 
     await row.hover();
     await om.waitForTimeout(220);
@@ -1269,17 +1269,17 @@ try {
     await shot("rail-orch-rename.png");
     await om.keyboard.press("Enter");
     await field.waitFor({ state: "detached" });
-    same(await reads(), "ORCH Atlas", "named at once");
-    await capsule("ORCH · Atlas").waitFor();
-    await om.getByPlaceholder("Message ORCH · Atlas…").waitFor();
+    same(await reads(), "LEAD Atlas", "named at once");
+    await capsule("Lead Atlas").waitFor();
+    await om.getByPlaceholder("Message Lead Atlas…").waitFor();
     await until(names, ["t1=Atlas"], "the server's name");
     await om.reload();
     await row.locator("[data-row-name]").waitFor();
-    await capsule("ORCH · Atlas").waitFor();
+    await capsule("Lead Atlas").waitFor();
     await om.mouse.move(700, 5);
     for (const w of [1080, 1280, 1440]) { await om.setViewportSize({ width: w, height: 900 }); await paper("named " + w); }
-    same([await reads(), await box()], ["ORCH Atlas", rest], "after a reload");
-    if (!(await row.locator(".srow-main").getAttribute("title")).startsWith("ORCH Atlas · agy · t1")) throw new Error("a named ORCH lost its engine or address tooltip");
+    same([await reads(), await box()], ["LEAD Atlas", rest], "after a reload");
+    if (!(await row.locator(".srow-main").getAttribute("title")).startsWith("Lead Atlas · agy · t1")) throw new Error("a named Lead lost its engine or address tooltip");
     await shot("rail-orch-named.png");
 
     await row.locator(".srow-main").dblclick();
@@ -1288,11 +1288,11 @@ try {
     await om.keyboard.press("Backspace");
     await om.keyboard.press("Enter");
     await field.waitFor({ state: "detached" });
-    same(await reads(), "ORCH agy", "cleared at once");
-    await capsule("ORCH · agy").waitFor();
+    same(await reads(), "LEAD agy", "cleared at once");
+    await capsule("Lead · agy").waitFor();
     await until(names, [], "the server's cleared name");
   });
-  await step("rename an ORCH on a phone: the drawer's row in use carries the pencil, 16px so iOS never zooms; Esc leaves the drawer open, Enter saves", async () => {
+  await step("rename a Lead on a phone: the drawer's row in use carries the pencil, 16px so iOS never zooms; Esc leaves the drawer open, Enter saves", async () => {
     const p = await open({ url: baseOrch, viewport: { width: 390, height: 760 }, colorScheme: "light", isMobile: true, hasTouch: true });
     await p.getByLabel("Open workspaces").click();
     const dlg = p.locator('[role="dialog"]'), row = dlg.locator('[data-orch-row="t1"]'), field = row.locator("input[data-rename]"), pencil = row.locator("[data-rename-orch]");
@@ -1322,16 +1322,16 @@ try {
     await row.locator("[data-row-name]").waitFor({ state: "detached" });
     await p.context().close();
   });
-  await step("ORCH mode: with no live ORCH a quiet empty state turns it off in one click; a phone drawer has the same switch", async () => {
+  await step("Lead mode: with no live Lead a quiet empty state turns it off in one click; a phone drawer has the same switch", async () => {
     HC_ORCH.terminals = HC.terminals.filter((t) => t.address === "t4" || t.address === "t5");
     await om.waitForTimeout(1600); // past the server's hc cache
     await om.reload();
     const empty = omRail.locator("[data-no-orch]");
-    await empty.getByText("No live ORCH").waitFor();
-    same((await railRows()).spaces, "*:-", "no ORCH");
-    same(await inbox(), fullInbox, "Inbox without an ORCH");
+    await empty.getByText("No live Lead").waitFor();
+    same((await railRows()).spaces, "*:-", "no Lead");
+    same(await inbox(), fullInbox, "Inbox without a Lead");
     await assertNoOverflow(om);
-    await assertInkOnly(om, "ORCH mode empty");
+    await assertInkOnly(om, "Lead mode empty");
     await om.screenshot({ path: join(out, "rail-orch-mode-empty.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
     await empty.getByRole("button", { name: "Show all workspaces" }).click();
     await omRail.locator('[data-space="beta"]').waitFor();
@@ -1344,7 +1344,7 @@ try {
     for (const w of [390, 320]) {
       const p = await open({ url: baseOrch, viewport: { width: w, height: 760 }, colorScheme: "light", isMobile: true, hasTouch: true });
       await p.getByLabel("Open workspaces").click();
-      const dlg = p.locator('[role="dialog"]'), sw = dlg.getByRole("button", { name: "ORCH mode" });
+      const dlg = p.locator('[role="dialog"]'), sw = dlg.getByRole("button", { name: "Lead mode" });
       await dlg.locator('[data-terminal="t11"]').waitFor();
       const box = await sw.boundingBox();
       if (box.height < 40) throw new Error(w + "px switch is only " + box.height + "px tall");
@@ -1353,16 +1353,16 @@ try {
       if (await dlg.locator('[data-terminal="t11"]').count()) throw new Error(w + "px drawer kept a session");
       await dlg.locator('[data-terminal="t9"]').waitFor();
       await assertNoOverflow(p);
-      await assertInkOnly(p, w + " drawer ORCH mode");
-      await assertAllWhite(p, w + " drawer ORCH mode");
+      await assertInkOnly(p, w + " drawer Lead mode");
+      await assertAllWhite(p, w + " drawer Lead mode");
       await p.waitForTimeout(300);
       if (w === 320) await p.screenshot({ path: join(out, "phone-320-orch-mode.png") });
       await p.context().close();
     }
   });
 
-  const composer = page.getByLabel("Ask Orch");
-  await step("Inbox Quote fills the ORCH composer with the thread's context, closes a worker view, and focuses it", async () => {
+  const composer = page.getByLabel("Ask Lead");
+  await step("Inbox Quote fills the Lead composer with the thread's context, closes a worker view, and focuses it", async () => {
     await page.locator('[data-terminal="t9"]').click();
     await page.locator('section[data-worker="t9"]').waitFor();
     await page.getByRole("tab", { name: /Inbox/ }).click();
@@ -1576,7 +1576,7 @@ try {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "desktop-light-worker-gui.png") });
-    await page.getByLabel("Back to Orch").click();
+    await page.getByLabel("Back to Chat").click();
   });
 
   // 1280×800 MacBook laptop viewport: 3 columns, zero overflow, single-line status, long options & Threads checks.
@@ -1654,7 +1654,7 @@ try {
   const mid = await open({ viewport: { width: 1040, height: 800 }, colorScheme: "dark", theme: "dark" });
   await step("1040px: left column folded by default, header button unfolds it with zero overflow", async () => {
     await mid.locator('[data-cols="2"]').waitFor();
-    await mid.getByLabel("Ask Orch").waitFor();
+    await mid.getByLabel("Ask Lead").waitFor();
     await mid.getByLabel("Project scope").waitFor();
     await assertNoOverflow(mid);
     await mid.getByLabel("Expand sidebar").click();
@@ -1725,7 +1725,7 @@ try {
     if (names.join("|") !== "Chat|Inbox|Threads") throw new Error("phone tabs are " + names.join("|"));
     await phone.getByRole("tab", { name: /Inbox/ }).click();
     await phone.locator('[data-pending-card="WEB-GPU"] [data-cite]').click();
-    const box = phone.getByLabel("Ask Orch");
+    const box = phone.getByLabel("Ask Lead");
     await box.waitFor();
     await valueOf(box, 'Re: "向量模型要不要上常驻 GPU（含超长中文英文混排待决选项回归用例）" (WEB-GPU): ');
     if (!(await box.evaluate((el) => el === document.activeElement))) throw new Error("phone composer not focused");
@@ -1761,20 +1761,20 @@ try {
     await settle(phone);
     await phone.screenshot({ path: join(out, "phone-threads.png") });
     await phone.getByRole("tab", { name: /Chat/ }).click();
-    await phone.getByLabel("Ask Orch").waitFor();
+    await phone.getByLabel("Ask Lead").waitFor();
     await phone.getByText("O-WEB 进展").waitFor();
     await assertNoOverflow(phone);
     await settle(phone);
     await phone.screenshot({ path: join(out, "phone-chat.png") });
   });
   await step("phone 390px Chat: the same live t1 conversation as the desk (capsules, quiet chip, footer), sends into t1, zero overflow", async () => {
-    const pane = phone.locator('section[aria-label="Orch chat"]');
+    const pane = phone.locator('section[aria-label="Lead chat"]');
     await phone.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
-    await pane.getByRole("radio", { name: "ORCH · agy" }).waitFor();
+    await pane.getByRole("radio", { name: "Lead · agy" }).waitFor();
     await pane.getByRole("radio", { name: "Session · claude" }).waitFor();
     await pane.getByText("收到：截图前最后确认一下？").waitFor();
     await pane.locator("[data-quiet]").first().waitFor();
-    await phone.getByLabel("Ask Orch").fill("手机上接着问");
+    await phone.getByLabel("Ask Lead").fill("手机上接着问");
     await pane.getByRole("button", { name: "Send" }).click();
     await pane.getByText("收到：手机上接着问").waitFor();
     if (JSON.stringify(sends.at(-1)) !== JSON.stringify(["t1", "手机上接着问"])) throw new Error("phone hc send got " + JSON.stringify(sends.at(-1)));
@@ -1790,7 +1790,7 @@ try {
   });
 
   await step("phone Quote at 390/375/360/320: a message Quote shows the Re chip with zero overflow, the selection pill stays on screen, the send carries only the anchor", async () => {
-    const pane = phone.locator('section[aria-label="Orch chat"]'), chip = pane.locator("[data-quote-chip]"), pill = pane.locator("[data-quote-pill]");
+    const pane = phone.locator('section[aria-label="Lead chat"]'), chip = pane.locator("[data-quote-chip]"), pill = pane.locator("[data-quote-pill]");
     await pane.locator('[data-quote-row="a1"]').click();
     await chip.waitFor();
     if ((await chipText(chip)) !== "Re " + hhmm(A1_TS) + " O-WEB 进展") throw new Error("phone chip reads " + JSON.stringify(await chipText(chip)));
@@ -1798,12 +1798,12 @@ try {
       await phone.setViewportSize({ width: w, height: 800 });
       await settle(phone);
       await assertNoOverflow(phone);
-      const m = await phone.evaluate(() => ({ doc: document.documentElement.scrollWidth, chip: document.querySelector("[data-quote-chip]").getBoundingClientRect().right, composer: document.querySelector('section[aria-label="Orch chat"] form').getBoundingClientRect().right }));
+      const m = await phone.evaluate(() => ({ doc: document.documentElement.scrollWidth, chip: document.querySelector("[data-quote-chip]").getBoundingClientRect().right, composer: document.querySelector('section[aria-label="Lead chat"] form').getBoundingClientRect().right }));
       if (m.doc > w || m.chip > w || m.composer > w) throw new Error(w + "px overflow " + JSON.stringify(m));
       if (w === 390) { await phone.evaluate(() => document.activeElement?.blur()); await phone.screenshot({ path: join(out, "phone-chat-quote-chip.png") }); }
     }
     // A whole long answer (O_WEB: headings, lists, a code block, a long path) goes out as its 40-char anchor only.
-    await phone.getByLabel("Ask Orch").fill("手机上引用整条");
+    await phone.getByLabel("Ask Lead").fill("手机上引用整条");
     await pane.getByRole("button", { name: "Send" }).click();
     const whole = 'Re [' + hhmm(A1_TS) + '] "O-WEB 进展" — 手机上引用整条';
     await pane.getByText("收到：" + whole).waitFor();
@@ -1818,7 +1818,7 @@ try {
     await pill.click();
     await chip.locator("[data-quote-anchor]", { hasText: "右侧差 1px" }).waitFor();
     await phone.setViewportSize({ width: 390, height: 844 });
-    await phone.getByLabel("Ask Orch").fill("手机上引用");
+    await phone.getByLabel("Ask Lead").fill("手机上引用");
     await pane.getByRole("button", { name: "Send" }).click();
     const want = 'Re: "右侧差 1px" — 手机上引用';
     await pane.getByText("收到：" + want).waitFor();
@@ -1827,7 +1827,7 @@ try {
   });
 
   await step("phone pictures: thumbnails, attachment strip and lightbox with zero horizontal overflow at 390/375/360/320", async () => {
-    const pane = phone.locator('section[aria-label="Orch chat"]');
+    const pane = phone.locator('section[aria-label="Lead chat"]');
     await pane.locator('[data-row="user"] [data-pics="2"] img').first().waitFor();
     await pane.locator("[data-attach-input]").setInputFiles([1, 2, 3, 4, 5].map((i) => ({ name: "p" + i + ".png", mimeType: "image/png", buffer: makePng(160, 120, ...TONES["abcd"[i % 4]]) })));
     await pane.locator('[data-attachment="ok"]').nth(4).waitFor();
@@ -1858,7 +1858,7 @@ try {
     HC_ORCH.terminals = HC.terminals.filter((t) => !["t2", "t2qm", "t11"].includes(t.address)); // alpha keeps t1 and its workers
     await new Promise((r) => setTimeout(r, 1600));
     const p = await open({ url: baseOrch, viewport: { width: 390, height: 844 }, colorScheme: "light", isMobile: true, hasTouch: true });
-    const pane = p.locator('section[aria-label="Orch chat"]'), bar = pane.locator("[data-chat-bar]"), status = bar.locator("[data-chat-status]");
+    const pane = p.locator('section[aria-label="Lead chat"]'), bar = pane.locator("[data-chat-bar]"), status = bar.locator("[data-chat-status]");
     const top = () => pane.evaluate((el) => Math.round(el.querySelector("[data-scroll-viewport]").getBoundingClientRect().top - el.getBoundingClientRect().top));
     const clean = async (when) => {
       if (await p.getByLabel("Project", { exact: true }).count()) throw new Error(when + ": a project picker on the phone");
@@ -1874,7 +1874,7 @@ try {
       if ((await p.locator("[data-here]").innerText()).trim() !== "alpha") throw new Error("the top row does not name the chat's project: " + (await p.locator("[data-here]").innerText()));
       const clipped = await p.locator("[data-here]").evaluate((el) => { const t = el.firstChild, was = t.data, cut = () => el.scrollWidth > el.clientWidth; const a = cut(); t.data = "nawaban"; const b = cut(); t.data = was; return [a, b]; });
       if (clipped.some(Boolean)) throw new Error("the phone's only project name is cut at 390px beside the Inbox count: alpha, nawaban " + clipped);
-      if ((await p.getByLabel("Ask Orch").getAttribute("placeholder")) !== "Message ORCH · agy…") throw new Error("the composer does not name the session");
+      if ((await p.getByLabel("Ask Lead").getAttribute("placeholder")) !== "Message Lead · agy…") throw new Error("the composer does not name the session");
       for (const w of [375, 360, 320, 390]) { await p.setViewportSize({ width: w, height: 844 }); await clean(w + " lone session"); }
       await p.waitForTimeout(300);
       await p.screenshot({ path: join(out, "phone-chat-lone-session.png") });
@@ -1902,7 +1902,7 @@ try {
   });
 
   await step("a failing modfeed poll keeps the conversation: no 'Herdr feed unavailable' under it, a quiet Retrying status, Live again after", async () => {
-    const p = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" }), pane = p.locator('section[aria-label="Orch chat"]');
+    const p = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" }), pane = p.locator('section[aria-label="Lead chat"]');
     await p.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     await pane.getByText("收到：截图前最后确认一下？").waitFor();
     feedDown = "flockbook-modfeed timed out after 15000ms";
@@ -1926,7 +1926,7 @@ try {
       ids: cards.map(([c]) => c.dataset.chatCard).sort().join(" "), order: cards.map(([c]) => c.dataset.chatCard), current: view.map(([c]) => c.dataset.chatCard).join(" "),
       page: document.querySelector("[data-chat-page]")?.textContent ?? null, lines: new Set(cards.map(([, r]) => Math.round(r.bottom))).size,
       height: Math.round(t.closest("[data-chat-pending]").getBoundingClientRect().height), tallest: Math.round(Math.max(...cards.map(([, r]) => r.height))),
-      snap: getComputedStyle(t).scrollSnapType, after: [...document.querySelectorAll('section[aria-label="Orch chat"] [data-row]')].every((r) => r.getBoundingClientRect().bottom <= box.top + 1),
+      snap: getComputedStyle(t).scrollSnapType, after: [...document.querySelectorAll('section[aria-label="Lead chat"] [data-row]')].every((r) => r.getBoundingClientRect().bottom <= box.top + 1),
     };
   });
   const laneIs = async (p, want, what) => {
@@ -2004,7 +2004,7 @@ try {
     await laneIs(deck, { ids: "WEB-DIST WEB-GPU WEB-NAME", page: "1 / 3" }, "back in alpha");
   });
   await step("Chat pending cards: pressing a card or typing in it is no scroll, a message landing above the cards right after keeps the chat at the bottom", async () => {
-    const vp = deck.locator('section[aria-label="Orch chat"] [data-scroll-viewport]');
+    const vp = deck.locator('section[aria-label="Lead chat"] [data-scroll-viewport]');
     const gap = () => vp.evaluate((v) => v.scrollHeight - v.scrollTop - v.clientHeight);
     for (const type of ["pointerdown", "keydown"]) {
       await vp.evaluate((v) => v.scrollTo({ top: v.scrollHeight }));
@@ -2027,8 +2027,8 @@ try {
   });
   await step("Chat pending cards: Quote fills the composer, Snooze takes the card out of Chat and Inbox, Write your own sends the typed reply", async () => {
     await card("WEB-DIST").locator("[data-cite]").click();
-    await valueOf(deck.getByLabel("Ask Orch"), 'Re: "确认构建产物入库方式" (@t7): ');
-    await deck.getByLabel("Ask Orch").fill("");
+    await valueOf(deck.getByLabel("Ask Lead"), 'Re: "确认构建产物入库方式" (@t7): ');
+    await deck.getByLabel("Ask Lead").fill("");
     await card("WEB-GPU").locator("[data-snooze-menu]").click();
     await card("WEB-GPU").locator('[data-snooze="1d"]').click();
     await laneIs(deck, { ids: "WEB-DIST WEB-NAME" }, "after Snooze");
@@ -2079,12 +2079,12 @@ try {
   const local = await open({ url: baseLocal, viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   await step("no live Herdr orchestrator: Chat falls back to the local /api/chat/* session (claude|agy + New, history, streamed echo)", async () => {
     await local.locator('[data-chat-mode="local"]').waitFor();
-    await local.getByRole("radiogroup", { name: "Orch agent" }).waitFor();
+    await local.getByRole("radiogroup", { name: "Lead agent" }).waitFor();
     await local.getByRole("button", { name: "New" }).waitFor();
     await local.getByText("O-WEB 进展").waitFor();
     if (await local.getByRole("radiogroup", { name: "Live agents" }).count()) throw new Error("orchestrator capsules shown without one");
     const before = sends.length;
-    await local.getByLabel("Ask Orch").fill("回退模式还在吗？");
+    await local.getByLabel("Ask Lead").fill("回退模式还在吗？");
     await local.keyboard.press("Enter");
     await local.getByText("echo: 回退模式还在吗？").waitFor();
     if (sends.length !== before) throw new Error("fallback chat reached hc send");
@@ -2094,7 +2094,7 @@ try {
   });
   await step("phone, local /api/chat/* session: the bar keeps claude | agy and New, a lost stream reads Reconnecting, whole at 320px, no project picker", async () => {
     const p = await open({ url: baseLocal, viewport: { width: 390, height: 844 }, colorScheme: "light", isMobile: true, hasTouch: true });
-    const bar = p.locator('section[aria-label="Orch chat"] [data-chat-bar]');
+    const bar = p.locator('section[aria-label="Lead chat"] [data-chat-bar]');
     const whole = async (when) => {
       if (await p.getByLabel("Project", { exact: true }).count()) throw new Error(when + ": a project picker on the phone");
       const bad = await bar.evaluate((el) => { const rs = [...el.querySelectorAll("button, [data-chat-status]")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0); return el.scrollWidth > el.clientWidth + 1 || rs.some((r, i) => r.right > innerWidth || (i && r.left < rs[i - 1].right - 1)); });

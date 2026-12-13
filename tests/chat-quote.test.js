@@ -70,18 +70,18 @@ test("messageQuote / selectionQuote build the composer chip's quote", () => {
   expect(selectionQuote("   ")).toBe(null);
 });
 
-test("orchNames: Chat capsules read ORCH · <engine>, #1/#2 only when engines repeat, never the raw terminal id", () => {
+test("orchNames: Chat capsules read Lead · <engine>, #1/#2 only when engines repeat, never the raw terminal id", () => {
   expect(orchNames([{ terminal: "t1", agent: "antigravity", orch: true }, { terminal: "t2", agent: "claude-code", orch: true }, { terminal: "t2qm", agent: "antigravity", orch: true }]))
-    .toEqual({ t1: "ORCH · agy #1", t2: "ORCH · claude", t2qm: "ORCH · agy #2" });
-  expect(orchNames([{ terminal: "t237", agent: "antigravity", orch: true }])).toEqual({ t237: "ORCH · agy" });
-  expect(orchNames([{ terminal: "t5", agent: "", orch: true }])).toEqual({ t5: "ORCH · ?" });
+    .toEqual({ t1: "Lead · agy #1", t2: "Lead · claude", t2qm: "Lead · agy #2" });
+  expect(orchNames([{ terminal: "t237", agent: "antigravity", orch: true }])).toEqual({ t237: "Lead · agy" });
+  expect(orchNames([{ terminal: "t5", agent: "", orch: true }])).toEqual({ t5: "Lead · ?" });
   expect(orchNames()).toEqual({});
   const pair = [{ terminal: "t1", agent: "antigravity", orch: true }, { terminal: "t2qm", agent: "antigravity", orch: true }];
   expect(orchNames([...pair].reverse())).toEqual(orchNames(pair)); // the working one moves to the front, its number does not
 });
 
-test("orchNames: a plain session never reads ORCH: its explicit name, else Session · <engine>; the header names a kind only when all share it", () => {
+test("orchNames: a plain session never reads Lead: its explicit name, else Session · <engine>; the header names a kind only when all share it", () => {
   const mixed = [{ terminal: "t2rb", agent: "antigravity", orch: true }, { terminal: "t2qk", agent: "antigravity", name: "t2qk", orch: false }, { terminal: "t2vy", agent: "claude-code", name: "nightly-1211", orch: false }, { terminal: "t2x", agent: "antigravity" }];
-  expect(orchNames(mixed)).toEqual({ t2rb: "ORCH · agy", t2qk: "Session · agy #1", t2vy: "nightly-1211", t2x: "Session · agy #2" });
-  expect([sharedKind(mixed), sharedKind(mixed.slice(0, 1)), sharedKind(mixed.slice(1))]).toEqual([null, "ORCH", "Session"]);
+  expect(orchNames(mixed)).toEqual({ t2rb: "Lead · agy", t2qk: "Session · agy #1", t2vy: "nightly-1211", t2x: "Session · agy #2" });
+  expect([sharedKind(mixed), sharedKind(mixed.slice(0, 1)), sharedKind(mixed.slice(1))]).toEqual([null, "Lead", "Session"]);
 });

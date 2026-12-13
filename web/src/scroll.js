@@ -1,5 +1,5 @@
 // Scroll position memory and bottom-sticking for a scroll viewport, kept across remounts and key changes (tab switches,
-// ORCH capsules): a module Map holds {top, stick} per key. bottom=true (the chat): stick to the end while the reader is
+// Lead capsules): a module Map holds {top, stick} per key. bottom=true (the chat): stick to the end while the reader is
 // near it, never pull them back once they scroll up; away() says they are up there (the ↓ pill).
 import { createEffect, createMemo, createSignal, onSettled } from "solid-js";
 

@@ -64,8 +64,8 @@ export async function state(file, { repo = null, env = process.env, exec = spawn
 }
 
 // Idle nudge: a top-level unfinished thread whose whole subtree has nothing LIVE or BLOCKED and no event for minIdleMs
-// gets one silent line to its repo's orchestrator (the chat session, else a top-level non-shell hc agent, guarded first),
-// at most once per DAY_MS per thread. No orchestrator, no nudge; it never throws.
+// gets one silent line to its repo's lead (the chat session, else a top-level non-shell hc agent, guarded first),
+// at most once per DAY_MS per thread. No lead, no nudge; it never throws.
 export const NUDGE_EVERY_MS = 600_000, DAY_MS = 24 * 3600 * 1000;
 const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell"]);
 export const nudgeText = (thread, age) => `<loomr> IDLE: ${thread} (${age}) has no live worker: re-dispatch, raise blocked, or withdraw`;
@@ -332,7 +332,7 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs } = {}
         if (!t) return bad(404, "unknown or retired thread: " + thread);
         if (t.terminal && !t.blocked_kind) withStatus([t], await liveTerminals([t], env, runExec));
         const steps = [...(t.terminal && /^(LIVE|BLOCKED)/.test(t.status) ? [["send", "--raw", t.terminal, "-"]] : []), ["reply", t.thread, "--kind", "reply", "--role", "human", "-"]];
-        // The writer is the human in the browser, not the terminal serve was started from: an orchestrator that runs serve still gets its copy.
+        // The writer is the human in the browser, not the terminal serve was started from: a lead that runs serve still gets its copy.
         const human = { ...env, FEED_TERMINAL: "", HC_TERMINAL_ID: "", REX_BLOCK: "" };
         for (const args of steps) {
           try { await run(args, { env: human, exec, stdin: () => text }); }

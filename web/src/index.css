@@ -89,7 +89,7 @@
   .msg-a .md h3, .msg-a .md h4 { font-size: 14.5px; font-weight: 620; }
   .md-stream > :last-child::after { content: ""; display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: text-bottom; background: var(--ink); animation: caret 1s steps(1) infinite; }
 
-  /* Segmented capsules: Inbox | Threads, the phone's Chat | Inbox | Threads, the ORCH engines. */
+  /* Segmented capsules: Inbox | Threads, the phone's Chat | Inbox | Threads, the Lead engines. */
   .seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 99px; background: var(--fill); }
   .seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 99px; font-size: 12.5px; color: var(--ink-3); white-space: nowrap; cursor: pointer; transition: color .14s, background .14s, box-shadow .14s; outline: none; }
   .seg-btn:hover { color: var(--ink); }
@@ -196,7 +196,7 @@
   .srow .m { flex: none; font-size: 12px; color: var(--ink-3); }
   .srow .tag { flex: none; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--ink-2); }
   .srow.on .tag { color: var(--ink); }
-  /* A row with its own fold button at the end (ORCH): the row carries the grey, the two buttons share it. */
+  /* A row with its own fold button at the end (Lead): the row carries the grey, the two buttons share it. */
   .srow-split { gap: 0; padding: 0 2px 0 0; cursor: default; }
   .srow-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 4px 0 8px; border-radius: 8px; text-align: left; cursor: pointer; outline: none; }
   .srow-fold { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 5px; min-width: 34px; height: calc(100% - 4px); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 450; color: var(--ink-3); cursor: pointer; outline: none; transition: background .14s, color .14s; }

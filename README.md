@@ -4,14 +4,14 @@
 
 # Loomr
 
-An event-sourced control plane for running AI coding agents: you talk to one orchestrator, it hands tickets to workers, and every ticket lives as an auditable thread.
+An event-sourced control plane for running AI coding agents: you talk to one **Lead**, it hands tickets to workers, and every ticket lives as an auditable thread.
 
 ## 1. What is Loomr
 
-Loomr runs two loops: in the outer loop you steer a single **orchestrator** by chat, and in the inner loop the orchestrator splits work into **threads** and launches **workers** (Claude Code, AGY, Pi, Codex) in their own git worktrees. A thread is an append-only chain of facts (intent, dispatch, progress, evidence, blocked, verify) that is never edited. There is no "Done" button: a thread is only ever `VERIFIED` (a passing `verify` matched its evidence commit), `WITHDRAWN` or `SUPERSEDED`. **Chat is the walkie-talkie, the Thread is the ledger.**
+Loomr runs two loops: in the outer loop you steer a single **Lead** by chat, and in the inner loop the Lead splits work into **threads** and launches **workers** (Claude Code, AGY, Pi, Codex) in their own git worktrees. A thread is an append-only chain of facts (intent, dispatch, progress, evidence, blocked, verify) that is never edited. There is no "Done" button: a thread is only ever `VERIFIED` (a passing `verify` matched its evidence commit), `WITHDRAWN` or `SUPERSEDED`. **Chat is the walkie-talkie, the Thread is the ledger.**
 
 ```
-  You ──── Chat ────▶ Orchestrator ── loomr post --launch ──▶ Worker (own worktree)
+  You ──── Chat ────▶ Lead ── loomr post --launch ──▶ Worker (own worktree)
    ▲                       ▲                                        │
    │ Inbox                 │ evidence                               │ loomr reply
    │ (blocked on you)      │                                        ▼
@@ -28,7 +28,7 @@ Loomr runs two loops: in the outer loop you steer a single **orchestrator** by c
 | macOS or Linux | the installer is POSIX `sh` |
 | [Bun](https://bun.sh) | required: `install.sh` compiles `cli/feed.js` into `bin/loomr` |
 | Herdr + `hc` | the desktop app and its terminal CLI: live worker terminals, the `loomr` layout |
-| Claude Code (`claude`), AGY (`agy`), Pi (`pi`) | optional: whichever agents you want as orchestrator or workers |
+| Claude Code (`claude`), AGY (`agy`), Pi (`pi`) | optional: whichever agents you want as Lead or workers |
 
 Clone into `~/loomr` (the ledger lives at `~/loomr/.state/feed-v2.jsonl`) and install:
 
@@ -36,32 +36,32 @@ Clone into `~/loomr` (the ledger lives at `~/loomr/.state/feed-v2.jsonl`) and in
 cd ~ && git clone https://github.com/victorGPT/loomr.git && cd loomr && ./install.sh
 ```
 
-`install.sh` builds `bin/loomr`, links it to `~/.local/bin/loomr` (plus the aliases `loom` and `feed`; make sure `~/.local/bin` is on your `PATH`), links Loomr's layouts, themes and mods into `~/.config/herdr-app`, installs the `loomr guard` hooks into `~/.claude/settings.json`, and links the `loomr` and `orchestrator` skills into `~/.claude/skills` / `~/.agents/skills` when those folders exist. It is safe to re-run.
+`install.sh` builds `bin/loomr`, links it to `~/.local/bin/loomr` (plus the aliases `loom` and `feed`; make sure `~/.local/bin` is on your `PATH`), links Loomr's layouts, themes and mods into `~/.config/herdr-app`, installs the `loomr guard` hooks into `~/.claude/settings.json`, and links the `loomr` and `lead` skills into `~/.claude/skills` / `~/.agents/skills` when those folders exist. It is safe to re-run.
 
 **The Herdr desktop mod comes with it.** The native `loomr` mod that draws the `loomr` Herdr layout (sidebar, chat, Resources) lives in this repo at `mods/loomr`, so there is nothing else to clone: `install.sh` links it to `~/.config/herdr-app/mods/loomr` and links `layouts/loomr.json` beside it. `LOOMR_MOD_SRC=<dir> ./install.sh` points the link at another copy of the mod instead.
 
 ## 3. Three-minute quickstart
 
-**Start an orchestrator in your repo:**
+**Start a Lead in your repo:**
 
 ```sh
 cd ~/your-repo
-loomr orch                         # agy by default (or set LOOMR_ORCH_AGENT)
-loomr orch --agent claude --model opus
+loomr lead                         # agy by default (or set LOOMR_LEAD_AGENT)
+loomr lead --agent claude --model opus
 ```
 
-`loomr orch` takes `--agent agy|claude|pi` and `--model <m>`, warm-starts the agent with the repo's L0 brief, and arms the guard for its session (inside a Herdr `hc` terminal; with `--agent claude` anywhere), so the orchestrator splits and dispatches work instead of editing business code. With `claude` it also denies `Edit`, `Write` and `NotebookEdit`. One repo has one orchestrator: while another is live there, `loomr orch` refuses and names it; `--force` starts a second one, for a handoff.
+`loomr lead` takes `--agent agy|claude|pi` and `--model <m>`, warm-starts the agent with the repo's L0 brief, and arms the guard for its session (inside a Herdr `hc` terminal; with `--agent claude` anywhere), so the Lead splits and dispatches work instead of editing business code. With `claude` it also denies `Edit`, `Write` and `NotebookEdit`. One repo has one Lead: while another is live there, `loomr lead` refuses and names it; `--force` starts a second one, for a handoff. `loomr lead rename <terminal> --name <label>` names a live one, as does a double click on it in the web rail or the Herdr sidebar. The old `loomr orch` and `LOOMR_ORCH_AGENT` still work as aliases.
 
 **Pick your screen:**
 
 - **Desktop:** switch Herdr to the `loomr` layout.
-- **Phone / tablet / another computer:** run `loomr serve` and open `http://127.0.0.1:4200`. Over Tailscale, use `loomr serve --host <tailnet IP>`, or keep `127.0.0.1` behind `tailscale serve`. There is no login: your tailnet is the access boundary. The page's **Chat** talks straight to the orchestrator already running in Herdr; you can attach images (PNG, JPEG, WebP, GIF) and tap any picture to open it in a lightbox.
+- **Phone / tablet / another computer:** run `loomr serve` and open `http://127.0.0.1:4200`. Over Tailscale, use `loomr serve --host <tailnet IP>`, or keep `127.0.0.1` behind `tailscale serve`. There is no login: your tailnet is the access boundary. The page's **Chat** talks straight to the Lead already running in Herdr; you can attach images (PNG, JPEG, WebP, GIF) and tap any picture to open it in a lightbox.
 
 **How you work, three tabs:**
 
 | Tab | What it holds |
 | --- | --- |
-| **Chat** | your 1v1 line to the orchestrator: steer it, send screenshots |
+| **Chat** | your 1v1 line to the Lead: steer it, send screenshots |
 | **Inbox** | only the decisions blocked on you, with one-click answer buttons; `1d` / `3d` snooze hides one until it expires |
 | **Threads** | Active threads as full cards; every other group folded to one-line titles that open on click; one `Quote` action drops a thread into the Chat composer |
 
@@ -69,7 +69,7 @@ loomr orch --agent claude --model opus
 
 | Command | What it does |
 | --- | --- |
-| `loomr orch` | start the repo's orchestrator here (`--agent agy\|claude\|pi`, `--model <m>`; `--force` beside a live one) |
+| `loomr lead` | start the repo's Lead here (`--agent agy\|claude\|pi`, `--model <m>`; `--force` beside a live one) |
 | `loomr ls` | list threads, blocked first; `--all` adds retired ones |
 | `loomr show <T>` | a thread's status and event chain; `--since <cursor>` for only what is new |
 | `loomr post --repo <r> --title "..." --launch` | post a thread and start a worker in its own worktree (`--launch` with the default `claude` worker needs `--model <m>`) |
@@ -114,7 +114,7 @@ Acceptance and release scripts are executable contracts: they live in the repo a
 
 ```sh
 scripts/harness.sh check                                    # what a worker hands in as evidence
-scripts/harness.sh ship --merge <branch> --retire [--push]  # what the orchestrator closes out with
+scripts/harness.sh ship --merge <branch> --retire [--push]  # what the Lead closes out with
 ```
 
 ---

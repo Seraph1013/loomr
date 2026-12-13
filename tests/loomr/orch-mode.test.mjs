@@ -1,4 +1,4 @@
-// ORCH mode: the sidebar's switch that keeps only the workspaces with a live ORCH, and in them the ORCHs and their workers.
+// Lead mode: the sidebar's switch that keeps only the workspaces with a live Lead, and in them the Leads and their workers.
 // The same rule as the web rail (web/src/rail.js orchOnly).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -12,8 +12,8 @@ import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
 
 const tb = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: "idle", panes: 1, settled: false, ...extra });
-// naw (shown): ORCH o1 with worker w1 in its space, worker w2 in the sibling worktree wt, a shell under it, and a lone
-// session. wt: only that worker. red: a lone agent that asks something. rb (not shown): ORCH o2 with a worker. sh: a shell.
+// naw (shown): Lead o1 with worker w1 in its space, worker w2 in the sibling worktree wt, a shell under it, and a lone
+// session. wt: only that worker. red: a lone agent that asks something. rb (not shown): Lead o2 with a worker. sh: a shell.
 beforeEach(() => {
   reset();
   fake.spaces = [
@@ -51,19 +51,19 @@ const NARROW = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "spa
 test("off by default: the switch is there, quiet, and every workspace shows", () => {
   const el = render();
   assert.equal(fake.shared[KEY_ORCH_MODE], undefined);
-  assert.equal(textOf(byId(el, "side-orch-mode")), "ORCH");
+  assert.equal(textOf(byId(el, "side-orch-mode")), "Lead");
   assert.equal(byId(el, "side-orch-mode")._a.bg, "#chrome");
   assert.deepEqual(rows(el), FULL);
 });
 
-test("on: only workspaces with a live ORCH, each with its ORCH and workers; no sessions, shells or red-dot strangers", () => {
+test("on: only workspaces with a live Lead, each with its Lead and workers; no sessions, shells or red-dot strangers", () => {
   click("side-orch-mode");
   const el = render();
   assert.equal(fake.shared[KEY_ORCH_MODE], true);
   assert.equal(byId(el, "side-orch-mode")._a.bg, "#selected");
   assert.deepEqual(rows(el), NARROW);
   assert.equal(byId(el, "side-no-orch"), null);
-  assert.match(textOf(byId(el, "side-agent-w2")), /docs-pass/, "a worker in a sibling worktree stays under its ORCH");
+  assert.match(textOf(byId(el, "side-agent-w2")), /docs-pass/, "a worker in a sibling worktree stays under its Lead");
   assert.deepEqual(log.run, [], "a switch of what is drawn: nothing is selected or closed");
 });
 
@@ -84,18 +84,18 @@ test("off again: the whole directory is back, with the folds it had", () => {
   assert.deepEqual([fake.shared[KEY_SESSIONS], fake.shared[KEY_FOLDED]], [true, []]);
 });
 
-test("no live ORCH: one quiet line and a way back to everything", () => {
+test("no live Lead: one quiet line and a way back to everything", () => {
   fake.terminals = fake.terminals.map((k) => ({ ...k, parent: null }));   // no one leads anyone
   assert.equal(byId(render(), "side-no-orch"), null, "never in the full directory");
   click("side-orch-mode");
   assert.deepEqual(rows(), []);
-  assert.equal(textOf(byId(render(), "side-no-orch")), "No live ORCH Show all workspaces");
+  assert.equal(textOf(byId(render(), "side-no-orch")), "No live Lead Show all workspaces");
   click("side-show-all");
   assert.equal(fake.shared[KEY_ORCH_MODE], false);
   assert.equal(rows().filter((r) => r.startsWith("space-")).length, 5);
 });
 
-test("an ORCH whose workers all ended, or that ended itself, takes its workspace away", () => {
+test("a Lead whose workers all ended, or that ended itself, takes its workspace away", () => {
   fake.shared[KEY_ORCH_MODE] = true;
   fake.terminals = fake.terminals.map((k) => (k.address === "w3" ? { ...k, state: "exited" } : k));
   assert.ok(!rows().includes("space-rb"));
@@ -117,7 +117,7 @@ test("rows of a workspace that is not shown open in it: its space first, then th
   assert.deepEqual(log.run[0], ["tab.select", { id: "n2" }], "the shown space is not selected again");
 });
 
-test("dragging a workspace in ORCH mode moves it to the real place of the row it lands on", () => {
+test("dragging a workspace in Lead mode moves it to the real place of the row it lands on", () => {
   fake.shared[KEY_ORCH_MODE] = true;
   const ev = (y, dy) => ({ position: { x: 60, y }, local_position: { x: 50, y: dy }, bounds: { x: 8, y: y - dy, width: 244, height: 34 } });
   const cx = { ...fakeCx(), stop_propagation() {} };

@@ -1,4 +1,4 @@
-// Sidebar scheme C: cross-directory child workers under their parent ORCH, and the collapsible "▾ N / ▸ N" subtree count.
+// Sidebar scheme C: cross-directory child workers under their parent Lead, and the collapsible "▾ N / ▸ N" subtree count.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
@@ -55,8 +55,8 @@ test("linkedKids: live descendants at any depth, parent before child, nothing li
   assert.deepEqual(rows.map((r) => `${r.key}:${r.depth}`), ["orch:0", "w1:1", "g1:2", "w2:1", "solo:0"]);
 });
 
-// nawaban (active): ORCH t-orch and a same-space worker. loomr-xxx (a sibling worktree's space): worker t-x1 of t-orch,
-// and its grandchild t-x2 in a third space; t-sh, a terminal with no agent under t-x1. roubao: its own ORCH and
+// nawaban (active): Lead t-orch and a same-space worker. loomr-xxx (a sibling worktree's space): worker t-x1 of t-orch,
+// and its grandchild t-x2 in a third space; t-sh, a terminal with no agent under t-x1. roubao: its own Lead and
 // worker, unrelated. A settled tab of nawaban hides t-old though its parent is t-orch.
 function world() {
   fake.spaces = [
@@ -86,7 +86,7 @@ function world() {
   ];
 }
 
-test("sideRows: workers in sibling-worktree spaces hang under their ORCH, multi-level, no duplicates, other trees out", () => {
+test("sideRows: workers in sibling-worktree spaces hang under their Lead, multi-level, no duplicates, other trees out", () => {
   world();
   const rows = sideRows();
   assert.deepEqual(rows.map((r) => [r.key, r.depth, Boolean(r.ext)]), [
@@ -186,7 +186,7 @@ test("sidebar fold toggle: ▾ N on rows with workers, click collapses without s
   assert.equal(textOf(byId(el, "side-tab-naw/1-fold")), "▾ 4");
   // The toggle's mouse-down stops there too (the row's own press does not fire).
   assert.ok(byId(el, "side-agent-t-x1-fold")._h.on_mouse_down);
-  // Collapse the ORCH: only its row is left; its kids' lines are gone.
+  // Collapse the Lead: only its row is left; its kids' lines are gone.
   byId(el, "side-tab-naw/1-fold")._h.on_click({}, cx);
   el = render();
   assert.deepEqual(rowIds(el), ["side-tab-naw/1"]);
@@ -201,7 +201,7 @@ test("sidebar fold toggle: ▾ N on rows with workers, click collapses without s
   assert.deepEqual(fake.shared[KEY_FOLDED], []);
 });
 
-test("sideSections: ORCH squads (with what hangs under them) first, other top rows and theirs under Sessions", () => {
+test("sideSections: Lead squads (with what hangs under them) first, other top rows and theirs under Sessions", () => {
   const rows = treeRows([{ key: "s1" }, { key: "o", orch: true }, { key: "w", parent: "o" }, { key: "s2" }, { key: "s2k", parent: "s2" }, { key: "o2", orch: true }]);
   const { squads, sessions, count } = sideSections(rows);
   assert.deepEqual(squads.map((r) => r.key), ["o", "w", "o2"]);
@@ -243,7 +243,7 @@ test("lineSlot: ├ and │ rails run the whole row and on across the row gap; �
   }
 });
 
-test("sidebar with an ORCH squad and a lone tab: the squad first, then Sessions (1) ▾ open by default", () => {
+test("sidebar with a Lead squad and a lone tab: the squad first, then Sessions (1) ▾ open by default", () => {
   world();
   fake.spaces[0].tabs.push(tb("naw/9", 9));
   fake.agents.push(agent("hc:t-solo", "idle", { space: "naw", tab: "naw/9", program: CC, app: "claude-code" }));

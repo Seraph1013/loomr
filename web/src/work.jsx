@@ -1,9 +1,10 @@
 import { For, Show, createEffect, createMemo, createSignal, omit, onSettled } from "solid-js";
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Inbox, Link2, ListTree, Pencil, Quote, RotateCcw, RotateCw, SquareTerminal, X } from "./icons.jsx";
-import { pendingOf, deliverableGroups, GROUP_ROWS, sliceGroup, SNOOZE_1D_MS, SNOOZE_3D_MS, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, postByline, summaryOf, SUMMARY_CHARS, plain, ACTION, choicesOf, age, clip, hrefOf } from "../../mods/spec01-panel/panel.js";
+import { pendingOf, deliverableGroups, GROUP_ROWS, sliceGroup, SNOOZE_1D_MS, SNOOZE_3D_MS, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, summaryOf, SUMMARY_CHARS, plain, ACTION, choicesOf, age, clip, hrefOf } from "../../mods/spec01-panel/panel.js";
 import { Button, buttonVariants, ScrollArea, Sheet, Skeleton, cn } from "./ui.jsx";
 import { Body, DecisionOptions, Empty, ExpandToggle, Markdown, Mono, ReplyBox, TermBadge } from "./bits.jsx";
 import { createTerminal } from "./data.js";
+import { byline } from "./orch.js";
 
 const BLOCKED = { awaiting_approval: "Approval", needs_input: "Needs input" };
 const KIND_TONE = { blocked: "font-[560] text-ink", evidence: "font-[560] text-ink", decision: "font-[560] text-ink" };
@@ -179,7 +180,7 @@ function PendingCard(props) {
       <div data-pending-actions class="foot mt-1">
         <Show when={props.t.terminal}><TermBadge id={props.t.terminal} prefix="@" onPeek={props.act.peek} /></Show>
         <div class="ml-auto flex shrink-0 items-center gap-0.5">
-          <Ghost icon={Quote} data-cite={props.t.thread} title="Quote into the ORCH composer" onClick={() => props.act.cite(props.t)}>Quote</Ghost>
+          <Ghost icon={Quote} data-cite={props.t.thread} title="Quote into the Lead composer" onClick={() => props.act.cite(props.t)}>Quote</Ghost>
           <SnoozeMenu t={props.t} act={props.act} up={props.chat} />
         </div>
       </div>
@@ -310,7 +311,7 @@ function CompactRow(props) {
 
 const Byline = (props) => (
   <>
-    <span class="font-[560] text-ink">{postByline(props.e)}</span>
+    <span class="font-[560] text-ink">{byline(props.e)}</span>
     <span class={cn("text-ink-4", props.inline && "mx-1")}>·</span>
     <span class={cn("text-ink-3", KIND_TONE[props.e.kind])}>{ACTION[props.e.kind] ?? props.e.kind}</span>
   </>
@@ -403,7 +404,7 @@ function FullCard(props) {
               <ListTree /><span>{open() ? "Hide · " + props.c.count + " events" : props.c.count + " events"}</span>
             </button>
           </Show>
-          <Ghost icon={Quote} data-cite={t().thread} title="Quote into the ORCH composer" onClick={() => props.act.cite(t())}>Quote</Ghost>
+          <Ghost icon={Quote} data-cite={t().thread} title="Quote into the Lead composer" onClick={() => props.act.cite(t())}>Quote</Ghost>
         </div>
       </div>
 
@@ -415,7 +416,7 @@ function FullCard(props) {
               <li data-history-item={ev().id}>
                 <span class={cn("tl-dot", TL_DOT[ev().kind])} />
                 <div class="tl-top">
-                  <b class="min-w-0 truncate">{postByline(ev())}</b>
+                  <b class="min-w-0 truncate">{byline(ev())}</b>
                   <span class="text-ink-4">·</span>
                   <span class="shrink-0 whitespace-nowrap">{ACTION[ev().kind] ?? ev().kind}</span>
                   <span class="ml-auto shrink-0 whitespace-nowrap tabular-nums">{age(ev().ts, props.act.now)}</span>

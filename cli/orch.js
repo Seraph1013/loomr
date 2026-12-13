@@ -1,16 +1,16 @@
-// loomr orch: start an interactive orchestrator (agy by default, or claude, or pi) in a repo, warm with its L0 brief, guard on.
+// loomr lead: start an interactive lead (agy by default, or claude, or pi) in a repo, warm with its L0 brief, guard on.
 import { basename } from "node:path";
 import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
-export const ORCH_ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The orchestrator skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
+export const ORCH_ROLE = (repo) => `You are the Loomr lead for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The lead skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
 export const ORCH_AGENTS = {
   claude: ({ model, prompt, session }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...(session ? ["--session-id", session] : []), "--append-system-prompt", prompt],
   agy: ({ model, prompt }) => ["agy", ...(model ? ["--model", model] : []), "-i", prompt],
   pi: ({ model, prompt }) => ["pi", ...(model ? ["--model", model] : []), prompt],
 };
 
-// Guard key: the terminal the orchestrator runs in (hc or rex, which Herdr pins by the marker's terminal);
+// Guard key: the terminal the lead runs in (hc or rex, which Herdr pins by the marker's terminal);
 // outside a terminal claude gets a fresh --session-id to key the marker; agy there has no hook to arm.
 export function guardKey(agent, env, uuid = () => crypto.randomUUID()) {
   const terminal = env.HC_TERMINAL_ID || env.REX_BLOCK || null;
@@ -24,8 +24,8 @@ export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard 
   return { agent, cwd, repo, cmd, args, briefChars: brief.length, guard: guard && { session: guard.session, terminal: guard.terminal }, ...(name ? { name } : {}) };
 }
 
-// One repo, one orchestrator: the markers of the same repo in other terminals, one per terminal as {terminal, agent}, live or
-// not (the caller asks the runtime). A `loomr guard on` marker records no repo: its cwd names it, as it does for `loomr orch`.
+// One repo, one lead: the markers of the same repo in other terminals, one per terminal as {terminal, agent}, live or
+// not (the caller asks the runtime). A `loomr guard on` marker records no repo: its cwd names it, as it does for `loomr lead`.
 export function otherOrchs(file, { repo, env }) {
   const bare = (t) => t.replace(/^hc:/, ""), out = new Map();
   const self = new Set([env.FEED_TERMINAL, env.HC_TERMINAL_ID, env.REX_BLOCK].filter(Boolean).map(bare));
@@ -35,7 +35,7 @@ export function otherOrchs(file, { repo, env }) {
   }
   return [...out.values()];
 }
-export const refusal = (repo, live) => `${repo} already has a live orchestrator: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
+export const refusal = (repo, live) => `${repo} already has a live lead: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
 
 const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
 

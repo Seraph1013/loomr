@@ -21,7 +21,7 @@ const queued = (file) => (existsSync(queuePath(file)) ? readFileSync(queuePath(f
 const markServe = (file, pid = process.pid) => writeFileSync(pidPath(file), String(pid));
 const DEAD_PID = 2 ** 22 - 3;
 
-// Orchestrator t1 posts and dispatches thread T to worker terminal w1; returns a reply helper for the worker.
+// Lead t1 posts and dispatches thread T to worker terminal w1; returns a reply helper for the worker.
 async function setup(threads = ["T"], status = { t1: "working", w1: "working" }) {
   const file = tempFile(), hc = fakeHc(status);
   const orch = (args) => run(args, { env: { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" }, exec: hc.exec, stdin: () => "" });
@@ -35,7 +35,7 @@ async function setup(threads = ["T"], status = { t1: "working", w1: "working" })
   return { file, hc, orch, evidence };
 }
 
-test("evidence for a working orchestrator is queued, not sent, while serve is alive", async () => {
+test("evidence for a working lead is queued, not sent, while serve is alive", async () => {
   const { file, hc, evidence } = await setup();
   markServe(file);
   const r = await evidence("T", "all green");
@@ -46,7 +46,7 @@ test("evidence for a working orchestrator is queued, not sent, while serve is al
   expect(queued(file)).toEqual([expect.objectContaining({ to: "t1", runtime: "hc", thread: "T", summary: "all green", msg: "<loomr> T evidence ready (all green) · loomr show T" })]);
 });
 
-test("evidence goes out at once when the orchestrator is idle/done, or no serve is running", async () => {
+test("evidence goes out at once when the lead is idle/done, or no serve is running", async () => {
   for (const s of ["idle", "done"]) {
     const { file, hc, evidence } = await setup(["T"], { t1: s, w1: "working" });
     markServe(file);
@@ -173,7 +173,7 @@ test("flushNotifyQueue: mixed batch sends only the open thread; verified one dro
   expect(s.hc.sends()).toEqual([["send", "t1", "<loomr> B evidence ready (B green) · loomr show B"]]);
 });
 
-test("flushNotifyQueue: settled threads still pending while the orchestrator works are dropped, open ones kept", async () => {
+test("flushNotifyQueue: settled threads still pending while the lead works are dropped, open ones kept", async () => {
   const s = await settledSetup(["A", "B"]);
   await s.verify(0);
   s.hc.status.t1 = "working"; s.hc.calls.length = 0;
@@ -240,7 +240,7 @@ async function api(ctx, env = {}) {
   return (thread, text) => fetch("http://127.0.0.1:" + server.port + "/api/reply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ thread, text }) });
 }
 
-test("human answer (CLI): an idle orchestrator is told at once, and 'already sent' needs a raw send that arrived", async () => {
+test("human answer (CLI): an idle lead is told at once, and 'already sent' needs a raw send that arrived", async () => {
   const ctx = await setup(["T"], { t1: "idle", w1: "working" }), human = as(ctx, "");
   markServe(ctx.file);
   // Recorded by hand: the worker is live but never got the text.
@@ -258,7 +258,7 @@ test("human answer (CLI): an idle orchestrator is told at once, and 'already sen
   expect(queued(ctx.file)).toEqual([]);
 });
 
-test("human answer (CLI): a working orchestrator gets it queued, never sent mid-turn", async () => {
+test("human answer (CLI): a working lead gets it queued, never sent mid-turn", async () => {
   const ctx = await setup();
   markServe(ctx.file);
   expect((await as(ctx, "")(answer("T", "pick B"))).out).toContain("queued t1 (working)");
@@ -288,7 +288,7 @@ test("POST /api/reply: a worker that is gone is not claimed as reached; serve st
   expect((await readEvents(ctx.file)).at(-1)).toMatchObject({ kind: "reply", role: "human", terminal: null });
 });
 
-test("POST /api/reply: a failed send to the worker is 502, writes nothing and tells the orchestrator nothing", async () => {
+test("POST /api/reply: a failed send to the worker is 502, writes nothing and tells the lead nothing", async () => {
   for (const s of ["idle", "working"]) {
     const ctx = await setup(["T"], { t1: s, w1: "idle" }), real = ctx.hc.exec;
     ctx.hc.exec = async (cmd) => { const r = await real(cmd); return cmd[1] === "send" && cmd[2] === "w1" ? { code: 1, stdout: "", stderr: "boom" } : r; };
@@ -313,7 +313,7 @@ test("an orchestrator's own question: the human's answer reaches its terminal on
   expect(ctx.hc.sends()).toEqual([["send", "t1", "A"]]);
 });
 
-test("worker blocked: told at once when the orchestrator is idle, queued while it works", async () => {
+test("worker blocked: told at once when the lead is idle, queued while it works", async () => {
   const line = "<loomr> T BLOCKED:awaiting_approval (drop the table?) · loomr show T";
   for (const s of ["idle", "done"]) {
     const ctx = await setup(["T"], { t1: s, w1: "working" });

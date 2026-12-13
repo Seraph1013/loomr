@@ -1,6 +1,6 @@
-// loomr orch bridge: lets `loomr serve` (:4200) talk to the orchestrator already live in Herdr instead of starting a second one.
+// loomr lead bridge: lets `loomr serve` (:4200) talk to the lead already live in Herdr instead of starting a second one.
 // list: hc ls --json → top-level non-shell agents (guarded first); feed: flockbook-modfeed's structured rows, folded like
-// the Flockbook Orch mode; send: hc send. Nothing here throws: every failure comes back as { ok: false, error }.
+// the Flockbook Lead mode; send: hc send. Nothing here throws: every failure comes back as { ok: false, error }.
 import { basename, isAbsolute } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
@@ -26,7 +26,7 @@ export async function hcTerminals(exec = spawnExec) {
   try { const l = JSON.parse(r.stdout).terminals; return Array.isArray(l) ? l : []; } catch { return []; }
 }
 
-// An orchestrator's custom name: the one on its marker, else the name Herdr has for the terminal when a person gave it one
+// A lead's custom name: the one on its marker, else the name Herdr has for the terminal when a person gave it one
 // (not its address, a number, or just the agent's own name). null for none.
 const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "terminal"]);
 function customName(t, names) {
@@ -37,7 +37,7 @@ function customName(t, names) {
 
 const repoOf = (t) => String(t.where ?? "").split(" / ")[0].trim() || (t.cwd ? basename(t.cwd) : null) || null;
 
-// Live Herdr orchestrators: live, top-level (no parent), a real agent (not a shell), not a dispatched worker's terminal.
+// Live Herdr leads: live, top-level (no parent), a real agent (not a shell), not a dispatched worker's terminal.
 // A guarded terminal (.state/orchestrators/* marker) always counts and sorts first; then working before idle, then busiest.
 // `name` is Herdr's own; `custom_name` is there only for a named one.
 export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process.env, exec = spawnExec, repo = null, terminals = null } = {}) {
@@ -64,7 +64,7 @@ export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process
   } catch { return []; }
 }
 
-// Names a live orchestrator, "" back to its default. code: 400 bad terminal or name, 404 not a live orchestrator.
+// Names a live lead, "" back to its default. code: 400 bad terminal or name, 404 not a live lead.
 // `name` in the answer is what the list now calls it (null for the default).
 export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = process.env, exec = spawnExec, terminals = null } = {}) {
   const id = typeof terminal === "string" ? bare(terminal) : "", no = (code, error) => ({ ok: false, code, terminal: id, error });
@@ -72,7 +72,7 @@ export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = pr
   let label;
   try { label = cleanName(name); } catch (e) { return no(400, errOf(e)); }
   const list = terminals ?? (await hcTerminals(exec)), find = async () => (await listLiveOrchestrators({ file, env, exec, terminals: list })).find((o) => o.terminal === id);
-  if (!(await find())) return no(404, "no live orchestrator in hc: " + id);
+  if (!(await find())) return no(404, "no live lead in hc: " + id);
   try { if (!nameTerminal(file, id, label)) return no(400, "this terminal cannot be named: " + id); } catch (e) { return no(500, "the name could not be saved: " + errOf(e)); }
   return { ok: true, terminal: id, name: (await find())?.custom_name ?? null };
 }
@@ -93,7 +93,7 @@ export function parseModfeed(text) {
   return { rows, error, log };
 }
 
-// Orch mode: loomr/hc collaboration notes and tool rows collapse into one quiet chip per run; blank assistant rows drop.
+// Lead mode: loomr/hc collaboration notes and tool rows collapse into one quiet chip per run; blank assistant rows drop.
 const NOTE_RE = /^\s*<(loomr|hc)>/;
 export const isNote = (r) => r?.k === "user" && (r.from != null || NOTE_RE.test(String(r.text ?? "")));
 export const isTool = (r) => r?.k === "tools" || r?.k === "tool" || r?.k === "tool_group";
@@ -131,7 +131,7 @@ const withTimeout = (p, ms) => new Promise((res, rej) => {
   p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
 });
 
-// The orchestrator's structured conversation: modfeed rows, Orch-folded, newest `limit`. Degrades to { ok: false, rows: [] }.
+// The lead's structured conversation: modfeed rows, Orch-folded, newest `limit`. Degrades to { ok: false, rows: [] }.
 export async function readOrchFeed({ terminal, limit = FEED_LIMIT, env = process.env, exec = spawnExec, terminals = null, timeoutMs = MODFEED_TIMEOUT_MS, pictures = false } = {}) {
   const id = bare(terminal);
   if (!ORCH_TERMINAL_RE.test(id)) return { ok: false, terminal: id, error: "terminal must match " + ORCH_TERMINAL_RE.source, rows: [] };
@@ -149,9 +149,9 @@ export async function readOrchFeed({ terminal, limit = FEED_LIMIT, env = process
   } catch (e) { return { ok: false, terminal: id, error: errOf(e), rows: [] }; }
 }
 
-// hc send to a live orchestrator. code: 400 bad input, 404 not live, 502 hc send failed. `files`: pictures uploaded to the
+// hc send to a live lead. code: 400 bad input, 404 not live, 502 hc send failed. `files`: pictures uploaded to the
 // paste folder (each must be one of them); the text then names them the way the Herdr composer does (withFiles), so
-// the orchestrator reads the same message whichever side sent it. With files the text may be empty.
+// the lead reads the same message whichever side sent it. With files the text may be empty.
 export async function sendToOrch({ terminal, text, files, env = process.env, exec = spawnExec, terminals = null } = {}) {
   const id = typeof terminal === "string" ? bare(terminal) : "";
   if (!ORCH_TERMINAL_RE.test(id)) return { ok: false, code: 400, terminal: id, error: "terminal must match " + ORCH_TERMINAL_RE.source };

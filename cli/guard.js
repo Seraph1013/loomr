@@ -23,8 +23,8 @@ function markers(feedFile) {
   const dir = dirname(markerOf(feedFile, "x"));
   return (existsSync(dir) ? readdirSync(dir) : []).map((key) => ({ key, path: dir + "/" + key, m: readMarker(dir + "/" + key) })).filter((x) => x.m);
 }
-// A marker file arms the guard, whatever it holds, except a name-only one: {guard: false, name}, the custom name of an
-// orchestrator nobody guards. It carries no `terminal` (its file name is the terminal), so no marker reader counts it as guarded.
+// A marker file arms the guard, whatever it holds, except a name-only one: {guard: false, name}, the custom name of a
+// lead nobody guards. It carries no `terminal` (its file name is the terminal), so no marker reader counts it as guarded.
 export const isOrchestrator = (feedFile, session) => { const m = validSession(session) ? readMarker(markerOf(feedFile, session)) : null; return Boolean(m) && m.guard !== false; };
 // Every readable marker that names its terminal; one without (claude outside a terminal) has no liveness to ask about.
 export const terminalMarkers = (feedFile) => markers(feedFile).map((x) => x.m).filter((m) => typeof m.terminal === "string" && m.terminal);
@@ -39,7 +39,7 @@ export function cleanName(value) {
 }
 // Map(terminal → custom name), from the markers: there is no other store.
 export const customNames = (feedFile) => new Map(markers(feedFile).filter((x) => typeof x.m.name === "string" && x.m.name).map((x) => [bare(x.m.terminal || x.key), x.m.name]));
-// Names a terminal's orchestrator on every marker it has, or on a name-only one when it has none; "" clears it again.
+// Names a terminal's lead on every marker it has, or on a name-only one when it has none; "" clears it again.
 // False when the terminal has no marker and cannot key one.
 export function nameTerminal(feedFile, terminal, name) {
   const id = bare(terminal), mine = markers(feedFile).filter((x) => bare(x.m.terminal || x.key) === id);
@@ -81,7 +81,7 @@ export function bashTargets(command) {
   return out;
 }
 
-// Agent-to-agent envelope: Orch mode folds a message that starts with <hc> / <hc ...> / <loomr> into its quiet chip.
+// Agent-to-agent envelope: Lead mode folds a message that starts with <hc> / <hc ...> / <loomr> into its quiet chip.
 export const ENVELOPE = /^\s*<(hc|loomr)(\s|>)/i;
 export const ENVELOPE_REASON = 'blocked: hc send between agents must start with <hc> or <loomr> (or pass --from). Retry with "<hc> ..."';
 
@@ -153,7 +153,7 @@ export function verdict(input, home) {
     : tool === "NotebookEdit" && ti.notebook_path ? [ti.notebook_path]
     : tool === "Bash" && typeof ti.command === "string" ? bashTargets(ti.command) : [];
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
-  return path ? "An orchestrator session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
+  return path ? "A lead session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
 }
 
 function armed(text, feedFile, env) {
@@ -163,7 +163,7 @@ function armed(text, feedFile, env) {
   return (isOrchestrator(feedFile, input.session_id) || isOrchestrator(feedFile, env.HC_TERMINAL_ID) || isOrchestrator(feedFile, env.REX_BLOCK)) ? input : null;
 }
 
-// Inside an hc terminal (workers and orchestrators alike, armed or not) a bare agent-to-agent `hc send` is refused first.
+// Inside an hc terminal (workers and leads alike, armed or not) a bare agent-to-agent `hc send` is refused first.
 export function envelopeVerdict(text, env = {}) {
   if (!env.HC_TERMINAL_ID || !/\bhc\b[\s\S]*\bsend\b/.test(text)) return null;
   let input;

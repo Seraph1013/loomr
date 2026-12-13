@@ -7,8 +7,8 @@ import { setting, setSetting, loadConfig, configBad, configPath } from "./config
 import { icon, settingsClosed } from "./state.js";
 
 export const SETTINGS = [
-  { key: "orchestrator_mode", title: "Orch mode", choices: [[true, "On", "on"], [false, "Off", "off"]],
-    about: "The orchestrator's chat folds background work (worker notes and tool calls) into one chip; click it to expand in place. A worker's chat always shows in full." },
+  { key: "orchestrator_mode", title: "Lead mode", choices: [[true, "On", "on"], [false, "Off", "off"]],
+    about: "A Lead's chat folds background work (worker notes and tool calls) into one chip; click it to expand in place. A worker's chat always shows in full." },
   { key: "text_size", title: "Text size", choices: [["small", "Small", "small"], ["default", "Default", "default"], ["large", "Large", "large"]],
     about: "The size of the messages, code and tables in the chat. ⌥⌘- and ⌥⌘= step it, ⌥⌘0 resets it; Herdr's zoom (⌘- and ⌘=) scales the whole window." },
   { key: "status_row", title: "Status row", choices: [["show", "Show", "show"], ["hide", "Hide", "hide"]],

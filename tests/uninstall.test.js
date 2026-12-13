@@ -61,7 +61,7 @@ function seedUser(b) {
   write(join(b.home, "Library/LaunchAgents/com.example.mine.plist"), "<plist/>\n");
 }
 
-const LINKS = [".local/bin/loomr", ".local/bin/loom", ".local/bin/feed", ".claude/skills/loomr", ".claude/skills/orchestrator", ".agents/skills/loomr", ".agents/skills/orchestrator",
+const LINKS = [".local/bin/loomr", ".local/bin/loom", ".local/bin/feed", ".claude/skills/loomr", ".claude/skills/lead", ".agents/skills/loomr", ".agents/skills/lead",
   ...["loomr", "spec01-pane", "spec01-panel", "spec01-rail", "spec01-tabs"].map((m) => ".config/herdr-app/mods/" + m),
   ...["loomr", "loomr-flockbook", "spec01", "glass", "linear-light"].map((l) => ".config/herdr-app/layouts/" + l + ".json"),
   ...["spec01", "glass", "linear-light", "linear-dark"].map((t) => ".config/herdr-app/themes/" + t + ".json")];
@@ -99,6 +99,21 @@ test("install.sh in the sandbox put every artifact in place (the fixture uninsta
   expect(Object.keys(JSON.parse(readFileSync(join(b.herdr, "keys.json"), "utf8")))).toEqual(["global", "layout:flockbook", "layout:loomr-flockbook", "layout:loomr"]);
   expect(existsSync(join(b.src, "bin/loomr"))).toBe(true);
 });
+
+test("the old orchestrator skill link: install prunes the one into this checkout, uninstall drops a leftover; a foreign one stays", () => {
+  const s = sandbox(), old = [".claude", ".agents"].map((d) => join(s.home, d, "skills/orchestrator")), theirs = join(s.home, ".claude/skills/theirs");
+  const link = () => { for (const p of old) { mkdirSync(join(p, ".."), { recursive: true }); symlinkSync(join(s.src, "skills/orchestrator"), p); } };
+  const there = () => [...old, theirs].map((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false);
+  link();
+  symlinkSync("/elsewhere/skills/orchestrator", theirs);
+  const r = s.sh("install.sh");
+  expect([r.code, there()]).toEqual([0, [false, false, true]]);
+  for (const p of old) expect(r.out).toContain("pruned " + p);
+  expect(readlinkSync(join(s.home, ".claude/skills/lead"))).toBe(join(s.src, "skills/lead"));
+  link();
+  expect([s.sh("uninstall.sh").code, there()]).toEqual([0, [false, false, true]]);
+  expect(lstatSync(join(s.home, ".claude/skills/lead"), { throwIfNoEntry: false })).toBeUndefined();
+}, 120_000);
 
 test("--dry-run lists every item and changes nothing", () => {
   const r = b.sh("uninstall.sh", "--dry-run");

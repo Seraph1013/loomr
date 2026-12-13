@@ -4,7 +4,11 @@ import { enqueueNotification, recordRawSend, serveAlive, wasRawSent } from "./no
 import { pinArtifacts, hrefOf, clip, oneLine, buildOkr, markOf, isLive, isReady, isStale } from "../mods/spec01-panel/panel.js";
 
 export { pinArtifacts, hrefOf, clip };
-export const ROLES = ["orchestrator", "worker", "human", "system"];
+// The lead's role is stored as "orchestrator", the value every log already holds and every older reader knows (one it does not
+// know makes it drop the whole event). "lead" is the name people use: taken wherever a role is given or read, and shown.
+export const ROLES = ["orchestrator", "worker", "human", "system"], LEAD_ROLE = "orchestrator";
+export const storedRole = (r) => (r === "lead" ? LEAD_ROLE : r);
+export const shownRole = (r) => (r === LEAD_ROLE ? "lead" : r);
 export const KINDS = ["intent", "dispatch", "progress", "evidence", "decision", "blocked", "reply", "verify", "withdraw", "supersede", "reparent"];
 export const RETIRE_KINDS = ["withdraw", "supersede"];
 export const BLOCKED_KINDS = ["needs_input", "awaiting_approval"];
@@ -48,7 +52,8 @@ export function checkEvent(e) {
   if (!isText(e.id)) fail("id required");
   if (!isText(e.ts) || (!ISO_FAST.test(e.ts) && Number.isNaN(Date.parse(e.ts)))) fail("ts must be an ISO time");
   if (!KIND_SET.has(e.kind)) fail("kind must be one of " + KINDS.join("|"));
-  if (!ROLE_SET.has(e.role)) fail("role must be one of " + ROLES.join("|"));
+  e.role = storedRole(e.role);
+  if (!ROLE_SET.has(e.role)) fail("role must be one of " + ROLES.map(shownRole).join("|"));
   if (!isText(e.repo)) fail("repo required");
   if (!isText(e.author)) fail("author required");
   if (e.kind !== "verify" && !isText(e.thread)) fail(e.kind + " needs a thread");
@@ -505,7 +510,7 @@ export function formatShow({ thread: t, events, cursor }, { since = null, now = 
   ];
   let cut = 0, hiddenBytes = 0;
   events.forEach((e, i) => {
-    lines.push([e.id, relTime(e.ts, now), `[${e.role}/${e.kind}]`, e.author + (e.terminal ? "@" + e.terminal : ""), e.blocked_kind, e.assignee && "→ " + e.assignee.worker + (e.assignee.terminal ? "@" + e.assignee.terminal : ""), e.successor && "→ " + e.successor, e.kind === "reparent" && "→ ^" + (e.parent_thread ?? "none")].filter(Boolean).join(" "));
+    lines.push([e.id, relTime(e.ts, now), `[${shownRole(e.role)}/${e.kind}]`, e.author + (e.terminal ? "@" + e.terminal : ""), e.blocked_kind, e.assignee && "→ " + e.assignee.worker + (e.assignee.terminal ? "@" + e.assignee.terminal : ""), e.successor && "→ " + e.successor, e.kind === "reparent" && "→ ^" + (e.parent_thread ?? "none")].filter(Boolean).join(" "));
     if (e.body) {
       const kept = KEEP_KINDS.has(e.kind) || i >= events.length - SHOW_TAIL;
       const total = !full && e.body_ref ? e.body_ref.bytes : Buffer.byteLength(e.body);
@@ -530,14 +535,15 @@ const USAGE = [
   "loomr ls [--repo <r>] [--filter current|open|ready|stale|blocked|live|all] [--ready|--stale|--all] [--json]",
   "loomr show <thread> [--since <id>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--json] | okr [--repo <r>] [--all] [--json]",
-  "loomr orch [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>]   start the repo's orchestrator here (agent: $LOOMR_ORCH_AGENT or agy; --model passed through; --name: what the web calls it, at most 32 characters): L0 brief warm-start, guard on; claude also denies Edit/Write; refused while the repo has another live orchestrator, unless --force",
+  "loomr lead [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>]   start the repo's lead here (agent: $LOOMR_LEAD_AGENT or agy; --model passed through; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude also denies Edit/Write; refused while the repo has another live lead, unless --force",
+  "loomr lead rename <terminal> --name <label>   name a live lead, --name \"\" for its default again",
   "loomr post --repo <r> --title <t> [--thread <id>] [--okr [--force] | --parent <t>] [--needs <a,b>] [--body <t>|-] [--launch --model <m> ...]",
   "loomr dispatch <t> (--worker <w> --terminal <id> --accept <t>|- | --launch --model <m> [--repo-dir <d>] [--agent claude|agy|codex|pi] [--cmd <c>]) [--runtime auto|hc|rex] [--force]",
-  "loomr reply <t> --kind progress|evidence|decision|blocked|reply [--role worker|orchestrator|human] [--blocked-kind needs_input|awaiting_approval] [--option <a> ... [--recommend <a>]] [--cmd <c> --exit <n> --head <h> | --file <p>] [--summary <s>] [--url <u>] <text>|-",
+  "loomr reply <t> --kind progress|evidence|decision|blocked|reply [--role worker|lead|human] [--blocked-kind needs_input|awaiting_approval] [--option <a> ... [--recommend <a>]] [--cmd <c> --exit <n> --head <h> | --file <p>] [--summary <s>] [--url <u>] <text>|-",
   "loomr verify --repo <r> --head <h> (--cmd <c> --exit <n> | --file <p>) [--summary <s>] [--retire]",
   "loomr withdraw|supersede|reparent <t> [--by <t>|--parent <t>|none] [<reason>|-] | retire [<t>|--all] [--dry-run] [--force] | prune [--repo <r>] [--older-than 48h] [--dry-run]",
   "loomr send <terminal> [--runtime auto|hc|rex] [--raw] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|stop|brief]",
-  "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_ORCH_AGENT (orch default agent, agy)",
+  "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT (lead default agent, agy)",
 ].join("\n");
 
 const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "okr", "print-cmd"]);
@@ -559,21 +565,22 @@ export function parseArgv(args) {
   return { values, positionals };
 }
 
-const ROLE_CHOICES = { post: ["orchestrator", "human"], reply: ["worker", "orchestrator", "human"], withdraw: ["orchestrator", "human"], supersede: ["orchestrator", "human"], reparent: ["orchestrator", "human"] };
-// Who hears about a reply, besides the log: the orchestrator gets evidence, a human's answer and a worker's blocked; the
-// worker gets decisions. An orchestrator that is the thread's own terminal already got the human's answer as raw text.
+const ROLE_CHOICES = { post: ["lead", "human"], reply: ["worker", "lead", "human"], withdraw: ["lead", "human"], supersede: ["lead", "human"], reparent: ["lead", "human"] };
+// Who hears about a reply, besides the log: the lead gets evidence, a human's answer and a worker's blocked; the
+// worker gets decisions. A lead that is the thread's own terminal already got the human's answer as raw text.
 function routeReply({ kind, role, target, body, summary, blockedKind }) {
-  const orch = target.dispatcher_terminal, short = clip(summary || body, 80);
-  if (kind === "evidence" && orch) return { kind, to: orch, summary: short, text: `evidence ready (${short})` };
-  if (kind === "reply" && role === "human" && orch && orch !== target.terminal) return { kind, to: orch, summary: short, text: `human answered (${short})` };
-  if (kind === "blocked" && role !== "orchestrator" && orch) return { kind, to: orch, summary: short, text: `BLOCKED:${blockedKind} (${short})` };
+  const lead = target.dispatcher_terminal, short = clip(summary || body, 80);
+  if (kind === "evidence" && lead) return { kind, to: lead, summary: short, text: `evidence ready (${short})` };
+  if (kind === "reply" && role === "human" && lead && lead !== target.terminal) return { kind, to: lead, summary: short, text: `human answered (${short})` };
+  if (kind === "blocked" && role !== LEAD_ROLE && lead) return { kind, to: lead, summary: short, text: `BLOCKED:${blockedKind} (${short})` };
   if (kind === "decision" && target.terminal) return { kind, to: target.terminal, runtime: target.runtime, text: `decision: ${clip(body, 120)}` };
   return null;
 }
 const REPLY_KINDS = ["progress", "evidence", "decision", "blocked", "reply"];
 const textArg = async (v, stdin) => (v === "-" ? await stdin() : v ?? null);
 const parseExit = (v) => (v === undefined ? null : /^-?\d+$/.test(v) ? Number(v) : usage("--exit must be an integer"));
-const pickRole = (cmd, role, fb) => (role === undefined ? fb : ROLE_CHOICES[cmd].includes(role) ? role : usage(`--role for ${cmd} must be ${ROLE_CHOICES[cmd].join("|")}`));
+// --role orchestrator, the old name, is still taken.
+const pickRole = (cmd, role, fb) => (role === undefined ? fb : ROLE_CHOICES[cmd].includes(shownRole(role)) ? storedRole(role) : usage(`--role for ${cmd} must be ${ROLE_CHOICES[cmd].join("|")}`));
 const pickRuntime = (t, c) => { try { return runtimeOf(t, c ?? "auto"); } catch (e) { usage(e.message); } };
 
 function optionsFrom(v) {
@@ -641,7 +648,7 @@ async function runGuard(rest, { env, stdin, now, exec }) {
   if (!session) usage(`guard ${sub} needs --session <id> (or run it inside Claude Code, hc or rex)`);
   const terminal = env.FEED_TERMINAL || env.HC_TERMINAL_ID || env.REX_BLOCK || null;
   if (sub !== "status" && !guardMod.setRole(file, session, sub === "on", { ts: new Date(now).toISOString(), terminal, cwd: env.PWD ?? null })) usage("bad session id: " + session);
-  return { code: 0, out: (guardMod.isOrchestrator(file, session) ? "orchestrator " : "not orchestrator ") + session + "\n" };
+  return { code: 0, out: (guardMod.isOrchestrator(file, session) ? "lead " : "not lead ") + session + "\n" };
 }
 
 export async function run(argv, deps = {}) {
@@ -687,7 +694,7 @@ export async function run(argv, deps = {}) {
       started = await makeRuntime(runtime, { env, exec }).launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null });
       if (!started.ok) { await dropWorktree(repo, tree); throw new Exit(1, `launch on ${runtime} failed: ${started.note}`); }
       started.worktree = tree.worktree;
-      return { kind: "dispatch", role: "orchestrator", thread: t.thread, repo: t.repo, assignee: { worker, terminal: started.id, runtime, worktree: tree.worktree }, body };
+      return { kind: "dispatch", role: LEAD_ROLE, thread: t.thread, repo: t.repo, assignee: { worker, terminal: started.id, runtime, worktree: tree.worktree }, body };
     }, k);
     return started ? { code: 0, out: done.out + `launched ${runtime} ${started.id} in ${started.worktree}\n` } : done;
   };
@@ -726,10 +733,16 @@ export async function run(argv, deps = {}) {
     return emit(view, formatShow(view, { since: v.since ?? null, now, full: Boolean(v.full), workerThread: env.FEED_THREAD ?? null }));
   }
   if (command === "brief") { const { events, snapshots } = await load(), view = briefView(events, snapshots, { repo: v.repo ?? null, now }); return emit(view, formatBrief(view, now)); }
-  if (command === "orch") {
+  if (command === "lead" || command === "orch") {   // orch: its old name
+    if (positionals[0] === "rename") {
+      if (!positionals[1] || positionals.length > 2 || v.name === undefined) usage("lead rename needs <terminal> and --name <label>");
+      const { renameOrch } = await import("./orch-bridge.js"), r = await renameOrch({ terminal: positionals[1], name: v.name, file, env, exec });
+      if (!r.ok) throw new Exit(r.code === 400 ? 2 : 1, r.error);
+      return emit(r, `named ${r.terminal} ${r.name ?? "(default)"}\n`);
+    }
     const [{ ORCH_AGENTS, orchPlan, guardKey, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }] = await Promise.all([import("./orch.js"), import("./guard.js"), import("node:path")]);
-    const agent = v.agent ?? (env.LOOMR_ORCH_AGENT || "agy"), cwd = resolve(v.dir ?? process.cwd());
-    if (!ORCH_AGENTS[agent]) usage("--agent for orch must be " + Object.keys(ORCH_AGENTS).join("|"));
+    const agent = v.agent ?? (env.LOOMR_LEAD_AGENT || env.LOOMR_ORCH_AGENT || "agy"), cwd = resolve(v.dir ?? process.cwd());
+    if (!ORCH_AGENTS[agent]) usage("--agent for lead must be " + Object.keys(ORCH_AGENTS).join("|"));
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) usage("--dir is not a directory: " + cwd);
     let name = null;
     if (v.name !== undefined) try { name = cleanName(v.name) || null; } catch (e) { usage("--name: " + e.message); }
@@ -762,7 +775,7 @@ export async function run(argv, deps = {}) {
       if (known.has(thread)) usage("thread exists: " + thread);
       const active = v.okr && !v.force ? activeOs(snapshots, v.repo) : [];
       if (active.length >= OKR_CAP) throw new Exit(1, `okr cap: ${v.repo} already has ${active.length} active Os (max ${OKR_CAP}); close one first (loomr withdraw <O> "met"), or --force:\n` + active.map((t) => `  ◎ ${t.thread} ${clip(t.title, 40)}`).join("\n"));
-      return { kind: "intent", role: pickRole("post", v.role, "orchestrator"), thread, repo: v.repo, title: v.title, parent_thread: v.parent ?? null, needs, body, goal: v.okr ? true : null };
+      return { kind: "intent", role: pickRole("post", v.role, LEAD_ROLE), thread, repo: v.repo, title: v.title, parent_thread: v.parent ?? null, needs, body, goal: v.okr ? true : null };
     });
     if (!v.launch) return posted;
     const launched = await launchThread(posted.event.thread, v.accept && v.accept !== "-" ? v.accept : null, key ? key + ":dispatch" : null);
@@ -772,7 +785,7 @@ export async function run(argv, deps = {}) {
     if (v.launch) return launchThread(positionals[0], await textArg(v.accept, stdin));
     if (!v.worker || !v.terminal || !v.accept) usage("dispatch needs --worker, --terminal and --accept");
     const runtime = pickRuntime(v.terminal, v.runtime), body = await textArg(v.accept, stdin);
-    return write(async (events) => { const t = await claimable(events); return { kind: "dispatch", role: "orchestrator", thread: t.thread, repo: t.repo, assignee: { worker: v.worker, terminal: v.terminal, runtime }, body }; });
+    return write(async (events) => { const t = await claimable(events); return { kind: "dispatch", role: LEAD_ROLE, thread: t.thread, repo: t.repo, assignee: { worker: v.worker, terminal: v.terminal, runtime }, body }; });
   }
   if (command === "reply") {
     if (!REPLY_KINDS.includes(v.kind)) usage("reply needs --kind " + REPLY_KINDS.join("|"));
@@ -792,7 +805,7 @@ export async function run(argv, deps = {}) {
           if (live.has(note.to)) {
             if (note.kind === "reply") note.text += " · " + await workerGotIt(target, body, rt, live);
             const msg = `<loomr> ${target.thread} ${note.text} · loomr show ${target.thread}`;
-            // Interrupt-free: an orchestrator mid-turn gets its copy later, merged, from serve's flush (cli/notify-queue.js).
+            // Interrupt-free: a lead mid-turn gets its copy later, merged, from serve's flush (cli/notify-queue.js).
             if (note.kind !== "decision" && live.get(note.to) === "working" && serveAlive(file)) {
               enqueueNotification(file, { to: note.to, runtime: rt.name, thread: target.thread, kind: note.kind, summary: note.summary, text: note.text, msg });
               return { code: 0, out: done.out + `queued ${note.to} (working)\n` + tail };
@@ -820,7 +833,7 @@ export async function run(argv, deps = {}) {
   if (RETIRE_SET.has(command) || command === "reparent") {
     if (command === "reparent" && !v.parent) usage("reparent needs --parent <thread>|none");
     if (command !== "reparent" && (command === "supersede") !== Boolean(v.by)) usage(command === "supersede" ? "supersede needs --by <thread>" : "--by goes with supersede only");
-    const role = pickRole(command, v.role, "orchestrator"), body = await textArg(positionals[1], stdin);
+    const role = pickRole(command, v.role, LEAD_ROLE), body = await textArg(positionals[1], stdin);
     const done = await write((events) => {
       if (command !== "reparent") {
         const t = threadIn(events, positionals[0]);
@@ -843,7 +856,7 @@ export async function run(argv, deps = {}) {
     const rows = stale.map((t) => formatLsLine(t, now)).join("\n") + "\n";
     if (v["dry-run"]) return { code: 0, out: `would prune ${stale.length} loose threads idle > ${dur} (dry run, nothing written)\n${rows}` };
     let out = `pruned ${stale.length} loose threads idle > ${dur}\n${rows}`;
-    for (const t of stale) out += (await write(() => ({ kind: "withdraw", role: "orchestrator", thread: t.thread, repo: t.repo, body: `pruned: stale loose thread > ${dur}` }), "prune:" + t.thread)).out;
+    for (const t of stale) out += (await write(() => ({ kind: "withdraw", role: LEAD_ROLE, thread: t.thread, repo: t.repo, body: `pruned: stale loose thread > ${dur}` }), "prune:" + t.thread)).out;
     await journalRetired(file, stale.map((t) => t.thread));
     return { code: 0, out };
   }
@@ -869,7 +882,7 @@ export async function run(argv, deps = {}) {
     let logged = "";
     if (!v.raw) {
       const bound = sortThreads(foldThreads(await readEvents(file)).filter((t) => !t.retired && t.terminal === target))[0];
-      if (bound) logged = `logged ${(await write(() => ({ kind: "reply", role: pickRole("reply", v.role, "orchestrator"), thread: bound.thread, repo: bound.repo, body: text }), null)).event.id} ${bound.thread}\n`;
+      if (bound) logged = `logged ${(await write(() => ({ kind: "reply", role: pickRole("reply", v.role, LEAD_ROLE), thread: bound.thread, repo: bound.repo, body: text }), null)).event.id} ${bound.thread}\n`;
     }
     return { code: 0, out: `sent ${name} ${target}\n${logged}` };
   }

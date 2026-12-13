@@ -36,6 +36,7 @@ export function act(item) {
     case "remove-helper": setShared(KEY_REMOVE, a.machine); return showScreen("chat");
     case "settings": return showSettings();
     case "copy": return null;   // handled in the view: the clipboard needs cx
+    case "rename-lead": setShared(KEY_LEAD_RENAME, { id: a.id, at: Date.now() }); return null;
     // A chat picture at full size (chat.js rowMenu): the chat view opens it (takeOpenPicture).
     case "open-picture": setShared(KEY_OPEN_PIC, { log: a.log, pic: a.pic, at: Date.now() }); return null;
     // Quote a chat message (chat.js rowMenu): the chat view puts it on its composer (takeChatQuote).
@@ -70,14 +71,25 @@ export function takeChatQuote() {
   return Date.now() - q.at < 10000 && q.address && q.anchor ? q : null;
 }
 
-// The items for a tab pill or an Overview card.
-export function tabItems(tab, { agent = null, spaceId = null, list = [] } = {}) {
+// "Rename Lead…" asks the sidebar the same way: its row turns into the field (leadname.js).
+export const KEY_LEAD_RENAME = "loomr.lead.rename";
+export const renameItem = (id) => ({ label: "Rename Lead…", act: "rename-lead", args: { id } });
+// Called by the sidebar on each tick: the Lead to rename once, else null. An old ask is dropped.
+export function takeLeadRename() {
+  const q = shared(KEY_LEAD_RENAME);
+  if (!q?.at) return null;
+  setShared(KEY_LEAD_RENAME, null);
+  return Date.now() - q.at < 10000 && q.id ? q.id : null;
+}
+
+// The items for a tab pill or an Overview card. `lead`: the Lead a sidebar row stands for; its own name is what the row shows.
+export function tabItems(tab, { lead = null, agent = null, spaceId = null, list = [] } = {}) {
   const i = list.findIndex((x) => x.id === tab.id);
   const machine = machineOf(agent?.address);
   const shown = tab.active && !spaceId;   // the bar's shown tab: the screen and split items apply
   return [
     spaceId && !tab.active ? { label: "Open", act: "open-tab", args: { space: spaceId, tab: tab.id } } : null,
-    { label: "Rename…", cmd: "tab.rename", args: { id: tab.id } },
+    lead ? renameItem(lead) : { label: "Rename…", cmd: "tab.rename", args: { id: tab.id } },
     i > 0 ? { label: "Move left", cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null,
     i >= 0 && i < list.length - 1 ? { label: "Move right", cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null,
     agent ? { label: "Open terminal", act: "terminal", args: { address: agent.address }, sep: true } : null,

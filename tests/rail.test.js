@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { orchNames } from "../web/src/orch.js";
+import { bareName, byline, orchNames, roleName } from "../web/src/orch.js";
 import { currentRow, leadsOf, orchOnly, placeOf, readOrchMode, readSide, rowLabel, spacesOf, writeOrchMode, writeSide } from "../web/src/rail.js";
 
 const T = [
@@ -15,7 +15,7 @@ const T = [
 const R = T.map((t) => ({ repo: "alpha", ...t }));
 const ids = (rows) => rows.map((r) => [r.t.address, r.depth]);
 
-test("leadsOf: ORCH only when guarded or running a live worker; a lone or busy plain session never is; ORCHs lead the list", () => {
+test("leadsOf: Lead only when guarded or running a live worker; a lone or busy plain session never is; Leads lead the list", () => {
   const marks = (list, terms) => leadsOf(list, terms).map((o) => [o.terminal, o.orch]);
   expect(marks([{ terminal: "solo", repo: "x", agent: "claude-code", guarded: false }], [{ address: "solo", agent: "claude-code" }])).toEqual([["solo", false]]);
   expect(marks([{ terminal: "g", guarded: true }], [])).toEqual([["g", true]]);
@@ -28,7 +28,7 @@ test("leadsOf: ORCH only when guarded or running a live worker; a lone or busy p
   expect(leadsOf()).toEqual([]);
 });
 
-test("spacesOf: guarded:false without a worker sits in Sessions, even alone in its workspace; guarded:true or with a worker is an ORCH", () => {
+test("spacesOf: guarded:false without a worker sits in Sessions, even alone in its workspace; guarded:true or with a worker is a Lead", () => {
   const terms = [
     { address: "t2rb", agent: "antigravity", repo: "roubao" }, { address: "t2qk", agent: "antigravity", repo: "roubao" },
     { address: "t2vy", name: "nightly-1211", agent: "claude-code", repo: "roubao-nightly-1211" },
@@ -45,7 +45,7 @@ test("spacesOf: guarded:false without a worker sits in Sessions, even alone in i
   expect(rowLabel(terms[2], { orchs })).toMatchObject({ label: "nightly-1211", role: "Session" });
 });
 
-test("spacesOf: each workspace holds its ORCHs (the list's order) with their subtrees; every other root is a session", () => {
+test("spacesOf: each workspace holds its Leads (the list's order) with their subtrees; every other root is a session", () => {
   const s = spacesOf([...R, { address: "t50", agent: "claude-code", repo: "beta", thread: "DOCS" }], [{ terminal: "t2", repo: "alpha", guarded: true }, { terminal: "t237", repo: "alpha" }]);
   const a = s.get("alpha");
   expect(a.orchs.map((o) => o.id)).toEqual(["t2", "t237"]);
@@ -56,7 +56,7 @@ test("spacesOf: each workspace holds its ORCHs (the list's order) with their sub
   expect(ids(s.get("beta").sessions)).toEqual([["t50", 0]]);
 });
 
-test("spacesOf: ORCHs of one workspace on the same engine carry their Chat capsule's #1/#2, whoever the list puts first; a lone one carries none", () => {
+test("spacesOf: Leads of one workspace on the same engine carry their Chat capsule's #1/#2, whoever the list puts first; a lone one carries none", () => {
   const list = [{ terminal: "t9z", repo: "alpha", agent: "antigravity", guarded: true }, { terminal: "t2", repo: "alpha", agent: "claude-code", guarded: true },
     { terminal: "t237", repo: "alpha", agent: "antigravity", guarded: true }, { terminal: "b", repo: "beta", agent: "antigravity", guarded: true }];
   const terms = list.map((o) => ({ address: o.terminal, agent: o.agent, repo: o.repo }));
@@ -64,32 +64,32 @@ test("spacesOf: ORCHs of one workspace on the same engine carry their Chat capsu
   expect(tags(list)).toEqual({ t237: "#1", t9z: "#2", t2: undefined, b: undefined });
   expect(tags([...list].reverse())).toEqual(tags(list));
   const names = orchNames(leadsOf(list.filter((o) => o.repo === "alpha"), terms));
-  for (const id of ["t237", "t9z"]) expect(names[id]).toBe("ORCH · agy " + tags(list)[id]);
+  for (const id of ["t237", "t9z"]) expect(names[id]).toBe("Lead · agy " + tags(list)[id]);
   expect(tags(list.slice(1))).toEqual({ t2: undefined, t237: undefined, b: undefined });
 });
 
-test("named ORCHs: the name is the label in the rail and the capsules, and only two that read the same are numbered", () => {
+test("named Leads: the name is the label in the rail and the capsules, and only two that read the same are numbered", () => {
   const o = (terminal, agent, custom_name) => ({ terminal, repo: "alpha", agent, guarded: true, ...(custom_name ? { custom_name } : {}) });
   const read = (list) => {
     const rail = spacesOf(list.map((x) => ({ address: x.terminal, agent: x.agent, repo: "alpha" })), list).get("alpha").orchs, caps = orchNames(leadsOf(list));
     return Object.fromEntries(rail.map((x) => [x.id, [x.name ?? null, x.tag ?? null, caps[x.id]]]));
   };
-  // a name sets one of two same-engine ORCHs apart: no numbers left
-  expect(read([o("a", "antigravity", "Atlas"), o("b", "antigravity")])).toEqual({ a: ["Atlas", null, "ORCH · Atlas"], b: [null, null, "ORCH · agy"] });
+  // a name sets one of two same-engine Leads apart: no numbers left
+  expect(read([o("a", "antigravity", "Atlas"), o("b", "antigravity")])).toEqual({ a: ["Atlas", null, "Lead Atlas"], b: [null, null, "Lead · agy"] });
   // one name on two engines reads the same; so does a name that is another one's engine
-  expect(read([o("a", "antigravity", "Atlas"), o("b", "claude-code", "Atlas"), o("c", "claude-code")])).toEqual({ a: ["Atlas", "#1", "ORCH · Atlas #1"], b: ["Atlas", "#2", "ORCH · Atlas #2"], c: [null, null, "ORCH · claude"] });
-  expect(read([o("a", "antigravity"), o("b", "claude-code", "agy")])).toEqual({ a: [null, "#1", "ORCH · agy #1"], b: ["agy", "#2", "ORCH · agy #2"] });
+  expect(read([o("a", "antigravity", "Atlas"), o("b", "claude-code", "Atlas"), o("c", "claude-code")])).toEqual({ a: ["Atlas", "#1", "Lead Atlas #1"], b: ["Atlas", "#2", "Lead Atlas #2"], c: [null, null, "Lead · claude"] });
+  expect(read([o("a", "antigravity"), o("b", "claude-code", "agy")])).toEqual({ a: [null, "#1", "Lead · agy #1"], b: ["agy", "#2", "Lead agy #2"] });
   // the engine and the address stay in the tip
   const t = { address: "t1", agent: "antigravity", cwd: "/w" }, orchs = new Set(["t1"]);
-  expect(rowLabel(t, { orchs, name: "Atlas" }).tip).toBe("ORCH Atlas · agy · t1 · /w");
-  expect(rowLabel(t, { orchs }).tip).toBe("ORCH · t1 · /w");
+  expect(rowLabel(t, { orchs, name: "Atlas" }).tip).toBe("Lead Atlas · agy · t1 · /w");
+  expect(rowLabel(t, { orchs }).tip).toBe("Lead · t1 · /w");
   // a plain session reads its custom name too
   const s = [{ terminal: "t2", repo: "alpha", agent: "codex", custom_name: "Scratch" }];
   expect(orchNames(leadsOf(s))).toEqual({ t2: "Scratch" });
   expect(spacesOf([{ address: "t2", agent: "codex", repo: "alpha" }], s).get("alpha").sessions[0].t.name).toBe("Scratch");
 });
 
-test("spacesOf: a worker on another repo's thread stays under its ORCH; its own repo only points there", () => {
+test("spacesOf: a worker on another repo's thread stays under its Lead; its own repo only points there", () => {
   const s = spacesOf([{ address: "o", agent: "antigravity", repo: "hq" }, { address: "w", agent: "claude-code", parent: "o", repo: "lib", thread: "X" }], [{ terminal: "o", repo: "hq" }]);
   expect(ids(s.get("hq").orchs[0].workers)).toEqual([["w", 1]]);
   expect(s.get("lib")).toMatchObject({ orchs: [], sessions: [] });
@@ -111,7 +111,7 @@ test("placeOf: the workspace and the fold a terminal hides under", () => {
   expect(placeOf(s, "t999")).toBeNull();
 });
 
-test("currentRow: one grey row — the focused agent, else All while it is the scope, else the Chat's ORCH", () => {
+test("currentRow: one grey row — the focused agent, else All while it is the scope, else the Chat's Lead", () => {
   const at = (o) => currentRow({ focus: null, repo: "", orchPicked: false, orchRow: "t237", ...o });
   expect(at({})).toBe("*");
   expect(at({ orchPicked: true })).toBe("t237");
@@ -128,21 +128,21 @@ test("readSide / writeSide: the left column's fold survives a reload; unset or j
   store.setItem("loomr.side", "junk"); expect(readSide(store)).toBeNull();
 });
 
-test("orchOnly: only workspaces with a live ORCH, only the ORCHs and their workers; the full directory is left as it was", () => {
-  const terms = [...R, // alpha: ORCH t237 with t9 > t8 and t6, sessions t2 and t4, shell t5
-    { address: "b1", agent: "claude-code", repo: "beta", thread: "BETA", status: "blocked" }, // a blocked worker, but no ORCH
-    { address: "w", agent: "claude-code", parent: "t237", repo: "lib", thread: "X" }]; // lib only points at alpha's ORCH
+test("orchOnly: only workspaces with a live Lead, only the Leads and their workers; the full directory is left as it was", () => {
+  const terms = [...R, // alpha: Lead t237 with t9 > t8 and t6, sessions t2 and t4, shell t5
+    { address: "b1", agent: "claude-code", repo: "beta", thread: "BETA", status: "blocked" }, // a blocked worker, but no Lead
+    { address: "w", agent: "claude-code", parent: "t237", repo: "lib", thread: "X" }]; // lib only points at alpha's Lead
   const full = spacesOf(terms, [{ terminal: "t237", repo: "alpha" }, { terminal: "t2", repo: "alpha" }, { terminal: "g", repo: "gamma", agent: "codex", guarded: true }]);
   const before = structuredClone(full), only = orchOnly(full);
   expect([...full.keys()].sort()).toEqual(["alpha", "beta", "gamma", "lib"]);
   expect([...only.keys()].sort()).toEqual(["alpha", "gamma"]);
   expect(only.get("alpha").orchs.map((o) => o.id)).toEqual(["t237"]);
   expect(ids(only.get("alpha").orchs[0].workers)).toEqual([["t9", 1], ["t8", 2], ["t6", 1], ["w", 1]]);
-  expect(only.get("gamma").orchs.map((o) => [o.id, o.workers.length])).toEqual([["g", 0]]); // an ORCH without workers still shows
+  expect(only.get("gamma").orchs.map((o) => [o.id, o.workers.length])).toEqual([["g", 0]]); // a Lead without workers still shows
   for (const s of only.values()) expect([s.sessions, s.away]).toEqual([[], []]);
   for (const id of ["t2", "t4", "t5", "b1"]) expect(placeOf(only, id)).toBeNull();
   expect(full).toEqual(before);
-  expect(orchOnly(spacesOf(terms, [])).size).toBe(0); // no ORCH at all: the empty state
+  expect(orchOnly(spacesOf(terms, [])).size).toBe(0); // no Lead at all: the empty state
 });
 
 test("readOrchMode / writeOrchMode: off by default and on junk; the choice survives a reload", () => {
@@ -150,14 +150,28 @@ test("readOrchMode / writeOrchMode: off by default and on junk; the choice survi
   expect(readOrchMode(store)).toBe(false);
   writeOrchMode(store, true); expect(readOrchMode(store)).toBe(true);
   writeOrchMode(store, false); expect(readOrchMode(store)).toBe(false);
-  store.setItem("loomr.orchMode", "junk"); expect(readOrchMode(store)).toBe(false);
+  store.setItem("loomr.leadMode", "junk"); expect(readOrchMode(store)).toBe(false);
+});
+
+test("readOrchMode: the key from before the rename counts until the switch is used once, then never again", () => {
+  const m = new Map([["loomr.orchMode", "on"]]), store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  expect(readOrchMode(store)).toBe(true);
+  writeOrchMode(store, false);
+  expect([readOrchMode(store), Object.fromEntries(m)]).toEqual([false, { "loomr.orchMode": "on", "loomr.leadMode": "off" }]);
+});
+
+test("a decision's byline and a capsule's short face say Lead, not the stored role", () => {
+  expect(roleName("orchestrator")).toBe("Lead");
+  expect(roleName("worker")).not.toBe("Lead");
+  expect(byline({ role: "orchestrator", author: "me", terminal: "t1" })).toMatch(/^Lead\b/);
+  expect([bareName("Lead Atlas", "Lead"), bareName("Lead · agy #1", "Lead"), bareName("Session · agy", "Session"), bareName("nightly", null)]).toEqual(["Atlas", "agy #1", "agy", "nightly"]);
 });
 
 test("rowLabel: human labels + engine; the raw address only in the tooltip", () => {
   const threads = new Map([["WEB-UI", { thread: "WEB-UI", title: "重做工作台" }]]), orchs = new Set(["t237", "t2"]);
   const at = (a) => rowLabel(T.find((t) => t.address === a), { threads, orchs });
-  expect(at("t237")).toMatchObject({ label: "ORCH", meta: "agy" });
-  expect(at("t2")).toMatchObject({ label: "ORCH", meta: "claude" });
+  expect(at("t237")).toMatchObject({ label: "Lead", meta: "agy" });
+  expect(at("t2")).toMatchObject({ label: "Lead", meta: "claude" });
   expect(at("t9")).toMatchObject({ label: "重做工作台", meta: "Worker · claude · WEB-UI" });
   expect(at("t6")).toMatchObject({ label: "WEB-PERM", meta: "Worker · claude" }); // no title known: the thread name, not repeated
   expect(at("t8")).toMatchObject({ label: "vite-dev", meta: "Session · node" });

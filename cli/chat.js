@@ -1,8 +1,8 @@
-// loomr chat: lazily started per-repo orchestrator over stream-json; human turns persist & stream, ipc stays silent.
+// loomr chat: lazily started per-repo lead over stream-json; human turns persist & stream, ipc stays silent.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-export const ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence; the orchestrator skill is the protocol. The L0 brief below is a map, not a task: answer the user's message first, in their language.`;
+export const ROLE = (repo) => `You are the Loomr lead for repo ${repo}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence; the lead skill is the protocol. The L0 brief below is a map, not a task: answer the user's message first, in their language.`;
 
 export const AGENTS = {
   claude: {

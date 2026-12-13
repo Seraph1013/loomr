@@ -59,7 +59,7 @@ function fakeExec({ terms = TERMS, modfeed = jsonl(ROWS), sendFails = false, mod
 async function feedFile() {
   const file = join(mkdtempSync(join(tmpdir(), "orch-bridge-")), "feed-v2.jsonl");
   const env = { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t10", FEED_LIVE: "" };
-  // t17 is a dispatched worker launched without a parent: not an orchestrator
+  // t17 is a dispatched worker launched without a parent: not a lead
   await run(["post", "--repo", "beta", "--title", "W", "--thread", "W1"], { env, exec: fakeExec().exec });
   await run(["dispatch", "W1", "--worker", "w", "--terminal", "t17", "--accept", "go"], { env, exec: fakeExec().exec });
   setRole(file, "S-guard", true, { terminal: "t10", agent: "claude", repo: "alpha" });
@@ -184,7 +184,7 @@ test("listLiveOrchestrators: custom_name is the marker's name, else the one a pe
   expect(list.find((o) => o.terminal === "t6").name).toBe("Desk"); // Herdr's own name is reported as it was
 });
 
-test("serve: POST /api/orch/rename names, renames and clears an ORCH on its marker; an unguarded one gets a name without a guard", async () => {
+test("serve: POST /api/orch/rename names, renames and clears a Lead on its marker; an unguarded one gets a name without a guard", async () => {
   const file = await feedFile(), box = fakeExec();
   const server = serve({ port: 0, env: { FEED_FILE: file, FLOCKBOOK_MODFEED: MODFEED, HOME: "/h" }, exec: box.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0 });
   servers.push(server);

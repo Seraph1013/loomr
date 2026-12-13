@@ -22,56 +22,56 @@ function fakeHc(terminals = []) {
   return { calls, exec, sends: () => calls.filter((c) => c[0] === "hc" && c[1] === "send") };
 }
 
-async function orch(args, env = {}, deps = {}) {
+async function lead(args, env = {}, deps = {}) {
   const file = join(tmp(), "feed-v2.jsonl"), repoDir = join(tmp(), "alpha");
   await Bun.write(join(repoDir, ".keep"), "");
   const e = { FEED_FILE: file, FEED_AUTHOR: "me", FEED_LIVE: "", HOME: tmp(), ...env };
   await run(["post", "--repo", "alpha", "--title", "Loose alpha", "--thread", "A1"], { env: e, now: BASE });
-  const r = await run(["orch", "--dir", repoDir, ...args], { env: e, now: BASE, exec: fakeHc().exec, ...deps });
+  const r = await run(["lead", "--dir", repoDir, ...args], { env: e, now: BASE, exec: fakeHc().exec, ...deps });
   return { r, file, repoDir };
 }
 
-test("loomr --help lists orch", async () => {
+test("loomr --help lists lead", async () => {
   const { out } = await run(["--help"]);
-  expect(out).toContain("loomr orch [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd]");
+  expect(out).toContain("loomr lead [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd]");
   expect(out).toContain("[--agent claude|agy|codex|pi]");
-  expect(out).toContain("LOOMR_ORCH_AGENT");
-  expect(out.split("\n").find((l) => l.startsWith("loomr orch "))).toContain("[--force]");
+  expect(out).toContain("LOOMR_LEAD_AGENT");
+  expect(out.split("\n").find((l) => l.startsWith("loomr lead "))).toContain("[--force]");
 });
 
-test("orch --print-cmd defaults to agy -i with role + L0 brief, no --model, no guard outside a terminal, no state change", async () => {
-  const { r, file, repoDir } = await orch(["--print-cmd"]);
+test("lead --print-cmd defaults to agy -i with role + L0 brief, no --model, no guard outside a terminal, no state change", async () => {
+  const { r, file, repoDir } = await lead(["--print-cmd"]);
   expect(r.code).toBe(0);
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "agy", cwd: repoDir, repo: "alpha", cmd: "agy", guard: null });
   expect(plan.args).toHaveLength(2);
   expect(plan.args[0]).toBe("-i");
-  expect(plan.args[1]).toContain("loomr orchestrator for repo alpha");
+  expect(plan.args[1]).toContain("Loomr lead for repo alpha");
   expect(plan.args[1]).toContain("L0 brief · alpha");
   expect(plan.args).not.toContain("--model");
   expect(plan.args).not.toContain("--disallowedTools");
   expect(existsSync(dirname(file) + "/orchestrators")).toBe(false);
 });
 
-test("LOOMR_ORCH_AGENT picks the default agent; an explicit --agent still wins", async () => {
-  const viaEnv = JSON.parse((await orch(["--print-cmd"], { LOOMR_ORCH_AGENT: "claude" })).r.out);
+test("LOOMR_LEAD_AGENT picks the default agent; an explicit --agent still wins", async () => {
+  const viaEnv = JSON.parse((await lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "claude" })).r.out);
   expect(viaEnv).toMatchObject({ agent: "claude", cmd: "claude" });
   expect(viaEnv.args[viaEnv.args.indexOf("--disallowedTools") + 1]).toBe("Edit,Write,NotebookEdit");
-  const flag = JSON.parse((await orch(["--agent", "agy", "--print-cmd"], { LOOMR_ORCH_AGENT: "claude" })).r.out);
+  const flag = JSON.parse((await lead(["--agent", "agy", "--print-cmd"], { LOOMR_LEAD_AGENT: "claude" })).r.out);
   expect(flag).toMatchObject({ agent: "agy", cmd: "agy" });
-  const empty = JSON.parse((await orch(["--print-cmd"], { LOOMR_ORCH_AGENT: "" })).r.out);
+  const empty = JSON.parse((await lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "" })).r.out);
   expect(empty.agent).toBe("agy");
-  await expect(orch(["--print-cmd"], { LOOMR_ORCH_AGENT: "codex" })).rejects.toThrow(/--agent for orch must be claude\|agy/);
+  await expect(lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "codex" })).rejects.toThrow(/--agent for lead must be claude\|agy/);
 });
 
-test("orch --agent claude --print-cmd: Edit,Write,NotebookEdit denied, role + L0 brief appended, no Bash allow-list, no state change", async () => {
-  const { r, file, repoDir } = await orch(["--agent", "claude", "--print-cmd"]);
+test("lead --agent claude --print-cmd: Edit,Write,NotebookEdit denied, role + L0 brief appended, no Bash allow-list, no state change", async () => {
+  const { r, file, repoDir } = await lead(["--agent", "claude", "--print-cmd"]);
   expect(r.code).toBe(0);
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "claude", cwd: repoDir, repo: "alpha", cmd: "claude" });
   expect(plan.args[plan.args.indexOf("--disallowedTools") + 1]).toBe("Edit,Write,NotebookEdit");
   const sys = plan.args[plan.args.indexOf("--append-system-prompt") + 1];
-  expect(sys).toContain("loomr orchestrator for repo alpha");
+  expect(sys).toContain("Loomr lead for repo alpha");
   expect(sys).toContain("L0 brief · alpha");
   expect(plan.briefChars).toBeGreaterThan(0);
   expect(sys.length).toBeGreaterThan(plan.briefChars);
@@ -83,8 +83,8 @@ test("orch --agent claude --print-cmd: Edit,Write,NotebookEdit denied, role + L0
   expect(existsSync(dirname(file) + "/orchestrators")).toBe(false);
 });
 
-test("orch --agent claude --print-cmd inside an hc terminal keys the guard on that terminal and passes --model", async () => {
-  const { r } = await orch(["--agent", "claude", "--print-cmd", "--model", "opus", "--repo", "beta"], { HC_TERMINAL_ID: "t42" });
+test("lead --agent claude --print-cmd inside an hc terminal keys the guard on that terminal and passes --model", async () => {
+  const { r } = await lead(["--agent", "claude", "--print-cmd", "--model", "opus", "--repo", "beta"], { HC_TERMINAL_ID: "t42" });
   const plan = JSON.parse(r.out);
   expect(plan.repo).toBe("beta");
   expect(plan.guard).toEqual({ session: "t42", terminal: "t42" });
@@ -92,19 +92,19 @@ test("orch --agent claude --print-cmd inside an hc terminal keys the guard on th
   expect(plan.args.slice(0, 4)).toEqual(["--disallowedTools", "Edit,Write,NotebookEdit", "--model", "opus"]);
 });
 
-test("orch --agent pi --print-cmd: pi is a first-class orchestrator, prompt as its one positional, --model passed through", async () => {
-  const bare = JSON.parse((await orch(["--agent", "pi", "--print-cmd"])).r.out);
+test("lead --agent pi --print-cmd: pi is a first-class lead, prompt as its one positional, --model passed through", async () => {
+  const bare = JSON.parse((await lead(["--agent", "pi", "--print-cmd"])).r.out);
   expect(bare).toMatchObject({ agent: "pi", cmd: "pi", repo: "alpha", guard: null });
   expect(bare.args).toHaveLength(1);
-  expect(bare.args[0]).toContain("loomr orchestrator for repo alpha");
+  expect(bare.args[0]).toContain("Loomr lead for repo alpha");
   expect(bare.args[0]).toContain("L0 brief · alpha");
   expect(bare.args).not.toContain("--disallowedTools");
-  const { r } = await orch(["--agent", "pi", "--model", "sonnet", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
+  const { r } = await lead(["--agent", "pi", "--model", "sonnet", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "pi", cmd: "pi", guard: { session: "t42", terminal: "t42" } });
   expect(plan.args.slice(0, 2)).toEqual(["--model", "sonnet"]);
   expect(plan.args).toHaveLength(3);
-  expect(JSON.parse((await orch(["--print-cmd"], { LOOMR_ORCH_AGENT: "pi" })).r.out).agent).toBe("pi");
+  expect(JSON.parse((await lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "pi" })).r.out).agent).toBe("pi");
 });
 
 test("dispatch --launch --agent pi: launch AGENTS builds pi [--model m] <prompt>", () => {
@@ -113,8 +113,8 @@ test("dispatch --launch --agent pi: launch AGENTS builds pi [--model m] <prompt>
   expect(ORCH_AGENTS.pi({ model: null, prompt: "p" })).toEqual(["pi", "p"]);
 });
 
-test("orch --agent agy --model gemini-4-neon-xhigh --print-cmd builds a clean agy -i", async () => {
-  const { r } = await orch(["--agent", "agy", "--model", "gemini-4-neon-xhigh", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
+test("lead --agent agy --model gemini-4-neon-xhigh --print-cmd builds a clean agy -i", async () => {
+  const { r } = await lead(["--agent", "agy", "--model", "gemini-4-neon-xhigh", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "agy", cmd: "agy", repo: "alpha" });
   expect(plan.args).toHaveLength(4);
@@ -123,15 +123,15 @@ test("orch --agent agy --model gemini-4-neon-xhigh --print-cmd builds a clean ag
   expect(plan.args).not.toContain("--disallowedTools");
 });
 
-test("orch refuses an unknown agent or a missing --dir", async () => {
-  await expect(orch(["--agent", "codex", "--print-cmd"])).rejects.toThrow(/--agent for orch must be claude\|agy/);
-  await expect(run(["orch", "--dir", "/nonexistent/x", "--print-cmd"], { env: { FEED_FILE: join(tmp(), "f.jsonl"), FEED_LIVE: "" } })).rejects.toThrow(/not a directory/);
+test("lead refuses an unknown agent or a missing --dir", async () => {
+  await expect(lead(["--agent", "codex", "--print-cmd"])).rejects.toThrow(/--agent for lead must be claude\|agy/);
+  await expect(run(["lead", "--dir", "/nonexistent/x", "--print-cmd"], { env: { FEED_FILE: join(tmp(), "f.jsonl"), FEED_LIVE: "" } })).rejects.toThrow(/not a directory/);
 });
 
-test("orch without --print-cmd turns the guard on for the terminal before the agent starts, and drops only its own marker after", async () => {
+test("lead without --print-cmd turns the guard on for the terminal before the agent starts, and drops only its own marker after", async () => {
   let seen = null;
   const spawnTty = async (argv, { cwd, env }) => { seen = { argv, cwd, marker: JSON.parse(readFileSync(markerOf(env.FEED_FILE, "t42"), "utf8")) }; return 7; };
-  const res = await orch([], { HC_TERMINAL_ID: "t42" }, { spawnTty });
+  const res = await lead([], { HC_TERMINAL_ID: "t42" }, { spawnTty });
   expect(res.r.code).toBe(7);
   expect(seen.argv[0]).toBe("agy");
   expect(seen.cwd).toBe(res.repoDir);
@@ -142,58 +142,58 @@ test("orch without --print-cmd turns the guard on for the terminal before the ag
   const file2 = join(tmp(), "feed-v2.jsonl");
   setRole(file2, "t43", true, { terminal: "t43" });
   const dir = tmp();
-  await run(["orch", "--dir", dir], { env: { FEED_FILE: file2, FEED_LIVE: "", HC_TERMINAL_ID: "t43" }, exec: fakeHc().exec, spawnTty: async () => 0 });
+  await run(["lead", "--dir", dir], { env: { FEED_FILE: file2, FEED_LIVE: "", HC_TERMINAL_ID: "t43" }, exec: fakeHc().exec, spawnTty: async () => 0 });
   expect(existsSync(markerOf(file2, "t43"))).toBe(true);
 });
 
-test("orch --name: the name sits on the marker while the session runs and leaves with it; a bad one is a usage error", async () => {
+test("lead --name: the name sits on the marker while the session runs and leaves with it; a bad one is a usage error", async () => {
   const seen = [], names = (file) => Object.fromEntries(customNames(file));
   const spy = { spawnTty: async (_, { env }) => { seen.push(JSON.parse(readFileSync(markerOf(env.FEED_FILE, "t42"), "utf8"))); return 0; } };
-  const res = await orch(["--name", "  Atlas  desk "], { HC_TERMINAL_ID: "t42" }, spy);
+  const res = await lead(["--name", "  Atlas  desk "], { HC_TERMINAL_ID: "t42" }, spy);
   expect(seen[0]).toMatchObject({ terminal: "t42", agent: "agy", repo: "alpha", name: "Atlas desk" });
   expect([existsSync(markerOf(res.file, "t42")), names(res.file)]).toEqual([false, {}]);
-  await orch([], { HC_TERMINAL_ID: "t42" }, spy);
+  await lead([], { HC_TERMINAL_ID: "t42" }, spy);
   expect("name" in seen[1]).toBe(false);
   // an unguarded terminal named in the web: the guard is armed for the session only, and the name carries into it
   const file = join(tmp(), "feed-v2.jsonl");
   nameTerminal(file, "t42", "Nova");
-  await run(["orch", "--dir", tmp()], { env: { FEED_FILE: file, FEED_LIVE: "", HC_TERMINAL_ID: "t42" }, exec: fakeHc().exec, ...spy });
+  await run(["lead", "--dir", tmp()], { env: { FEED_FILE: file, FEED_LIVE: "", HC_TERMINAL_ID: "t42" }, exec: fakeHc().exec, ...spy });
   expect(seen[2]).toMatchObject({ terminal: "t42", name: "Nova" });
   expect(seen[2].guard).toBeUndefined();
   expect(existsSync(markerOf(file, "t42"))).toBe(false);
 
-  const plan = async (...args) => JSON.parse((await orch([...args, "--print-cmd"])).r.out);
+  const plan = async (...args) => JSON.parse((await lead([...args, "--print-cmd"])).r.out);
   expect((await plan("--name", "Atlas")).name).toBe("Atlas");
   expect("name" in (await plan("--name", " "))).toBe(false);
-  await expect(orch(["--name", "x".repeat(33), "--print-cmd"])).rejects.toMatchObject({ exit: 2 });
+  await expect(lead(["--name", "x".repeat(33), "--print-cmd"])).rejects.toMatchObject({ exit: 2 });
 });
 
-// loomr orch in repo alpha from terminal t42, with `markers` (session → marker) already on disk.
+// loomr lead in repo alpha from terminal t42, with `markers` (session → marker) already on disk.
 async function second(markers, { args = [], env = {}, terminals } = {}) {
   const dir = tmp(), file = join(dir, "feed-v2.jsonl"), repoDir = join(tmp(), "alpha"), spawned = [], hc = fakeHc(terminals);
   await Bun.write(join(repoDir, ".keep"), "");
   for (const [session, m] of Object.entries(markers)) setRole(file, session, true, m);
   const files = () => readdirSync(dir, { recursive: true }).sort().map((p) => [p, statSync(join(dir, p)).isFile() ? readFileSync(join(dir, p), "utf8") : null]);
   const before = files(), e = { FEED_FILE: file, HOME: tmp(), HC_TERMINAL_ID: "t42", ...(terminals ? {} : { FEED_LIVE: "t42,t237,t5" }), ...env };
-  const res = await run(["orch", "--dir", repoDir, ...args], { env: e, now: BASE, exec: hc.exec, spawnTty: async (argv) => { spawned.push(argv[0]); return 0; } }).catch((err) => err);
+  const res = await run(["lead", "--dir", repoDir, ...args], { env: e, now: BASE, exec: hc.exec, spawnTty: async (argv) => { spawned.push(argv[0]); return 0; } }).catch((err) => err);
   return { res, spawned: spawned.length, untouched: JSON.stringify(files()) === JSON.stringify(before), hc };
 }
 const T237 = { terminal: "t237", agent: "agy", repo: "alpha", cwd: "/u/alpha" };
 
-test("orch refuses a second live orchestrator of the same repo: exit 1, names its terminal and agent, starts and writes nothing", async () => {
+test("lead refuses a second live lead of the same repo: exit 1, names its terminal and agent, starts and writes nothing", async () => {
   const { res, spawned, untouched } = await second({ t237: T237 });
   expect(res).toBeInstanceOf(Error);
-  expect([res.exit, res.message]).toEqual([1, "alpha already has a live orchestrator: t237 (agy); reuse it, or pass --force to start another"]);
+  expect([res.exit, res.message]).toEqual([1, "alpha already has a live lead: t237 (agy); reuse it, or pass --force to start another"]);
   expect([spawned, untouched]).toEqual([0, true]);
   // every live one is named, one marker per terminal; a `guard on` marker has no repo or agent, only its cwd
   const many = await second({ t237: T237, "S-1": { terminal: "t237", cwd: "/u/alpha" }, "S-2": { terminal: "t5", cwd: "/u/alpha" } });
-  expect(many.res.message).toContain("live orchestrator: t237 (agy), t5; reuse it");
+  expect(many.res.message).toContain("live lead: t237 (agy), t5; reuse it");
   // without FEED_LIVE the runtime answers
   const asked = await second({ t237: T237 }, { terminals: [{ address: "t237", state: "live" }] });
   expect([asked.res.exit, asked.spawned]).toEqual([1, 0]);
 });
 
-test("orch starts beside a dead marker, this terminal's own, another repo's and one without a terminal; --force starts beside a live one", async () => {
+test("lead starts beside a dead marker, this terminal's own, another repo's and one without a terminal; --force starts beside a live one", async () => {
   const starts = async (...a) => { const r = await second(...a); expect([r.res.code, r.spawned]).toEqual([0, 1]); return r; };
   await starts({ t237: T237 }, { env: { FEED_LIVE: "t42" } });
   await starts({ t237: T237 }, { terminals: [{ address: "t237", state: "exited" }, { address: "t42", state: "live" }] });
@@ -279,7 +279,7 @@ test("nudgeIdle falls back to a top-level non-shell hc agent of the repo, guarde
   expect(hc.sends()).toEqual([["hc", "send", "t8", nudgeText("OLD1", "25h")]]);
 });
 
-test("nudgeIdle with no live orchestrator stays silent: returns 0, sends nothing, never throws", async () => {
+test("nudgeIdle with no live lead stays silent: returns 0, sends nothing, never throws", async () => {
   const file = await idleFeed(), hc = fakeHc([{ address: "t5", state: "live", agent: "zsh", cwd: "/u/alpha" }]), nudgedMap = new Map();
   expect(await nudgeIdle({ file, env: { FEED_LIVE: "t9" }, exec: hc.exec, chat: chatFake([]), now: BASE, nudgedMap })).toBe(0);
   expect(hc.sends()).toEqual([]);

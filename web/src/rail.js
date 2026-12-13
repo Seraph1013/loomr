@@ -1,5 +1,5 @@
 // Pure helpers for the left rail's Workspace tree: no framework, no DOM, so bun test imports them.
-// Every row reads as a human label (ORCH, a thread title, Session, Shell) plus its engine; the raw hc address
+// Every row reads as a human label (Lead, a thread title, Session, Shell) plus its engine; the raw hc address
 // (t237, t2rb) only ever goes into the row's title tooltip.
 import { orchAgent, repeatTags } from "./orch.js";
 
@@ -8,8 +8,8 @@ const AGENT = { "claude-code": "claude", antigravity: "agy" };
 export const isShell = (t) => !t.thread && SHELLS.has(t.agent);
 export const agentOf = (a) => AGENT[a] ?? a;
 
-// /api/orch/list names every live top-level agent; only a real orchestrator is an ORCH: a guarded one, or one with a live
-// worker (an agent, not a shell) right under it. Each entry gets `orch`, and the ORCHs come first, else in the list's order.
+// /api/orch/list names every live top-level agent; only a real lead is a Lead: a guarded one, or one with a live
+// worker (an agent, not a shell) right under it. Each entry gets `orch`, and the Leads come first, else in the list's order.
 // Any other entry is a plain session, however alone it is in its workspace.
 export function leadsOf(list = [], terms = []) {
   const busy = new Set(terms.filter((t) => t.parent && t.parent !== t.address && (t.thread || (t.agent && !SHELLS.has(t.agent)))).map((t) => t.parent));
@@ -27,9 +27,9 @@ export function treeOf(terms) {
 }
 
 // The rail's directory: Map(repo → { repo, orchs, sessions, away }). `list` is /api/orch/list's answer (the Chat capsules'
-// list); its real ORCHs (leadsOf) are `orchs`, each with its whole subtree as `workers`. A worker stays under the ORCH that
+// list); its real Leads (leadsOf) are `orchs`, each with its whole subtree as `workers`. A worker stays under the Lead that
 // runs it even when its thread belongs to another repo: that repo only counts it in `away` ([{ t, repo: where it sits }]).
-// Every other root, with its own subtree, is a session of its repo. An ORCH somebody named carries `name`; ORCHs of one repo that
+// Every other root, with its own subtree, is a session of its repo. A Lead somebody named carries `name`; Leads of one repo that
 // would read the same (one name, or unnamed on one engine) also get `tag`, the "#1"/"#2" of their Chat capsules.
 export function spacesOf(terms, list = []) {
   const out = new Map(), at = (repo) => out.get(repo) ?? out.set(repo, { repo, orchs: [], sessions: [], away: [] }).get(repo);
@@ -54,7 +54,7 @@ export function spacesOf(terms, list = []) {
   return out;
 }
 
-// ORCH mode: only the workspaces with a live ORCH, and in them only the ORCHs and their workers.
+// Lead mode: only the workspaces with a live Lead, and in them only the Leads and their workers.
 export const orchOnly = (spaces) => new Map([...spaces].filter(([, s]) => s.orchs.length).map(([repo, s]) => [repo, { ...s, sessions: [], away: [] }]));
 
 // Where a terminal sits in that directory: { repo, group } with group the fold it hides under (foldKey), or null.
@@ -70,8 +70,8 @@ export function placeOf(spaces, address) {
   return null;
 }
 
-// The one grey row of the whole rail: the focused agent, else All Workspaces while it is the scope and no ORCH was picked
-// from the rail, else the ORCH the Chat shows.
+// The one grey row of the whole rail: the focused agent, else All Workspaces while it is the scope and no Lead was picked
+// from the rail, else the Lead the Chat shows.
 export const currentRow = ({ focus, repo, orchPicked, orchRow }) => focus || (!repo && !orchPicked ? "*" : orchRow);
 
 // The desk's left column, remembered: "open" | "closed", or null (the width decides) until the reader folds it once.
@@ -79,18 +79,18 @@ export const SIDE_KEY = "loomr.side";
 export const readSide = (store) => ({ open: true, closed: false })[store.getItem(SIDE_KEY)] ?? null;
 export const writeSide = (store, open) => store.setItem(SIDE_KEY, open ? "open" : "closed");
 
-// ORCH mode, remembered; off until the reader turns it on.
-export const ORCH_MODE_KEY = "loomr.orchMode";
-export const readOrchMode = (store) => store.getItem(ORCH_MODE_KEY) === "on";
-export const writeOrchMode = (store, on) => store.setItem(ORCH_MODE_KEY, on ? "on" : "off");
+// Lead mode, remembered; off until the reader turns it on.
+export const LEAD_MODE_KEY = "loomr.leadMode", OLD_MODE_KEY = "loomr.orchMode"; // the key before the rename, read while the new one is unset
+export const readOrchMode = (store) => (store.getItem(LEAD_MODE_KEY) ?? store.getItem(OLD_MODE_KEY)) === "on";
+export const writeOrchMode = (store, on) => store.setItem(LEAD_MODE_KEY, on ? "on" : "off");
 
-// A row's human label and its quiet meta line. Orchestrators: ORCH + engine (a named one, `name`, keeps its engine in the tip). Bound workers: the thread's title,
+// A row's human label and its quiet meta line. Leads: Lead + engine (a named one, `name`, keeps its engine in the tip). Bound workers: the thread's title,
 // "Worker · engine · THREAD". Shells: Shell + zsh. Anything else: its explicit name (never one that is just its
 // address) or Session, + engine. `tip` is the only place the raw address appears.
 export function rowLabel(t, { threads = new Map(), orchs = new Set(), name = "" } = {}) {
   const engine = agentOf(t.agent) || "?", where = t.cwd ? t.address + " · " + t.cwd : t.address;
   let label, role, thread = "";
-  if (orchs.has(t.address)) [label, role] = ["ORCH", "ORCH"];
+  if (orchs.has(t.address)) [label, role] = ["Lead", "Lead"];
   else if (t.thread) {
     const title = threads.get(t.thread)?.title;
     [label, role] = [title || t.thread, "Worker"];

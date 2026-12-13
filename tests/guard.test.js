@@ -32,15 +32,15 @@ const duties = [
   "bun test 2>&1 | tail -20", "bun test > /tmp/out.log 2>&1", "rex block ls --json", "cat cli/a.js", "rg foo cli", "node -e 'x=>x'", "echo notes > README.md",
 ];
 
-test("non-orchestrator and worker sessions pass every Edit/Write/Bash call", () => {
+test("non-lead and worker sessions pass every Edit/Write/Bash call", () => {
   const b = box();
   for (const [tool, ti] of edits(b)) expect(hook(call(b, tool, ti), b.feed, b.home)).toBeNull();
   for (const command of writes) expect(hook(call(b, "Bash", { command }), b.feed, b.home)).toBeNull();
 });
 
-test("orchestrator: Edit/Write/MultiEdit/NotebookEdit on repo code is blocked and points at loomr post --launch", async () => {
+test("lead: Edit/Write/MultiEdit/NotebookEdit on repo code is blocked and points at loomr post --launch", async () => {
   const b = box();
-  expect((await cli(b, ["guard", "on", "--session", "S1"])).out).toBe("orchestrator S1\n");
+  expect((await cli(b, ["guard", "on", "--session", "S1"])).out).toBe("lead S1\n");
   for (const [tool, ti] of edits(b)) {
     const r = await cli(b, ["guard"], call(b, tool, ti));
     expect([tool, r.code]).toEqual([tool, 2]);
@@ -49,14 +49,14 @@ test("orchestrator: Edit/Write/MultiEdit/NotebookEdit on repo code is blocked an
   }
 });
 
-test("orchestrator: repo code written through Bash redirects, tee and sed/perl -i is blocked", () => {
+test("lead: repo code written through Bash redirects, tee and sed/perl -i is blocked", () => {
   const b = box();
   return cli(b, ["guard", "on", "--session", "S1"]).then(() => {
     for (const command of writes) expect([command, hook(call(b, "Bash", { command }), b.feed, b.home) !== null]).toEqual([command, true]);
   });
 });
 
-test("orchestrator: loomr/hc/git/gh/bun/read-only commands, docs and non-repo files pass", async () => {
+test("lead: loomr/hc/git/gh/bun/read-only commands, docs and non-repo files pass", async () => {
   const b = box();
   await cli(b, ["guard", "on", "--session", "S1"]);
   for (const command of duties) expect([command, hook(call(b, "Bash", { command }), b.feed, b.home)]).toEqual([command, null]);
@@ -70,7 +70,7 @@ test("orchestrator: loomr/hc/git/gh/bun/read-only commands, docs and non-repo fi
   for (const [tool, ti] of ok) expect([ti.file_path, hook(call(b, tool, ti), b.feed, b.home)]).toEqual([ti.file_path, null]);
 });
 
-test("subagents of an orchestrator, other sessions and junk input pass; guard off restores", async () => {
+test("subagents of a lead, other sessions and junk input pass; guard off restores", async () => {
   const b = box();
   await cli(b, ["guard", "on", "--session", "S1"]);
   const [tool, ti] = edits(b)[0];
@@ -78,8 +78,8 @@ test("subagents of an orchestrator, other sessions and junk input pass; guard of
   expect(hook(call(b, tool, ti, { session_id: "S2" }), b.feed, b.home)).toBeNull();
   expect(hook(call(b, tool, ti, { session_id: "../S1" }), b.feed, b.home)).toBeNull();
   expect(hook("not json", b.feed, b.home)).toBeNull();
-  expect((await cli(b, ["guard", "status", "--session", "S1"])).out).toBe("orchestrator S1\n");
-  expect((await cli(b, ["guard", "off", "--session", "S1"])).out).toBe("not orchestrator S1\n");
+  expect((await cli(b, ["guard", "status", "--session", "S1"])).out).toBe("lead S1\n");
+  expect((await cli(b, ["guard", "off", "--session", "S1"])).out).toBe("not lead S1\n");
   expect((await cli(b, ["guard"], call(b, tool, ti))).code).toBe(0);
   expect((await cli(b, ["guard", "on"])).code).toBe(2);
 });
@@ -87,7 +87,7 @@ test("subagents of an orchestrator, other sessions and junk input pass; guard of
 test("terminal key: guard on with only HC_TERMINAL_ID (or rex block:id) arms the hook for that terminal alone", async () => {
   const b = box();
   const env = { HOME: b.home, FEED_FILE: b.feed, HC_TERMINAL_ID: "t237" };
-  expect((await run(["guard", "on"], { env, stdin: () => "" })).out).toBe("orchestrator t237\n");
+  expect((await run(["guard", "on"], { env, stdin: () => "" })).out).toBe("lead t237\n");
   const input = call(b, ...edits(b)[0], { session_id: "unknown-session" });
   expect(hook(input, b.feed, b.home, { HC_TERMINAL_ID: "t237" })).toContain("loomr post");
   expect(hook(input, b.feed, b.home, { HC_TERMINAL_ID: "t999" })).toBeNull();
@@ -95,7 +95,7 @@ test("terminal key: guard on with only HC_TERMINAL_ID (or rex block:id) arms the
   await run(["guard", "on"], { env: { HOME: b.home, FEED_FILE: b.feed, REX_BLOCK: "block:ab12" }, stdin: () => "" });
   expect(hook(input, b.feed, b.home, { REX_BLOCK: "block:ab12" })).toContain("loomr post");
   expect(hook(input, b.feed, b.home, { REX_BLOCK: "block:ab12", HC_TERMINAL_ID: "t999" })).toContain("loomr post");
-  await expect(run(["guard", "off"], { env, stdin: () => "" })).resolves.toEqual({ code: 0, out: "not orchestrator t237\n" });
+  await expect(run(["guard", "off"], { env, stdin: () => "" })).resolves.toEqual({ code: 0, out: "not lead t237\n" });
   expect(hook(input, b.feed, b.home, { HC_TERMINAL_ID: "t237" })).toBeNull();
 });
 
@@ -115,7 +115,7 @@ test("bareHcSend: inline unwrapped hc send trips; envelopes, --from, --help, std
   for (const c of envelopedSends) expect([c, bareHcSend(c)]).toEqual([c, false]);
 });
 
-test("envelope gate: inside an hc terminal a bare hc send exits 2 for workers and orchestrators; enveloped sends and non-hc shells pass", async () => {
+test("envelope gate: inside an hc terminal a bare hc send exits 2 for workers and leads; enveloped sends and non-hc shells pass", async () => {
   const b = box(), hcEnv = { HC_TERMINAL_ID: "t7" };
   const bash = (command, extra) => call(b, "Bash", { command }, extra);
   for (const c of bareSends) {
@@ -176,7 +176,7 @@ test("asksHuman: asking phrases trip, plain progress/completion reports do not",
   expect(asksHuman(undefined)).toBe(false);
 });
 
-test("stop: non-orchestrator, worker, subagent and stop_hook_active all pass", async () => {
+test("stop: non-lead, worker, subagent and stop_hook_active all pass", async () => {
   const b = box();
   const ask = asks[0];
   expect((await cli(b, ["guard", "stop"], stop(b, ask))).code).toBe(0); // nobody armed
@@ -187,7 +187,7 @@ test("stop: non-orchestrator, worker, subagent and stop_hook_active all pass", a
   expect((await cli(b, ["guard", "stop"], "not json")).code).toBe(0);
 });
 
-test("stop: orchestrator reports pass; asking in chat with no blocked card is exit 2 pointing at loomr reply --kind blocked", async () => {
+test("stop: lead reports pass; asking in chat with no blocked card is exit 2 pointing at loomr reply --kind blocked", async () => {
   const b = box();
   await cli(b, ["guard", "on", "--session", "S1"]);
   for (const m of reports) expect([m, (await cli(b, ["guard", "stop"], stop(b, m))).code]).toEqual([m, 0]);
@@ -199,7 +199,7 @@ test("stop: orchestrator reports pass; asking in chat with no blocked card is ex
   }
 });
 
-test("stop: a fresh blocked card that is still blocked lets the orchestrator stop; stale or answered cards do not", async () => {
+test("stop: a fresh blocked card that is still blocked lets the lead stop; stale or answered cards do not", async () => {
   const b = box();
   await cli(b, ["guard", "on", "--session", "S1"]);
   const msg = stop(b, "已挂待决，等你拍板：A 还是 B。");
@@ -214,7 +214,7 @@ test("stop: a fresh blocked card that is still blocked lets the orchestrator sto
   expect((await cli(b, ["guard", "stop"], msg)).code).toBe(2);
 });
 
-test("compiled binary: non-orchestrator pass path median < 15ms", async () => {
+test("compiled binary: non-lead pass path median < 15ms", async () => {
   const b = box();
   const bin = join(b.home, "loomr");
   const built = Bun.spawnSync(["bun", "build", "--compile", "--minify", "--bytecode", join(import.meta.dir, "../cli/feed.js"), "--outfile", bin]);
@@ -256,7 +256,7 @@ test("compiled binary: non-orchestrator pass path median < 15ms", async () => {
 
 const start = (b, extra = {}) => JSON.stringify({ session_id: "S1", cwd: b.repo, hook_event_name: "SessionStart", source: "compact", ...extra });
 
-test("brief hook: non-orchestrator, worker, subagent and junk input print nothing and exit 0", async () => {
+test("brief hook: non-lead, worker, subagent and junk input print nothing and exit 0", async () => {
   const b = box();
   expect(await cli(b, ["guard", "brief"], start(b))).toEqual({ code: 0, out: "", err: "" }); // nobody armed
   await cli(b, ["guard", "on", "--session", "S1"]);
@@ -265,7 +265,7 @@ test("brief hook: non-orchestrator, worker, subagent and junk input print nothin
   }
 });
 
-test("brief hook: an armed orchestrator gets SessionStart JSON carrying the L0 brief of the cwd's repo", async () => {
+test("brief hook: an armed lead gets SessionStart JSON carrying the L0 brief of the cwd's repo", async () => {
   const b = box();
   await cli(b, ["guard", "on", "--session", "S1"]);
   await cli(b, ["post", "--repo", "proj", "--title", "Mine", "--thread", "P1"]);
@@ -283,10 +283,10 @@ test("brief hook: an armed orchestrator gets SessionStart JSON carrying the L0 b
   expect(all).toContain("E1");
 });
 
-test("brief hook on /clear: the terminal's old orchestrator marker moves to the new session id", async () => {
+test("brief hook on /clear: the terminal's old lead marker moves to the new session id", async () => {
   const b = box();
   const env = { HOME: b.home, FEED_FILE: b.feed, HC_TERMINAL_ID: "t237", CLAUDE_CODE_SESSION_ID: "OLD" };
-  expect((await run(["guard", "on"], { env, stdin: () => "" })).out).toBe("orchestrator OLD\n");
+  expect((await run(["guard", "on"], { env, stdin: () => "" })).out).toBe("lead OLD\n");
   const fresh = start(b, { session_id: "NEW", source: "clear" });
   const other = { HOME: b.home, FEED_FILE: b.feed, HC_TERMINAL_ID: "t999" };
   expect((await run(["guard", "brief"], { env: other, stdin: () => fresh })).out).toBe(""); // another terminal inherits nothing
@@ -311,7 +311,7 @@ test("a custom name outlives guard on, /clear and guard off, and never arms or d
   expect([isOrchestrator(b.feed, "OLD"), names()]).toEqual([true, { t237: "Nova" }]);
   await guard(["brief"], { CLAUDE_CODE_SESSION_ID: "" }, start(b, { session_id: "NEW", source: "clear" }));
   expect([isOrchestrator(b.feed, "NEW"), names()]).toEqual([true, { t237: "Nova" }]);
-  expect((await guard(["off", "--session", "NEW"])).out).toBe("not orchestrator NEW\n");
+  expect((await guard(["off", "--session", "NEW"])).out).toBe("not lead NEW\n");
   expect([[...guardedTerminals(b.feed)], names()]).toEqual([[], { t237: "Nova" }]);
   nameTerminal(b.feed, "t237", "");
   expect([existsSync(markerOf(b.feed, "t237")), names()]).toEqual([false, {}]);
