@@ -1159,7 +1159,7 @@ try {
     const rows = () => omRail.evaluate((el) => [...el.querySelectorAll(".srow[data-terminal], .srow[data-orch-row]")].filter((r) => r.querySelector("[data-alert]")).map((r) => r.dataset.terminal ?? r.dataset.orchRow).join(" "));
     same([await rows(), await railBadge('[data-space="alpha"]'), await railBadge('[data-space="beta"]'), await railBadge('[data-space="gamma"]'), await railBadge('[data-space="*"]')], ["t6 t7", "! 3", "!", null, "! 4"], "the badges");
     const look = await omRail.locator('[data-space="alpha"] [data-alert]').evaluate((b) => { const row = b.closest(".srow").getBoundingClientRect(), r = b.getBoundingClientRect(), cs = getComputedStyle(b); return { right: Math.round(row.right - r.right), h: r.height, bg: cs.backgroundColor, ink: cs.color, weight: cs.fontWeight }; });
-    same(look, { right: 8, h: 16, bg: "rgb(214, 51, 74)", ink: "rgb(255, 255, 255)", weight: "700" }, "alpha's badge");
+    same(look, { right: 12, h: 16, bg: "rgb(214, 51, 74)", ink: "rgb(255, 255, 255)", weight: "700" }, "alpha's badge");
     await omRail.locator('[data-fold="orch:t1"]').click();
     await omRail.locator('[data-terminal="t6"]').waitFor({ state: "detached" });
     same([await railBadge('[data-fold="orch:t1"]'), await rows()], ["! 2", "t1"], "the folded Lead answers for its two blocked workers");
@@ -1172,6 +1172,17 @@ try {
     await omRail.locator('[data-folder="gamma"]').waitFor({ state: "detached" });
     await om.evaluate(() => localStorage.clear());
     await om.reload();
+  });
+  // One-line controls are full pills: the corner is at least half the height, and the words keep 12 px to the cap.
+  await step("pill rows: every sidebar row and fold button is a full pill, its content 12 px in", async () => {
+    await omRail.locator('[data-terminal="t11"]').waitFor();
+    const bad = await omRail.evaluate((el) => [...el.querySelectorAll(".srow, .srow-main, .srow-fold")].filter((r) => r.getBoundingClientRect().height > 0).flatMap((r) => {
+      const cs = getComputedStyle(r), h = r.getBoundingClientRect().height, split = r.matches(".srow-split"), pad = r.matches(".srow-fold") ? 8 : 12;
+      return parseFloat(cs.borderTopLeftRadius) >= h / 2 && parseFloat(cs.borderBottomRightRadius) >= h / 2 && (split || parseFloat(cs.paddingLeft) >= pad) ? [] : [[r.className, h, cs.borderRadius, cs.paddingLeft]];
+    }));
+    same(bad, [], "rows that are not pills");
+    same(await omRail.locator(".srow").count() > 8, true, "rows to check");
+    await om.screenshot({ path: join(out, "desktop-rail-pills.png") });
   });
   await step("Lead mode: off by default; on, only alpha's Lead and its workers stay (no Sessions, no shell, no red-dotted beta) while All Workspaces and the Inbox keep every decision", async () => {
     await omRail.locator('[data-terminal="t11"]').waitFor();
@@ -1556,6 +1567,11 @@ try {
     await page.waitForTimeout(100);
     const hitIds = await page.locator("[data-stream-card]").evaluateAll((els) => els.map((e) => e.getAttribute("data-stream-card")));
     if (hitIds.length !== 1 || hitIds[0] !== "WEB-HIST") throw new Error("expected only WEB-HIST on history search, got " + hitIds.join(","));
+    const pill = await searchBox.evaluate((el) => {
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el), x = el.parentElement.querySelector('[aria-label="Clear search"]').getBoundingClientRect();
+      return { full: parseFloat(cs.borderTopLeftRadius) >= r.height / 2 && parseFloat(cs.borderBottomRightRadius) >= r.height / 2, pads: [cs.paddingLeft, cs.paddingRight], clear: [x.top - r.top, r.bottom - x.bottom, r.right - x.right].map(Math.round) };
+    });
+    if (JSON.stringify(pill) !== JSON.stringify({ full: true, pads: ["36px", "36px"], clear: [6, 6, 6] })) throw new Error("the search box is not a pill with its × centred in the cap: " + JSON.stringify(pill));
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(out, "desktop-deliverables-search.png") });
     await histCard.locator("[data-stream-latest]").getByText("Safari 封面黑屏").waitFor();

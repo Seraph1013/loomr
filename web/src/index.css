@@ -188,8 +188,8 @@
   .tl-top b { font-weight: 580; color: var(--ink); white-space: nowrap; }
   .tl-txt { margin-top: 2px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); overflow-wrap: anywhere; }
 
-  /* Sidebar rows. */
-  .srow { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: background .14s, color .14s; outline: none; }
+  /* Sidebar rows. One-line controls are full pills; boxes of several lines (composer, cards, drawers) keep soft corners. */
+  .srow { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 30px; padding: 0 12px; border-radius: 99px; text-align: left; font-size: 13px; color: var(--ink-2); cursor: pointer; transition: background .14s, color .14s; outline: none; }
   /* Only where a pointer hovers: a tap leaves :hover behind, which would read as a second grey row. */
   @media (hover: hover) { .srow:not(.on):hover { background: var(--soft); color: var(--ink); } .srow-fold:hover { background: var(--soft); color: var(--ink); } }
   .srow:focus-visible { box-shadow: inset 0 0 0 1.5px var(--hair-2); }
@@ -200,13 +200,13 @@
   .srow.on .tag { color: var(--ink); }
   /* A row with its own fold button at the end (Lead): the row carries the grey, the two buttons share it. */
   .srow-split { gap: 0; padding: 0 2px 0 0; cursor: default; }
-  .srow-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 4px 0 8px; border-radius: 8px; text-align: left; cursor: pointer; outline: none; }
-  .srow-fold { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 5px; min-width: 34px; height: calc(100% - 4px); padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 450; color: var(--ink-3); cursor: pointer; outline: none; transition: background .14s, color .14s; }
+  .srow-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 4px 0 12px; border-radius: 99px; text-align: left; cursor: pointer; outline: none; }
+  .srow-fold { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 5px; min-width: 34px; height: calc(100% - 4px); padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 450; color: var(--ink-3); cursor: pointer; outline: none; transition: background .14s, color .14s; }
   .srow-main:focus-visible, .srow-fold:focus-visible { box-shadow: inset 0 0 0 1.5px var(--hair-2); }
   /* A level is its indent, no guide line: each status dot sits under the first letter of the row it belongs to. */
   .branch { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-left: 14px; }
   [data-folder].branch { margin-left: 21px; }
-  .side-h { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; font-size: 12.5px; color: var(--ink-3); }
+  .side-h { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px 0 12px; font-size: 12.5px; color: var(--ink-3); }
   .chev { width: 13px; height: 13px; flex: none; color: var(--ink-4); transition: transform .2s var(--ease); }
   .chev.open { transform: rotate(90deg); }
   .spin { flex: none; width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair-2); border-top: 1.5px solid var(--ink-3); animation: spin 1s linear infinite; box-sizing: border-box; }

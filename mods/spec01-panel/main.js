@@ -618,7 +618,7 @@ export default class Spec01Panel extends View {
     }
     return v_flex().flex_1().min_h(0).gap(clean ? 0 : 8).when(clean, (el) => el.bg(INK.chrome))
       .child(clean
-        ? h_flex().flex_none().px(18).pt(2).pb(10).child(h_flex().flex_1().h(34).px(12).gap(8).items_center().rounded(12).bg(softFill())
+        ? h_flex().flex_none().px(18).pt(2).pb(10).child(h_flex().flex_1().h(34).pl(14).pr(7).gap(8).items_center().rounded(17).bg(softFill())
             .when(INK.surfaceSubtle === INK.chrome, (el) => el.border(1).border_color(subtleRule())).child(txt("⌕", 13))
             .child(Input.new(this.search).flex_1().h(26).bg("#00000000").border_0().text_color(INK.foreground).text_size(12.5))
             .when(Boolean(query), (el) => el.child(flexCenter().id("search-clear").size(20).rounded(10).cursor_pointer().text_size(12).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.search.set_value(""); cx.notify(); }).child("×"))))

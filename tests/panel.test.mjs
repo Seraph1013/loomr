@@ -485,7 +485,7 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
   const cleanTab = block("cleanTab");
   assert.ok(cleanTab.includes(".rounded(14)") && cleanTab.includes(".bg(INK.well)") && cleanTab.includes(".bg(INK.hover)"));
   assert.ok(!cleanTab.includes(".border_b("), "cleanTab has no 2px bottom underline");
-  // 2. Warm Flockbook geometry: rounded(12) borderless choices, rounded(14) reply box, rounded(12) search box.
+  // 2. Warm Flockbook geometry: rounded(12) borderless choices, rounded(14) reply box; the one-line search box is a full pill.
   const choices = block("choices");
   const cleanChoices = choices.slice(choices.indexOf("const fill = softFill()"));
   assert.ok(cleanChoices.includes(".rounded(12)") && cleanChoices.includes("INK.well") && cleanChoices.includes("INK.hover"));
@@ -493,7 +493,8 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
   const replyBox = block("cleanReplyBox");
   assert.ok(replyBox.includes(".rounded(14)") && replyBox.includes(".bg(softFill())"));
   const body = block("body");
-  assert.ok(body.includes(".rounded(12).bg(softFill())"), "clean search box uses rounded(12) softFill");
+  assert.ok(body.includes(".h(34).pl(14).pr(7).gap(8).items_center().rounded(17).bg(softFill())"), "clean search box is a 34px pill on softFill");
+  assert.ok(body.includes('.id("search-clear").size(20).rounded(10)'), "its round × keeps 7px to the cap on every side");
   // 3. Calm summary + in-place expand/collapse on pending & stream.
   const bodyText = block("cleanBodyText");
   assert.ok(bodyText.includes("summaryOf(") && bodyText.includes('"Show more"') && bodyText.includes('"Show less"'));

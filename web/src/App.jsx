@@ -174,12 +174,12 @@ export default function App() {
       <Show when={wtab() === "deliverables"}>
         <div class="shrink-0 px-3 pb-1">
           <div class="relative min-w-0">
-            <Search class="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-ink-3" />
+            <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-ink-3" />
             <input ref={(el) => (search = el)} type="search" value={q()} onInput={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && q()) { e.preventDefault(); setQ(""); } }}
               placeholder="Search threads…" enterkeyhint="search" autocomplete="off" aria-label="Search threads"
-              class="h-9 w-full min-w-0 rounded-[10px] bg-fill pr-9 pl-9 text-[13px] text-ink outline-none transition-[background-color,box-shadow] placeholder:text-ink-3 focus:bg-[var(--focus)] focus:shadow-[var(--shadow-focus)] [&::-webkit-search-cancel-button]:appearance-none max-lg:h-10 max-lg:text-[14px]" />
+              class="h-9 w-full min-w-0 rounded-full bg-fill pr-9 pl-9 text-[13px] text-ink outline-none transition-[background-color,box-shadow] placeholder:text-ink-3 focus:bg-[var(--focus)] focus:shadow-[var(--shadow-focus)] [&::-webkit-search-cancel-button]:appearance-none max-lg:h-10 max-lg:text-[14px]" />
             <Show when={q()} fallback={<kbd class="kbd pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 max-lg:hidden">/</kbd>}>
-              <button type="button" onClick={() => setQ("")} aria-label="Clear search" class="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
+              <button type="button" onClick={() => setQ("")} aria-label="Clear search" class="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
             </Show>
           </div>
         </div>

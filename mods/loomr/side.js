@@ -42,7 +42,7 @@ export class SideView {
   render(_cx) {
     const t = theme();
     const stop = (_e, cx) => cx.stop_propagation();
-    const row = (id, iconName, label, action, extra = null, on = false) => h_flex().id(id).h(30).px(10).gap(9).items_center().rounded(7)
+    const row = (id, iconName, label, action, extra = null, on = false) => h_flex().id(id).h(30).px(12).gap(9).items_center().rounded(15)
       .text_size(13).text_color(t.foreground).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
       .on_mouse_down("left", stop).on_click(action)
       .child(h_flex().w(22).flex_none().justify_center().child(svg(icon(iconName)).size(15).text_color(t.muted)))
@@ -61,11 +61,11 @@ export class SideView {
     const space = (s) => {
       const { shown, more } = tabMarks(squads ? squads.get(s.id).filter((r) => r.lead).map((r) => r.tab) : s.tabs ?? []);
       const line = lineOn?.id === s.id ? lineOn : null, open = isSpaceOpen(s), alert = alertMark(`space-${s.id}`, needs.get(s.id).size, t);
-      const fold = div().id(`space-${s.id}-fold`).size(18).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      const fold = div().id(`space-${s.id}-fold`).size(18).flex_none().flex().items_center().justify_center().rounded(9).text_color(t.dim)
         .tooltip(open ? "Fold workspace" : "Unfold workspace").hover((x) => x.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); setSpaceOpen(s, !open); cx?.notify?.(); })
         .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12));
-      return h_flex().id(`space-${s.id}`).relative().h(34).pl(4).pr(10).gap(5).items_center().rounded(7)
+      return h_flex().id(`space-${s.id}`).relative().h(34).pl(8).pr(12).gap(5).items_center().rounded(17)
         .bg(s.active ? t.selected : t.chrome).when(!dragging, (el) => el.hover((x) => x.bg(s.active ? t.selected : t.hover)))
         .when(dragging?.id === s.id, (el) => el.opacity(0.45))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); drag.press(s.id, e); })
@@ -104,14 +104,14 @@ export class SideView {
     return root
       .child(header)
       .child(row("side-new", "plus", "New tab", openNewTab))
-      .child(h_flex().mt(14).mb(2).px(10).items_center()
+      .child(h_flex().mt(14).mb(2).px(12).items_center()
         .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Workspaces"))
         .child(div().id("side-orch-mode").h(20).px(7).mr(4).flex_none().flex().gap(5).items_center().rounded(10).text_size(10.5).font_weight(600)
           .bg(squads ? t.selected : t.chrome).text_color(squads ? t.foreground : t.dim)
           .tooltip(squads ? "Show all workspaces" : "Only Leads and their workers")
           .hover((s) => s.bg(squads ? t.selected : t.hover).text_color(t.foreground))
           .on_mouse_down("left", stop).on_click(flip).child("Lead").when(Boolean(buried), (el) => el.child(buried)))
-        .child(div().id("space-new").size(20).rounded(5).flex().items_center().justify_center().text_color(t.muted)
+        .child(div().id("space-new").size(20).rounded(10).flex().items_center().justify_center().text_color(t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => run("space.new"))
           .child(svg(icon("plus")).size(12))))
       .child(v_flex().id("spaces").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
@@ -124,9 +124,9 @@ export class SideView {
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });
         })
         .children(list.flatMap((s) => (isSpaceOpen(s) ? [space(s), sideTabs(t, this.floating, s, (squads ?? rows).get(s.id), this.names)] : [space(s)])))
-        .when(Boolean(squads) && !list.length, (el) => el.child(v_flex().id("side-no-orch").px(10).pt(6).gap(4).items_start()
+        .when(Boolean(squads) && !list.length, (el) => el.child(v_flex().id("side-no-orch").px(12).pt(6).gap(4).items_start()
           .child(div().text_size(12.5).text_color(t.muted).child("No live Lead"))
-          .child(div().id("side-show-all").h(24).px(8).ml(-8).flex().items_center().rounded(6).text_size(12.5).text_color(t.foreground)
+          .child(div().id("side-show-all").h(24).px(10).ml(-10).flex().items_center().rounded(12).text_size(12.5).text_color(t.foreground)
             .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(flip).child("Show all workspaces")))))
       .child(row("side-loomr", "loomr", "Loomr", () => showSettings()))
       .child(row("side-settings", "gear", "Settings", () => run("app.settings")));

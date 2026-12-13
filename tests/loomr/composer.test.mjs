@@ -4,7 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { Composer, tagsFor, quoted, withFiles, slashQuery, matchCommands, screenNote, argItems, matchArgs } from "../../mods/loomr/composer.js";
+import { Composer, tagsFor, quoted, withFiles, slashQuery, slashToken, matchCommands, screenNote, argItems, matchArgs } from "../../mods/loomr/composer.js";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { forgetCommands } from "../../mods/loomr/sidecar.js";
 
@@ -407,11 +407,18 @@ function slashRig({ hasCommands = true, list = CMDS, screens = [] } = {}) {
   return { cx, c, b, type, view, rows, act, asked, bound };
 }
 
-test("slashQuery: the name after a leading /, while there is no space; matchCommands: by prefix, at most 8", () => {
+test("slashQuery: the /part right before the cursor, at the start or after whitespace; matchCommands: by prefix, at most 8", () => {
   assert.equal(slashQuery("/"), "");
   assert.equal(slashQuery("/de"), "de");
   assert.equal(slashQuery("/kit:he"), "kit:he");
-  for (const t of ["", "de", " /de", "/de ", "/deploy now", "/a\nb"]) assert.equal(slashQuery(t), null, JSON.stringify(t));
+  for (const t of ["", "de", "/de ", "/deploy now", "/a\nb", "a/de", "see a/b/c"]) assert.equal(slashQuery(t, t.length), null, JSON.stringify(t));
+  // With text after it, and no cursor given: the word the text starts with.
+  for (const t of ["/i", "/i rest of message", " /i\nrest", "/i\nrest"]) assert.equal(slashQuery(t), "i", JSON.stringify(t));
+  for (const t of ["", "hi /i", "hi"]) assert.equal(slashQuery(t), null, JSON.stringify(t));
+  assert.deepEqual(slashToken(" /i\nrest", 3), { start: 1, end: 3, query: "i" });
+  assert.deepEqual(slashToken("fix it /co now", 10), { start: 7, end: 10, query: "co" });
+  assert.deepEqual(slashToken("/ifix this", 2), { start: 0, end: 2, query: "i" }, "no space before the user's own text");
+  for (const at of [-1, 0, 4, 99]) assert.equal(slashToken("/i rest", at), null, String(at));
   assert.deepEqual(matchCommands(CMDS, "c").map((x) => x.name), ["clear", "compact", "context"]);
   assert.deepEqual(matchCommands(CMDS, "CO").map((x) => x.name), ["compact", "context"]);
   assert.deepEqual(matchCommands(CMDS, "zz"), []);
@@ -466,6 +473,75 @@ test("Enter completes a part of a name; on a full name it sends that name", asyn
   r.b.input._h.submit({}, r.cx); await r.cx.settle();
   assert.equal(sent.length, 1);
   assert.equal(sent[0][sent[0].indexOf("--text") + 1], "/clear");
+});
+
+// "|" in a text: the cursor.
+const put = async (r, marked) => {
+  const at = marked.indexOf("|"), v = marked.replace("|", "");
+  r.b.input.set_value(v); r.b.input.set_selected_range({ start: at, end: at });
+  r.b.input._h.change({}, r.cx); await r.cx.settle();
+};
+const state = (r) => { const v = r.b.input.value(), { end } = r.b.input.selected_range(); return `${v.slice(0, end)}|${v.slice(end)}`; };
+
+test("a /part typed into a written message lists the commands; completing replaces it alone and keeps every other word", async () => {
+  for (const [before, after] of [
+    ["/dep| existing text", "/deploy | existing text".replace("| ", "|")],
+    ["/dep|existing text", "/deploy |existing text"],
+    [" /dep| existing text", " /deploy |existing text"],
+    [" /dep|\nrest", " /deploy|\nrest"],
+    ["first line\n/dep|\n\nlast line", "first line\n/deploy|\n\nlast line"],
+    ["please run /dep|", "please run /deploy |"],
+    ["/dep|修复这个问题", "/deploy |修复这个问题"],
+  ]) {
+    const r = slashRig();
+    await put(r, before);
+    assert.deepEqual(shown(r), ["/deploy"], before);
+    await r.act("flockbook_slash_complete");
+    assert.equal(state(r), after, before);
+    assert.equal(r.rows(), null, "completed: the list is gone, also with the cursor still at the name's end");
+    assert.equal(sent.length, 0);
+  }
+  // A click on a row does the same.
+  const r = slashRig();
+  await put(r, "/co| existing text");
+  byId(r.view(), "slash-1")._h.on_click({}, r.cx);
+  assert.equal(state(r), "/context |existing text");
+});
+
+test("the list follows the cursor: none once prose follows a command; Esc closes it and Enter then sends; Enter completes in place", async () => {
+  const r = slashRig();
+  for (const t of ["/deploy now|", "/deploy |existing text", "/dep existing| text", "a/dep|", "|/dep text"]) { await put(r, t); assert.equal(r.rows(), null, t); }
+  // Enter: its new line lands at the cursor, and the box reports it before the submit.
+  const enter = async () => {
+    const v = r.b.input.value(), { start, end } = r.b.input.selected_range();
+    r.b.input.set_value(`${v.slice(0, start)}\n${v.slice(end)}`); r.b.input.set_selected_range({ start: start + 1, end: start + 1 });
+    r.b.input._h.change({}, r.cx); r.b.input._h.submit({}, r.cx); await r.cx.settle();
+  };
+  await put(r, "/co| existing text");
+  await r.act("flockbook_slash_down");
+  await enter();
+  assert.equal(state(r), "/context |existing text", "Enter takes the picked one");
+  assert.equal(sent.length, 0);
+  await put(r, "look at /co| please");
+  assert.ok(r.rows());
+  await r.act("flockbook_slash_close");
+  assert.equal(r.rows(), null, "Esc");
+  await enter();
+  assert.equal(sent.at(-1)[sent.at(-1).indexOf("--text") + 1], "look at /co please", "closed, Enter sends the text as written");
+  await put(r, "/comp|act");
+  assert.deepEqual(shown(r), ["/compact"], "inside a whole name: that name");
+  await enter();
+  assert.equal(sent.at(-1)[sent.at(-1).indexOf("--text") + 1], "/compact");
+});
+
+test("a Herdr that does not tell the cursor: the end of the text", async () => {
+  const r = slashRig();
+  r.b.input.selected_range = undefined; r.b.input.set_selected_range = undefined;
+  await r.type("/dep");
+  await r.act("flockbook_slash_complete");
+  assert.equal(r.b.input.value(), "/deploy ");
+  await r.type("/dep now");
+  assert.equal(r.rows(), null);
 });
 
 test("a list for any agent the helper lists commands for; none when its list is empty or the helper has no commands", async () => {

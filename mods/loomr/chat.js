@@ -35,6 +35,7 @@ const CHECK_MS = 400;
 // times a chat is opened: a log whose last 2 MB is only tool output can hold no rows for a long way back.
 const AUTO_OLDER = 5, FILL_PX = 400;
 const JUMP_WAIT_MS = 15000;   // Show in chat: a click this recent is for a chat made after it; the chat waits this long for its log
+const QUOTE = 20, QUOTE_UP = 12;   // the hover Quote button, and how far above its row's bottom edge it starts (in the gap under the text)
 const FIND_KEY_MS = 80;   // how often the find keys (⌘F, ⌘G) are looked for
 const JUMP_PAGES = 32;   // Show in chat reads back at most this many 2 MB pages (Resources reads 64 MB)
 // A render counts row heights (estimate.js) for at most this long, the newest rows first; the rest get a quick tall
@@ -109,6 +110,9 @@ export class ChatView {
     // Thumbnails (pictures.js): asked of the helper from tick, at most 2 at a time.
     this.pictures = new PictureLoader((log, pic, box) => sidecar.picture(log, pic, box), () => appHome());
     this.press = null;   // the last left press in the list, for the click's hit test
+    this.drawn = { items: [], tops: [] };   // the list's items as last drawn and where each starts
+    this.over = null;    // { id, off }: the message under the pointer that can be quoted, and the scroll it was found at
+    this.quoteAt = null; // { x, y }: where its Quote button is drawn, against the list's box
     this.appear = new Appear();
     this.cards = new Cards(cx);
     this.helper = new HelperUI();
@@ -159,7 +163,7 @@ export class ChatView {
     const f = address ? this.feeds.get(address) : null;
     if (f) closeWindow(f);
     this.findBar?.drop();
-    this.split = null;
+    this.split = null; this.over = null;
     this.follow = true; this.open = new Set(); this.autoOlder = 0; this.pendingJump = null;
     this.toNewest();
   }
@@ -214,6 +218,7 @@ export class ChatView {
   tick(cx) {
     const a = currentAgent()?.address ?? null;
     if (a !== this.address) { this.switchTo(a); this.lastPoll = 0; cx.notify(); }
+    if (this.over && this.over.off !== this.scrollY()) this.setOver(null, cx);   // scrolled without a wheel
     // Where the chat is: in a layout that holds it, its block says (state.js viewOnScreen); else the screen
     // this mod picked. Not on screen, or the window down: the helper is asked nothing.
     const placed = viewOnScreen("chat"), up = windowUp();
@@ -369,6 +374,7 @@ export class ChatView {
   }
 
   toNewest() {
+    this.over = null;
     const n = this.shownRows().length;
     if (n) this.scroll.scroll_to_item(this.itemAt(n - 1), "top");
   }
@@ -563,6 +569,62 @@ export class ChatView {
     }
   }
 
+  // Quote on hover. A list row can hold no handler and there is no hover style for a child, so one button is drawn over
+  // the list, at the right end of the gap under the message the pointer is on. It takes no room, and is away while the
+  // list scrolls and while text is being selected.
+  scrollY() { return this.scroll.offset?.()?.y ?? 0; }
+
+  setOver(id, cx) {
+    const off = this.scrollY();
+    if (id === null ? !this.over : this.over?.id === id && this.over.off === off) return;
+    this.over = id === null ? null : { id, off };
+    cx.notify();
+  }
+
+  // The message at `y` px in the list's box, when it can be quoted: the user's own or the agent's, with words to point at.
+  quotableAt(y) {
+    const { items, tops } = this.drawn, at = y + this.scrollY();
+    let lo = 0, hi = items.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (tops[mid] <= at) lo = mid + 1; else hi = mid; }
+    const it = items[lo - 1], row = it?.row;
+    if (!row || at >= tops[lo - 1] + it.h) return null;
+    if (row.id === this.over?.id) return row.id;
+    return (row.k === "assistant" || (row.k === "user" && row.from == null)) && rowQuote(row).anchor ? row.id : null;
+  }
+
+  hoverRow(e, cx) {
+    const p = e?.local_position, z = appZoom(), b = this.quoteAt;
+    if (!p || e.pressed_button) return this.setOver(null, cx);
+    const x = p.x / z, y = p.y / z;
+    // On the button, which reaches into the next row: still its own message.
+    if (this.over && b && x >= b.x && x < b.x + QUOTE && y >= b.y && y < b.y + QUOTE) return;
+    this.setOver(this.quotableAt(y), cx);
+  }
+
+  quoteRow(id, cx) {
+    const row = this.shownRows().find((r) => r.id === id), q = row ? rowQuote(row) : null;
+    if (q?.anchor && this.address) this.composer.setQuote(this.address, q, cx);
+  }
+
+  // Where the button goes: under its message, or at the bottom of the list while the message goes on below it.
+  quoteBox() {
+    const { items, tops } = this.drawn, off = this.scrollY();
+    if (!this.over || this.over.off !== off) return null;
+    const i = items.findLastIndex((it) => it.row.id === this.over.id);
+    if (i < 0) return null;
+    const seen = this.scroll.viewport_size?.()?.height, view = seen > 0 ? seen : Infinity;
+    const y = Math.min(tops[i] + items[i].h - off - QUOTE_UP, view - QUOTE - 2);
+    return y < 0 ? null : { x: this.columnPad() + this.colWidth() - QUOTE, y };
+  }
+
+  quoteButton(t) {
+    const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
+    return b && div().id(`quote-${id}`).absolute().left(b.x).top(b.y).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
+      .bg(t.background).text_color(t.dim).tooltip("Quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.quoteRow(id, cx))
+      .child(svg(icon("quote")).size(12));
+  }
+
   // A failed `feed` in words people can act on; the sidecar's own message small below.
   problem(t, err) {
     if (isRemoteProblem(err)) return this.helper.problem(t, err, machineOf(this.address), this.refresh);
@@ -589,12 +651,18 @@ export class ChatView {
 
   list(t, f) {
     const items = this.items(this.shownRows(f)), n = items.length;
-    const sizes = items.map((it) => it.h);
-    const box = v_flex().relative().flex_1().min_h(0)
+    const sizes = items.map((it) => it.h), tops = [];
+    let top = 0;
+    for (const h of sizes) { tops.push(top); top += h; }
+    this.drawn = { items, tops };
+    const box = v_flex().id("chat-rows").relative().flex_1().min_h(0)
+      .on_mouse_move((e, cx) => this.hoverRow(e, cx))
+      .on_hover((on, cx) => { if (!on) this.setOver(null, cx); })
       // A press, for the click's hit test (on_item_click names the row only). No stop: text stays selectable.
       .on_mouse_down("left", (e) => { const p = e?.local_position, z = appZoom(); this.press = p ? { x: p.x / z, y: p.y / z, at: Date.now() } : null; })
       .on_scroll_wheel((e, cx) => {
         const up = e?.delta?.y > 0;
+        this.setOver(null, cx);
         if (this.follow && up) { this.follow = false; cx.notify(); }
         // Older rows load only when you scroll up while the first row is on screen.
         if (up && this.topSeen && olderFrom(f) !== null) this.wantOlder = true;
@@ -616,6 +684,8 @@ export class ChatView {
       }).track_scroll(this.scroll).on_item_click((key, cx) => this.click(key, cx))
         .on_item_secondary_click((key, e) => this.rowMenu(key, e)))
       .child(Scrollbar.vertical("chat").absolute().inset_0());
+    const quote = this.quoteButton(t);
+    if (quote) box.child(quote);
     // A round ↓ that fades in while you read older messages and out when you are back at the end.
     if (n) {
       box.child(h_flex().absolute().bottom(12).left(0).right(0).justify_center()

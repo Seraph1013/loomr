@@ -134,7 +134,7 @@ export function treeRows(nodes) {
 // keeps SIDE_ROW.top and draws no line at all; a row under a parent steps down to SIDE_ROW.kid and starts at
 // SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark.
 export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
-export const SIDE_PL = 10, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
+export const SIDE_PL = 12, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
 // A line slot: 9 wide, 4 px before the next, 1.5 px lines, the bend (╰) rounded 6. `bridge`: the flex gap between
 // sidebar rows, which every line crosses upward so a line joins the row above (never reaching into it).
 export const SIDE_LINE = { w: 9, mr: 4, stroke: 1.5, r: 6, bridge: 1 };

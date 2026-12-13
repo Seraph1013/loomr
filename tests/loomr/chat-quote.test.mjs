@@ -157,6 +157,76 @@ test("right-click Quote on a message: the popup only asks; the chat view puts th
   assert.equal(sentText(sent.at(-1)), 'Re [09:05] "Rollout plan" — Why a week?');
 });
 
+// Quote on hover: one button over the list (its rows can hold no handler), where the pointer's message ends.
+async function hoverRig() {
+  const rows = [{ type: "row", id: "u1", k: "user", text: "Ship it?", ts: TS }, { type: "row", id: "a1", k: "assistant", text: PARA, ts: TS },
+    { type: "row", id: "tl1", k: "tools", chips: [{ text: "Bash", calls: [{ name: "Bash", done: true }] }], ts: TS },
+    { type: "row", id: "n1", k: "user", from: "t2 docs-worker", text: "Notes updated.", ts: TS }, { type: "row", id: "e1", k: "assistant", text: "---", ts: TS }];
+  fake.exec = (cmd, args) => (args[0] === "feed" ? jl(header("feed"), { type: "log", agent: "claude", path: "/l/s.jsonl", start: 0, size: 10, cursor: "c1" },
+    { type: "splice", at: 0, count: rows.length }, ...rows, end) : jl(header(args[0]), end));
+  const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
+  let y0 = 0, seen = 5000;
+  v.scroll.offset = () => ({ x: 0, y: y0 }); v.scroll.viewport_size = () => ({ width: 900, height: seen });
+  const draw = () => byId(v.render(cx), "chat-rows");
+  const tops = () => { const s = lastList._args.sizes; return s.map((_h, i) => s.slice(0, i).reduce((a, b) => a + b, 0)); };
+  const move = (y, x = 300, extra = {}) => { draw()._h.on_mouse_move({ position: { x, y }, local_position: { x, y }, ...extra }, cx); return draw(); };
+  const button = (el) => { const out = []; (function walk(n) { if (!n || typeof n !== "object") return; if (/^quote-/.test(n._a?.id ?? "") && n._a.absolute !== null && "absolute" in n._a) out.push(n); (n.kids ?? []).forEach(walk); })(el); return out; };
+  draw();
+  return { cx, v, draw, move, tops, button, scroll: (y) => { y0 = y; }, size: (h) => { seen = h; } };
+}
+
+test("hover Quote: hidden at rest, on the user's and the agent's messages only, under the message and off the row heights", async () => {
+  const h = await hoverRig(), sizes = lastList._args.sizes.slice(), tops = h.tops();
+  assert.deepEqual(h.button(h.draw()), [], "nothing at rest");
+  for (const [i, id] of [[0, "u1"], [1, "a1"]]) {
+    const [b, ...more] = h.button(h.move(tops[i] + 5));
+    assert.equal(more.length, 0);
+    assert.equal(b._a.id, `quote-${id}`);
+    assert.deepEqual([b._a.size, b._a.rounded, b._a.top], [20, 10, tops[i] + sizes[i] - 12]);
+    assert.equal(b._a.left + 20, h.v.columnPad() + h.v.colWidth(), "at the column's right edge");
+    assert.match(b.kids[0]._a.path, /icons\/quote\.svg$/);
+  }
+  assert.deepEqual(lastList._args.sizes, sizes, "no row moves");
+  for (const i of [2, 3, 4]) assert.deepEqual(h.button(h.move(tops[i] + 15)), [], `row ${i}: a tool chip, another agent's note, a message with no words`);
+  assert.deepEqual(h.button(h.move(tops[4] + sizes[4] + 50)), [], "below the last row");
+  // No handler inside the rows: Herdr throws on one.
+  const rows = lastList._args.render({ start: 0, end: 5 });
+  (function walk(n) { if (!n || typeof n !== "object") return; assert.deepEqual(Object.keys(n._h ?? {}), []); (n.kids ?? []).forEach(walk); })({ kids: rows });
+});
+
+test("hover Quote: a click puts that message on the composer; the press starts no selection; right-click Quote stays", async () => {
+  const h = await hoverRig(), tops = h.tops(), sizes = lastList._args.sizes;
+  let [b] = h.button(h.move(tops[1] + 5));
+  // The pointer goes down to the button, whose lower part is over the next row: still a1's.
+  const bx = b._a.left + 10, by = b._a.top + 18;
+  assert.ok(by > tops[2]);
+  [b] = h.button(h.move(by, bx));
+  assert.equal(b._a.id, "quote-a1");
+  let stopped = 0;
+  b._h.on_mouse_down({}, { stop_propagation: () => { stopped++; } });
+  assert.equal(stopped, 1);
+  b._h.on_click({}, h.cx);
+  assert.deepEqual(h.v.composer.quoteOf("t1"), { anchor: "Rollout plan", ts: TS, selected: false });
+  h.v.rowMenu("u1", { local_position: { x: 50, y: 20 } });
+  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Quote"));
+  assert.ok(sizes.length);
+});
+
+test("hover Quote: gone while scrolling, while text is selected and when the pointer leaves; a long message keeps it on screen", async () => {
+  const h = await hoverRig(), tops = h.tops(), on = () => h.button(h.draw()).length;
+  h.move(tops[1] + 5); assert.equal(on(), 1);
+  h.draw()._h.on_scroll_wheel({ delta: { x: 0, y: -10 } }, h.cx); assert.equal(on(), 0, "the wheel");
+  h.move(tops[1] + 5); assert.equal(on(), 1);
+  h.move(tops[1] + 8, 300, { pressed_button: "left" }); assert.equal(on(), 0, "a drag over the text");
+  h.move(tops[1] + 5); h.draw()._h.on_hover(false, h.cx); assert.equal(on(), 0, "the pointer left");
+  h.move(tops[1] + 5); h.scroll(7); assert.equal(on(), 0, "moved from code: never drawn at the old place");
+  await h.v.tick(h.cx); assert.equal(h.v.over, null);
+  h.scroll(0); h.size(tops[1] + 60);
+  assert.equal(h.button(h.move(tops[1] + 5))[0]._a.top, tops[1] + 60 - 22, "its end is below the screen");
+  h.scroll(tops[1]);
+  assert.equal(h.button(h.move(5))[0]._a.id, "quote-a1", "the scroll counts");
+});
+
 test("an old Quote ask (kept over a restart) is dropped", () => {
   fake.shared[KEY_CHAT_QUOTE] = { address: "t1", anchor: "x", at: Date.now() - 60000 };
   assert.equal(takeChatQuote(), null);

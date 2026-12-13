@@ -47,7 +47,12 @@ export const InputState = {
 };
 export const made = { textarea: 0 };
 export const TextareaState = {
-  new: () => { made.textarea++; let v = ""; const h = {}; return { value: () => v, set_value: (x) => { v = x; }, replace: (x) => { v += x; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, _h: h }; },
+  // The cursor: at the end after set_value, else where set_selected_range puts it.
+  new: () => {
+    made.textarea++; let v = "", r = { start: 0, end: 0 }; const h = {}, end = (n) => { r = { start: n, end: n }; };
+    return { value: () => v, set_value: (x) => { v = x; end(v.length); }, replace: (x) => { v = v.slice(0, r.start) + x + v.slice(r.end); end(r.start + x.length); },
+      selected_range: () => ({ ...r }), set_selected_range: (x) => { r = { ...x }; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, _h: h };
+  },
 };
 export let lastList = null;
 export const v_virtual_list = (id, n, sizes, key, render) => { const e = mk("vl"); e._args = { id, n, sizes, key, render }; lastList = e; return e; };

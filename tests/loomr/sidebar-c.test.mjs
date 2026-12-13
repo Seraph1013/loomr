@@ -100,8 +100,13 @@ test("sideRows: workers in sibling-worktree spaces hang under their Lead, multi-
   const el = render();
   const ids = ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh"];
   assert.deepEqual(rowIds(el), ids);
-  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [10, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL]);
+  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [12, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL]);
   assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 26]);
+  // One-line rows are full pills: the radius is half the height, and the text keeps 12 px to the cap.
+  const pill = (n) => [n._a.rounded * 2 === n._a.h, (n._a.pl ?? n._a.px) >= 8, (n._a.pr ?? n._a.px) >= 12];
+  const side = new SideView(fakeCx()).render(fakeCx());
+  for (const id of ["side-new", "side-loomr", "side-settings", ...fake.spaces.map((s) => `space-${s.id}`)]) assert.deepEqual(pill(byId(side, id)), [true, true, true], id);
+  for (const id of [...ids, "side-sessions"].filter((x) => byId(el, x))) assert.deepEqual(pill(byId(el, id)), [true, true, true], id);
   // Names, never raw addresses: the HC name, else the worktree folder.
   assert.match(textOf(byId(el, "side-agent-t-x1")), /loomr-xxx-worker/);
   assert.match(textOf(byId(el, "side-agent-t-x2")), /loomr-flockbook-yyy/);

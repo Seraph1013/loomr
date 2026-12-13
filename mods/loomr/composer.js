@@ -94,7 +94,7 @@ function bindPaste(cx) {
 }
 
 // "/" commands (docs/protocol.md, commands; the helper lists them for Claude Code, Codex, pi and agy, and none for
-// other agents): while the text is "/" and a name with no space, a
+// other agents): while the cursor is right after a "/" and a part of a name, wherever in the text that word starts, a
 // list of the agent's commands shows above the box; after "/model " (a built-in with values) its values. All the
 // matches are in the list; SLASH_ROWS show at a time, and the window follows the pick (↑ ↓ stop at the ends, no
 // wrap) or the wheel. Tab or Enter completes, Esc closes.
@@ -115,11 +115,16 @@ function bindSlash(cx) {
   } catch { /* no keys for the list: a click on a row and Enter still complete */ }
 }
 
-// The name being typed after a leading "/", or null: the text has a space (or is not a "/" name).
-export function slashQuery(text) {
-  const m = /^\/([^\s]*)$/.exec(String(text ?? ""));
-  return m ? m[1] : null;
+// The "/<part>" right before the cursor, at the start of the text or after whitespace: { start, end, query }, `end` the
+// cursor; else null. What follows the cursor is the user's own text, also with no space between ("/i|fix this").
+// Without a `cursor`: the "/" word the text starts with.
+export function slashToken(text, cursor) {
+  const v = String(text ?? ""), end = cursor ?? /^\s*\/\S*/.exec(v)?.[0].length ?? -1;
+  if (end < 0 || end > v.length) return null;
+  const m = /(?:^|\s)\/(\S*)$/.exec(v.slice(0, end));
+  return m ? { start: end - m[1].length - 1, end, query: m[1] } : null;
 }
+export const slashQuery = (text, cursor) => slashToken(text, cursor)?.query ?? null;
 
 // The commands matching `query` (prefix first, then case-insensitive substring), in list order.
 export function matchCommands(list, query) {
@@ -141,9 +146,9 @@ export function matchArgs(items, query) {
   return items.filter((x) => x.name.toLowerCase().includes(q) || (x.description ?? "").toLowerCase().includes(q));
 }
 
-// "/<name> <part>" (one space, no other): the command and the part of a value typed after it; else null.
+// "/<name> <part>" (one space, no other) as the whole text: the command and the part of a value typed after it; else null.
 export function argQuery(text) {
-  const m = /^\/([^\s]+) ([^\s]*)$/.exec(String(text ?? ""));
+  const m = /^\s*\/([^\s]+) ([^\s]*)$/.exec(String(text ?? ""));
   return m ? { name: m[1], query: m[2] } : null;
 }
 
@@ -213,11 +218,15 @@ export class Composer {
     this.typed = ["", ""];
     this.input.on("change", (_e, cx) => {
       const v = this.input.value();
+      // Enter's own new line, reported before its submit: the list keeps its pick, or stays closed, for that submit.
+      const entered = withoutEnter(v, this.typed[1]) !== v;
       if (v !== this.typed[1]) this.typed = [this.typed[1], v];
       const e = !v.trim(); if (e !== this.empty) { this.empty = e; cx.notify(); }
-      if (this.slashClosed !== null && v !== this.slashClosed) this.slashClosed = null;
-      this.pick = 0; this.top = 0; this.wheel = 0;
-      if (slashQuery(v) !== null || argQuery(v) !== null) cx.spawn((cx) => this.loadCommands(cx));
+      if (!entered) {
+        if (this.slashClosed !== null && v !== this.slashClosed) this.slashClosed = null;
+        this.pick = 0; this.top = 0; this.wheel = 0;
+      }
+      if (slashToken(v, this.cursor()) || argQuery(v) !== null) cx.spawn((cx) => this.loadCommands(cx));
       cx.notify();
     });
     this.cmds = new Map();      // address → { at, list } of a Claude Code agent's "/" commands
@@ -299,40 +308,59 @@ export class Composer {
     } finally { this.cmdsBusy = false; }
   }
 
-  // The list to show now: { kind, query, items, pick, top, cmd } or null. `kind` "cmd": commands for "/<part>";
-  // "arg": the values of `cmd` for "/<cmd> <part>" (items are { name: value, description: label }).
-  slash() {
-    const v = this.input.value();
-    return v === this.slashClosed ? null : this.slashFor(v);
+  // Where the cursor is in the box's text; -1 with text selected. A Herdr that does not say: the end.
+  cursor() {
+    let r = null;
+    try { r = this.input.selected_range?.(); } catch { /* the end */ }
+    return !r ? this.input.value().length : r.start === r.end ? r.end : -1;
   }
 
-  slashFor(v) {
+  // The list to show now: { kind, query, items, pick, top, cmd, text, start, end } or null. `kind` "cmd": commands for
+  // "/<part>" at the cursor; "arg": the values of `cmd` for "/<cmd> <part>" (items are { name: value, description: label }).
+  // `start` to `end` of `text` is what completing replaces.
+  slash() {
+    const v = this.input.value();
+    return v === this.slashClosed ? null : this.slashFor(v, this.cursor());
+  }
+
+  slashFor(v, cursor) {
     if (!this.agent || !this.address) return null;
-    const list = this.cmds.get(this.address)?.list ?? [];
-    let kind = "cmd", query = slashQuery(v), items, cmd = null;
-    if (query !== null) items = matchCommands(list, query);
-    else {
+    const list = this.cmds.get(this.address)?.list ?? [], token = slashToken(v, cursor);
+    let kind = "cmd", { query = null, start = 0, end = v.length } = token ?? {}, items, cmd = null;
+    if (token) {
+      // The cursor inside a whole name ("/comp|act"): that name, not its first part.
+      const whole = query + /^\S*/.exec(v.slice(end))[0];
+      if (whole !== query && list.some((c) => c.name === whole)) { query = whole; end = start + 1 + whole.length; }
+      items = matchCommands(list, query);
+    } else {
       const a = argQuery(v);
       cmd = a && list.find((c) => c.name === a.name && Array.isArray(c.args) && c.args.length);
       if (!cmd) return null;
-      kind = "arg"; query = a.query;
+      kind = "arg"; query = a.query; start = v.length - query.length;
       items = matchArgs(argItems(cmd.args), query);
     }
     if (!items.length) return null;
     const pick = Math.min(this.pick, items.length - 1);
-    return { kind, query, items, pick, top: windowTop(this.top, pick, items.length), cmd };
+    return { kind, query, items, pick, top: windowTop(this.top, pick, items.length), cmd, text: v, start, end };
   }
 
-  // A command: "/<name> " (whole, and the space closes the list or opens its values). A value: "/<cmd> <value>".
+  // Replaces what was typed and nothing else. A command: "/<name>" and a space (which closes the list or opens its
+  // values), the one already there when there is one; before a line break none is needed. A value: itself.
   complete(s, item, cx) {
-    this.setText(s.kind === "arg" ? `/${s.cmd.name} ${item.name}` : `/${item.name} `);
-    this.empty = false; this.pick = 0; this.top = 0; this.wheel = 0; this.slashClosed = null;
+    const rest = s.text.slice(s.end), name = s.kind === "arg" ? item.name : `/${item.name}`;
+    const head = s.text.slice(0, s.start) + name + (s.kind === "arg" || /^\s/.test(rest) ? "" : " ");
+    const text = head + rest, at = head.length + (s.kind === "cmd" && /^[^\S\r\n]/.test(rest) ? 1 : 0);
+    this.setText(text);
+    this.input.focus?.();
+    try { this.input.set_selected_range?.({ start: at, end: at }); } catch { /* the cursor stays */ }
+    this.empty = false; this.pick = 0; this.top = 0; this.wheel = 0;
+    this.slashClosed = s.kind === "cmd" && /^[\r\n]/.test(rest) ? text : null;   // the cursor is still at the name's end
     cx?.notify?.();
   }
 
   slashKey(what, cx) {
     const s = this.slash();
-    if (!s) return;
+    if (!s) return cx.notify();   // the cursor left the word: the list goes
     if (what === "up") this.pick = Math.max(0, s.pick - 1);
     else if (what === "down") this.pick = Math.min(s.items.length - 1, s.pick + 1);
     else if (what === "complete") return this.complete(s, s.items[s.pick], cx);
@@ -490,15 +518,18 @@ export class Composer {
   async submit(cx) {
     const a = this.address, b = this;
     if (!a) return;
-    const now = b.input.value();
-    const text = withoutEnter(now, now === this.typed[1] ? this.typed[0] : this.typed[1]).replace(/\s+$/, "");
+    const now = b.input.value(), raw = withoutEnter(now, now === this.typed[1] ? this.typed[0] : this.typed[1]);
+    const text = raw.replace(/\s+$/, "");
     if (!text.trim() && !b.files.length) { b.setText(""); return; }
     // A screen command alone ("/model", "/status"): not sent; the text stays for a value to be added.
     const had = this.cmds.get(a);
     const blocked = b.files.length ? null : screenNote(had?.list, had?.screens, text);
     if (blocked) { b.setText(text); this.note = { text: blocked, bad: true }; cx.notify(); return; }
     // The list shows and the name is not whole yet: Enter completes it (a part of a name would run another command).
-    const s = text !== this.slashClosed ? this.slashFor(text) : null;
+    // The cursor before Enter's new line; a lone "/<part>" counts wherever the cursor is.
+    const at = this.cursor() - (raw === now ? 0 : 1), alone = /^\s*\/\S*$/.test(text);
+    const closed = this.slashClosed !== null && (raw === this.slashClosed || text === this.slashClosed);
+    const s = closed ? null : this.slashFor(text, at) ?? (alone ? this.slashFor(text, text.length) : null);
     if (s && !s.items.some((c) => c.name === s.query)) return this.complete(s, s.items[s.pick], cx);
     const files = b.files;
     // A quote goes first, as a pointer; a "/" command goes bare and the quote waits for the next message.

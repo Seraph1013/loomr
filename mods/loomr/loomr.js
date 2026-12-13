@@ -123,7 +123,7 @@ const tabOf = (a) => spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === 
 
 // Lead mode, the web rail's switch: the sidebar shows only the workspaces with a live Lead, and in them only the Leads and
 // their workers. Off by default; shared() outlives a restart, and the peek window reads the same value. It changes what is
-// drawn and nothing else, so turning it off brings the whole directory back with its folds. (The setting "Lead mode",
+// drawn and nothing else, so turning it off brings the whole directory back with its folds. (The setting "Quiet Lead chat",
 // `orchestrator_mode`, is another thing: it folds noise in a Lead's chat.)
 export const KEY_ORCH_MODE = "loomr.side.orchMode";
 export const orchMode = () => shared(KEY_ORCH_MODE) === true;
@@ -211,7 +211,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .tooltip(r.collapsed ? "Show workers" : "Hide workers").hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleFold(r.key); cx?.notify?.(); })
       .child(foldMark(r.count, r.collapsed));
-    return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(10).gap(9).items_center().rounded(7).text_size(g.font)
+    return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(12).gap(9).items_center().rounded(Math.floor(g.h / 2)).text_size(g.font)
       .when(g.gap > 0, (el) => el.mb(g.gap))
       .text_color(on ? t.foreground : g.kid ? t.dim : t.muted).when(on, (el) => el.bg(t.selected).font_weight(600))
       .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
@@ -232,7 +232,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
   };
   const hidden = shut ? alertMark(`sessions-${space.id}`, blockedKeys(sessions).size, t) : null;
   // The Sessions header: click folds the regular tabs away and back ("Sessions (N) ▾" / "▸").
-  const head = h_flex().id(here ? "side-sessions" : `side-sessions-${space.id}`).h(28).pl(SIDE_PL).pr(10).gap(9).items_center().rounded(7)
+  const head = h_flex().id(here ? "side-sessions" : `side-sessions-${space.id}`).h(28).pl(SIDE_PL).pr(12).gap(9).items_center().rounded(14)
     .when(squads.length > 0, (el) => el.mt(8))
     .text_size(11.5).font_semibold().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
     .tooltip(shut ? "Show sessions" : "Hide sessions")
@@ -241,7 +241,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
     .when(Boolean(hidden), (el) => el.child(hidden));
   const kids = [...list(squads, false), ...(count ? [head, ...(shut ? [] : list(sessions, true))] : [])];
   return v_flex().id(here ? "side-tabs" : `side-tabs-${space.id}`).pl(12).pt(2).pb(6).gap(SIDE_LINE.bridge)
-    .children(all.length ? kids : [div().px(10).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
+    .children(all.length ? kids : [div().px(SIDE_PL).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
 }
 
 export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "Sidebar (⌘B)")

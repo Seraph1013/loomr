@@ -1,4 +1,4 @@
-// Flockbook settings (<appHome>/flockbook/config.json) and the settings dialog (General, with Lead mode first).
+// Flockbook settings (<appHome>/flockbook/config.json) and the settings dialog (one column, Quiet Lead chat first).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
@@ -68,13 +68,13 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
   assert.equal(file, "{ orchestrator_mode: false", "a file the person broke is theirs to fix");
 });
 
-test("Lead mode is the first row in General → CHAT, on by default, and toggles in config.json", async () => {
+test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in config.json", async () => {
   file = JSON.stringify({ mine: 1 });
   await loadConfig();
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Lead mode A Lead's chat folds/);
+  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);
   assert.equal(opt(el, "orchestrator_mode", "on")._a.bg, "#selected");
   press(opt(el, "orchestrator_mode", "off"));
   await new Promise((r) => setTimeout(r, 5));
@@ -130,15 +130,19 @@ test("a change keeps the other keys and every view sees it at once", async () =>
   assert.deepEqual(JSON.parse(file), { mine: 2, remote_helper: "never" });
 });
 
-test("settings layout: General only (no Phone page or Updates); keyboard-reachable top to bottom", async () => {
+test("settings layout: one column (title and round close, sections, footer note), pill choices; keyboard-reachable top to bottom", async () => {
   await loadConfig();
   const v = new SettingsView(fakeCx());
   const el = v.render(fakeCx());
-  const side = byId(el, "set-nav");
-  assert.match(textOf(side), /^Loomr/);
-  assert.ok(byId(side, "set-nav-general"));
-  assert.equal(byId(side, "set-nav-phone"), null);
-  assert.equal(byId(side, "set-nav-updates"), null);
+  assert.equal(byId(el, "set-nav"), null, "no side column for one page");
+  assert.deepEqual([el.tag, el.kids.length], ["v", 3]);
+  const head = byId(el, "settings-head");
+  assert.equal(textOf(head), "Loomr Settings");
+  const x = byId(head, "settings-close")._a;
+  assert.deepEqual([x.size, x.rounded], [28, 14], "a round close button");
+  assert.equal(textOf(byId(el, "settings-foot")), `Saved in ${CONFIG}. Changes apply at once.`);
+  for (const n of nodes(el).filter((n) => /^set-(orchestrator_mode|text_size|status_row|remote_helper)-/.test(n._a?.id ?? ""))) assert.deepEqual([n._a.h, n._a.rounded], [26, 13], n._a.id);
+  assert.equal(nodes(el).filter((n) => n._a?.rounded === 15 && n._a.p === 2).length, 4, "each choice group is a pill around its pills");
   const pane = byId(el, "settings-root");
   assert.ok(byId(pane, "set-orchestrator_mode") && byId(pane, "set-text_size") && byId(pane, "set-status_row") && byId(pane, "set-remote_helper"));
   for (const h of ["CHAT", "OTHER MACHINES"]) assert.ok(nodes(pane).some((n) => n.kids?.[0] === h), `heading ${h}`);
@@ -249,5 +253,7 @@ test("helper on other machines, Never: the tab menu has no Remove helper", async
 test("the words: Status row names model, effort and context; Never says how to remove a helper", () => {
   const about = Object.fromEntries(SETTINGS.map((s) => [s.key, s.about]));
   assert.match(about.status_row, /^The model, effort and context above/);
+  assert.match(about.remote_helper, /installs the chat helper there/);
+  assert.doesNotMatch(about.remote_helper, /Flockbook/);
   assert.match(about.remote_helper, /To remove a helper that is already there, choose Ask first\./);
 });

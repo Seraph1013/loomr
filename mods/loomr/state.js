@@ -162,7 +162,7 @@ export function showAgentAnywhere(a) {
 }
 
 export const KEY_SETTINGS = "flockbook.settings";
-export const SETTINGS_W = 760, SETTINGS_H = 0.8;
+export const SETTINGS_W = 640, SETTINGS_H = 0.8;
 export function showSettings() {
   loadConfig();
   const open = shared(KEY_SETTINGS);

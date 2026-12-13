@@ -95,7 +95,7 @@ export function Sidebar(props) {
     return (
       <button type="button" data-terminal={id()} data-depth={p.x.depth} data-role={r().role} title={r().tip} aria-current={here(id())}
         onClick={() => { tree.pickAgent(p.repo, id()); props.onPicked?.(); }}
-        class={cn("srow h-7 text-[12.5px] max-lg:h-10", on(id()) && "on")} style={{ "padding-left": 8 + Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px" }}>
+        class={cn("srow h-7 text-[12.5px] max-lg:h-10", on(id()) && "on")} style={{ "padding-left": 12 + Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px" }}>
         <Dot led={termLed(p.x.t, byId())} />
         <span data-row-label class={cn("min-w-0 truncate", !bare() && "flex-1")}>{r().label}</span>
         <span data-row-meta class={bare() ? "m min-w-0 flex-1 truncate" : "sr-only"}>{r().meta}</span>
@@ -148,7 +148,7 @@ export function Sidebar(props) {
             </button>
             <Show when={!p.o.local}>
               <button type="button" data-rename-orch aria-label={"Rename Lead " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
-                class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
+                class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
                   active() && "[@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100")}>
                 <Pencil class="size-3" />
               </button>
@@ -182,8 +182,8 @@ export function Sidebar(props) {
           </Show>
           <Show when={!shut()}><Rows rows={p.s.sessions} repo={p.r} base={0} /></Show>
         </Show>
-        <Show when={away().length}><p data-away class="px-2 py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
-        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="px-2 py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
+        <Show when={away().length}><p data-away class="px-3 py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
+        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="px-3 py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
       </div>
     );
   };
@@ -231,7 +231,7 @@ export function Sidebar(props) {
           </div>
           <For each={tree.repos()}>{(r) => <Space r={r} />}</For>
           <Show when={tree.noOrch()}>
-            <div data-no-orch class="flex min-w-0 flex-col items-start px-2 py-1.5">
+            <div data-no-orch class="flex min-w-0 flex-col items-start px-3 py-1.5">
               <p class="text-[12px] leading-relaxed text-ink-3">No live Lead</p>
               <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>Show all workspaces</button>
             </div>
