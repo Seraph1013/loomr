@@ -25,11 +25,10 @@ export const Mono = (props) => {
   const rest = omit(props, "class");
   return <span class={cn("font-mono text-[11px] tabular-nums text-dim", props.class)} {...rest} />;
 };
-export const Count = (props) => (
-  <Show when={props.n}>
-    <span class={cn("inline-flex shrink-0 items-center gap-1.5 text-[12px] leading-none tabular-nums", props.alert ? "font-semibold text-ink" : "font-medium text-ink-3")}>
-      <Show when={props.alert}><span class="dot red" /></Show>{props.n}
-    </span>
+// The one loud mark: something waits for the human. "!" for one, "! N" for more, nothing for none.
+export const Bang = (props) => (
+  <Show when={props.n > 0}>
+    <span data-alert={props.n} role="img" aria-label={props.n + " blocked"} title={props.title ?? (props.n > 1 ? props.n + " need you" : "Needs you")} class="bang">{props.n > 1 ? "! " + props.n : "!"}</span>
   </Show>
 );
 

@@ -20,6 +20,13 @@ export function statusMark(status, t) {
   return div().size(12).m(0.5).flex_none().rounded(6).border(1.3).border_color(t.dim);
 }
 
+// The one loud mark of the sidebar: something waits for the human. "!" for one, "! N" for more; null for none.
+export function alertMark(id, n, t, tip = n > 1 ? `${n} need you` : "Needs you") {
+  if (!n) return null;
+  return div().id(`alert-${id}`).flex_none().h(16).min_w(16).px(5).flex().items_center().justify_center().rounded(8).bg(t.blocked)
+    .text_color(t.background).text_size(11).font_weight(700).tooltip(tip).child(n > 1 ? `! ${n}` : "!");
+}
+
 // Room left of the header for macOS window buttons (no title bar), else a plain margin.
 export function lightsRoom() {
   const root = layout(), w = window();

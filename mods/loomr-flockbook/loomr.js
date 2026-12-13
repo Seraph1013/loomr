@@ -68,8 +68,8 @@ export function sideTabs(t, floating = false) {
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(tabItems(tab, { agent: tabAgents(tab.id)[0] ?? null, list: tabs }), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
       .child(h_flex().w(22).flex_none().justify_center().child(statusMark(tab.status, t)))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
-        .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === "ORCH" ? t.accent : t.foreground)).child(label))
-        .when(orch && label !== "ORCH", (el) => el.child(div().id(`side-orch-${tab.id}`).flex_none().h(16).px(5).flex().items_center().rounded(4).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child("ORCH")))
+        .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === "LEAD" ? t.accent : t.foreground)).child(label))
+        .when(orch && label !== "LEAD", (el) => el.child(div().id(`side-orch-${tab.id}`).flex_none().h(16).px(5).flex().items_center().rounded(4).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child("LEAD")))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(engine))))
       .when(x, (el) => el.child(button(t, `side-close-${tab.id}`, "×", (_e, cx) => { cx?.stop_propagation?.(); closeTab(tab.id); }, 18).text_size(15)));
   };

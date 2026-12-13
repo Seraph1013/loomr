@@ -6,7 +6,7 @@ import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { linkedKids, treeRows, descendantCounts, foldTree, foldMark, sideLayout, sideSections, sessionsLabel, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP, SIDE_KID_PL } from "../../mods/loomr/pure.js";
-import { sideRows, KEY_FOLDED, KEY_SESSIONS, toggleFold } from "../../mods/loomr/loomr.js";
+import { sideRows, KEY_FOLDED, toggleFold } from "../../mods/loomr/loomr.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
 
@@ -253,9 +253,9 @@ test("sidebar with a Lead squad and a lone tab: the squad first, then Sessions (
   assert.deepEqual(all(), ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh", "side-sessions", "side-tab-naw/9"]);
   assert.equal(textOf(byId(el, "side-sessions")), "Sessions (1) ▾");
   assert.equal(textOf(byId(el, "side-tab-naw/9")), "claude · t-solo");
-  assert.equal(fake.shared[KEY_SESSIONS], undefined, "expanded with nothing stored");
+  assert.equal(fake.shared[KEY_FOLDED], undefined, "expanded with nothing stored");
   byId(el, "side-sessions")._h.on_click({}, fakeCx());
-  assert.equal(fake.shared[KEY_SESSIONS], true);
+  assert.deepEqual(fake.shared[KEY_FOLDED], ["sessions:" + fake.spaces[0].id], "folded for this workspace alone");
   el = render();
   assert.deepEqual(all(), ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh", "side-sessions"]);
   assert.equal(textOf(byId(el, "side-sessions")), "Sessions (1) ▸");

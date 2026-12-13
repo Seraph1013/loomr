@@ -1,7 +1,7 @@
 export const STREAM_LIMIT = 40, POST_LIMIT = 120, POST_CHARS = 240, SUMMARY_CHARS = 130, RECEIPT_MS = 3000, HISTORY_PAGE = 10, HISTORY_STEP = 20;
 export const ACTOR = { orchestrator: "O", worker: "W", human: "Y", system: "S" };
-export const ROLE_NAME = { orchestrator: "Orch", worker: "worker", human: "You", system: "System" };
-export const ROLE_TAG = { orchestrator: "ORCH", worker: "WORKER", human: "YOU", system: "SYS" };
+export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "You", system: "System" };
+export const ROLE_TAG = { orchestrator: "LEAD", worker: "WORKER", human: "YOU", system: "SYS" };
 export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved" };
 
 export const feedBin = (h) => `${h}/loomr/bin/loomr`;
@@ -47,24 +47,15 @@ export function scopeRepo(space, repos = []) {
 export const shownRepo = (mode, space, repos) => (mode === "project" ? scopeRepo(space, repos) : null);
 export const inScope = (threads, repo) => (repo ? threads.filter((t) => t.repo === repo) : threads);
 export const offScopeBlocked = (threads, repo) => (repo ? threads.reduce((n, t) => n + (t.repo !== repo && isPending(t) ? 1 : 0), 0) : 0);
-const isActive = (t) => !t.retired && !String(t.status).startsWith("VERIFIED");
-export const activeRepos = (threads) => [...new Set(threads.filter(isActive).map((t) => t.repo))].sort();
-export const defaultScope = (space, threads) => scopeRepo(space, activeRepos(threads));
+// Every project the feed holds, finished ones too: a workspace whose threads are all verified still has its own scope.
+export const threadRepos = (threads) => [...new Set(threads.map((t) => t.repo).filter(Boolean))].sort();
+export const defaultScope = (space, threads) => scopeRepo(space, threadRepos(threads));
 export function scopeChips(threads, picked = null) {
-  const active = new Set(), blocked = new Map();
+  const blocked = new Map();
   let allBlocked = 0;
-  for (const t of threads) {
-    if (isActive(t)) active.add(t.repo);
-    if (isPending(t)) { allBlocked++; blocked.set(t.repo, (blocked.get(t.repo) ?? 0) + 1); }
-  }
-  const repos = [...active].sort();
-  if (picked && !active.has(picked)) repos.push(picked);
+  for (const t of threads) if (isPending(t)) { allBlocked++; blocked.set(t.repo, (blocked.get(t.repo) ?? 0) + 1); }
+  const repos = [...new Set([...threadRepos(threads), ...(picked ? [picked] : [])])].sort();
   return [{ repo: null, label: "All", blocked: allBlocked }, ...repos.map((r) => ({ repo: r, label: r, blocked: blocked.get(r) ?? 0 }))];
-}
-export function nextScope(repo, spaceRepo, lastRepo = null, repos = []) {
-  if (repo) return null;
-  const ok = (r) => r && (!repos.length || repos.includes(r));
-  return ok(spaceRepo) ? spaceRepo : ok(lastRepo) ? lastRepo : undefined;
 }
 
 export const receiptOf = (ok, text, now = Date.now()) => ({ ok, text, until: now + RECEIPT_MS });
@@ -252,7 +243,7 @@ export function summaryOf(text, max = SUMMARY_CHARS) {
 export const fullPostText = (e) => (e.kind === "dispatch" ? ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)] : e.kind === "intent" ? [plain(e.title), plain(e.body)] : [plain(e.body)]).filter(Boolean).join(" · ");
 export const postText = (e) => clip(fullPostText(e), POST_CHARS);
 export const handleOf = (e) => e.terminal || String(e.author ?? "?").split(":").at(-1);
-export const postByline = (e) => (e.role === "human" ? "You" : e.role === "system" ? "System" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Orch" : `Orch ${handleOf(e)}`) : handleOf(e));
+export const postByline = (e) => (e.role === "human" ? "You" : e.role === "system" ? "System" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
 
 const THREAD_POSTS_CACHE = new WeakMap();
 export function postsOf(threads, events, limit = POST_LIMIT) {

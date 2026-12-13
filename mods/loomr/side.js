@@ -1,4 +1,4 @@
-// The "side" view: sidebar header (collapse, terminal, Resources), New tab, Workspaces with vertical Tabs for the active space (or, in Lead mode, the live Leads' squads), and Settings.
+// The "side" view: sidebar header (collapse, terminal, Resources), New tab, Workspaces with the vertical Tabs of every open one (in Lead mode, the live Leads' squads), and Settings.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, run, closeOverlay, props, shared, setShared } from "herdr";
@@ -6,9 +6,10 @@ import { theme } from "./paper.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { openMenu, spaceItems } from "./menu.js";
 import { showSettings, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING } from "./state.js";
-import { statusMark, lightsRoom, startTop } from "./top.js";
+import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
-import { sideTabs, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces } from "./loomr.js";
+import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys } from "./loomr.js";
+import { buriedNeeds } from "./pure.js";
 import { LeadNames } from "./leadname.js";
 
 const drag = dragger("y");
@@ -48,21 +49,28 @@ export class SideView {
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(Boolean(extra), (el) => el.child(extra));
 
-    // Lead mode: only the workspaces with a live Lead, each with its squads open; else every workspace, the active one open.
+    // Lead mode: only the workspaces with a live Lead, and in them its squads; else every workspace. Each folds on its own.
     const squads = orchMode() ? orchSpaces() : null;
     const list = squads ? spaces().filter((s) => squads.has(s.id)) : spaces();
+    // What waits for the human, by workspace, whatever is folded or filtered; and how much of it Lead mode leaves off screen.
+    const rows = new Map(spaces().map((s) => [s.id, sideRows(s)])), needs = new Map([...rows].map(([id, r]) => [id, blockedKeys(r)]));
+    const buried = squads ? alertMark("lead-mode", buriedNeeds(needs, squads.keys()), t, "Blocked in a hidden workspace") : null;
     const flip = (_e, cx) => { drag.cancel(cx); toggleOrchMode(); cx?.notify?.(); };
     const dragging = drag.shown;
     const lineOn = dragging && dropPlace(list, dragging) >= 0 ? dragging.target : null;
     const space = (s) => {
       const { shown, more } = tabMarks(squads ? squads.get(s.id).filter((r) => r.lead).map((r) => r.tab) : s.tabs ?? []);
-      const line = lineOn?.id === s.id ? lineOn : null;
-      return h_flex().id(`space-${s.id}`).relative().h(34).px(10).gap(9).items_center().rounded(7)
+      const line = lineOn?.id === s.id ? lineOn : null, open = isSpaceOpen(s), alert = alertMark(`space-${s.id}`, needs.get(s.id).size, t);
+      const fold = div().id(`space-${s.id}-fold`).size(18).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim)
+        .tooltip(open ? "Fold workspace" : "Unfold workspace").hover((x) => x.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); setSpaceOpen(s, !open); cx?.notify?.(); })
+        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12));
+      return h_flex().id(`space-${s.id}`).relative().h(34).pl(4).pr(10).gap(5).items_center().rounded(7)
         .bg(s.active ? t.selected : t.chrome).when(!dragging, (el) => el.hover((x) => x.bg(s.active ? t.selected : t.hover)))
         .when(dragging?.id === s.id, (el) => el.opacity(0.45))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); drag.press(s.id, e); })
         .on_mouse_move((e, cx) => { if (drag.over(s.id, e)) cx.notify?.(); })
-        .on_click(() => { if (!drag.shown) showSpace(s.id); })
+        .on_click(() => { if (drag.shown) return; if (!open) setSpaceOpen(s, true); showSpace(s.id); })
         .on_mouse_down("right", (e, cx) => {
           cx.stop_propagation();
           const was = drag.shown;
@@ -72,11 +80,13 @@ export class SideView {
         })
         .when(Boolean(line), (el) => el.child(div().id("space-drop-line").absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
           .when(line.after, (l) => l.bottom(-1.5)).when(!line.after, (l) => l.top(-1.5))))
+        .child(fold)
         .child(div().id(`space-name-${s.id}`).flex_1().min_w(0).truncate().text_size(13.5)
           .font_weight(s.active ? 600 : 500).text_color(s.active ? t.foreground : t.muted).child(s.name))
         .child(h_flex().gap(4).items_center().flex_none()
           .children(shown.map((tab) => statusMark(tab.status, t) ?? div().size(6).rounded(3).bg(t.dim)))
-          .when(more > 0, (el) => el.child(div().text_size(11).text_color(t.muted).child(`+${more}`))));
+          .when(more > 0, (el) => el.child(div().text_size(11).text_color(t.muted).child(`+${more}`)))
+          .when(Boolean(alert), (el) => el.child(alert)));
     };
 
     const inset = this.floating ? PEEK_GAP + 1 : 0;
@@ -96,11 +106,11 @@ export class SideView {
       .child(row("side-new", "plus", "New tab", openNewTab))
       .child(h_flex().mt(14).mb(2).px(10).items_center()
         .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Workspaces"))
-        .child(div().id("side-orch-mode").h(20).px(7).mr(4).flex_none().flex().items_center().rounded(10).text_size(10.5).font_weight(600)
+        .child(div().id("side-orch-mode").h(20).px(7).mr(4).flex_none().flex().gap(5).items_center().rounded(10).text_size(10.5).font_weight(600)
           .bg(squads ? t.selected : t.chrome).text_color(squads ? t.foreground : t.dim)
           .tooltip(squads ? "Show all workspaces" : "Only Leads and their workers")
           .hover((s) => s.bg(squads ? t.selected : t.hover).text_color(t.foreground))
-          .on_mouse_down("left", stop).on_click(flip).child("Lead"))
+          .on_mouse_down("left", stop).on_click(flip).child("Lead").when(Boolean(buried), (el) => el.child(buried)))
         .child(div().id("space-new").size(20).rounded(5).flex().items_center().justify_center().text_color(t.muted)
           .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => run("space.new"))
           .child(svg(icon("plus")).size(12))))
@@ -113,8 +123,7 @@ export class SideView {
           const to = d ? dropPlace(list, d) : -1;
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });
         })
-        .children(list.flatMap((s) => (squads ? [space(s), sideTabs(t, this.floating, s, squads.get(s.id), this.names)]
-          : s.active ? [space(s), sideTabs(t, this.floating, s, null, this.names)] : [space(s)])))
+        .children(list.flatMap((s) => (isSpaceOpen(s) ? [space(s), sideTabs(t, this.floating, s, (squads ?? rows).get(s.id), this.names)] : [space(s)])))
         .when(Boolean(squads) && !list.length, (el) => el.child(v_flex().id("side-no-orch").px(10).pt(6).gap(4).items_start()
           .child(div().text_size(12.5).text_color(t.muted).child("No live Lead"))
           .child(div().id("side-show-all").h(24).px(8).ml(-8).flex().items_center().rounded(6).text_size(12.5).text_color(t.foreground)

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { bareName, byline, orchNames, roleName } from "../web/src/orch.js";
-import { currentRow, leadsOf, orchOnly, placeOf, readOrchMode, readSide, rowLabel, spacesOf, writeOrchMode, writeSide } from "../web/src/rail.js";
+import { countNeeds, currentRow, isLive, leadsOf, needsOf, orchOnly, pickSpace, placeOf, readOrchMode, readSide, rowLabel, spaceOpen, spacesOf, writeOrchMode, writeSide } from "../web/src/rail.js";
 
 const T = [
   { address: "t237", agent: "antigravity" },
@@ -143,6 +143,33 @@ test("orchOnly: only workspaces with a live Lead, only the Leads and their worke
   for (const id of ["t2", "t4", "t5", "b1"]) expect(placeOf(only, id)).toBeNull();
   expect(full).toEqual(before);
   expect(orchOnly(spacesOf(terms, [])).size).toBe(0); // no Lead at all: the empty state
+});
+
+test("spaceOpen: a workspace with a live Lead, worker or session starts open, an empty one folded; the reader's choice wins and the default is not stored", () => {
+  const s = spacesOf([{ address: "a1", agent: "codex", repo: "lone" }, { address: "z1", agent: "zsh", repo: "shell" }, { address: "o", agent: "codex", repo: "led" },
+    { address: "w", agent: "codex", parent: "o", thread: "X", repo: "away" }], [{ terminal: "o", repo: "led" }]);
+  expect(["lone", "shell", "led", "away", "threads-only"].map((r) => spaceOpen(new Map(), r, s.get(r)))).toEqual([true, false, true, false, false]);
+  expect(isLive(undefined)).toBe(false);
+  const folded = pickSpace(new Map(), "led", false, s.get("led"));
+  expect([...folded]).toEqual([["led", false]]);
+  expect([spaceOpen(folded, "led", s.get("led")), spaceOpen(folded, "lone", s.get("lone"))]).toEqual([false, true]);
+  expect([...pickSpace(folded, "led", true, s.get("led"))]).toEqual([]);
+  const opened = pickSpace(folded, "threads-only", true, undefined);
+  expect([...opened]).toEqual([["led", false], ["threads-only", true]]);
+  expect(spaceOpen(opened, "threads-only", undefined)).toBe(true);
+  expect([...folded]).toEqual([["led", false]]); // the old choice is left as it was
+});
+
+test("needsOf / countNeeds: blocked threads and blocked agents by workspace, one waiting twice counts once; Lead mode's hidden ones", () => {
+  const terms = [{ address: "o", agent: "codex", repo: "a" }, { address: "w1", agent: "codex", parent: "o", thread: "A1", repo: "a", status: "blocked" }, { address: "w2", agent: "codex", parent: "o", thread: "B1", repo: "b", status: "working" },
+    { address: "s1", agent: "codex", repo: "a", status: "blocked" }, { address: "s2", agent: "codex", repo: "c", status: "blocked" }, { address: "s3", agent: "codex", repo: "c", status: "working" }];
+  const threads = [{ thread: "A1", repo: "a", status: "BLOCKED:needs_input" }, { thread: "A2", repo: "a", status: "OPEN" }, { thread: "B1", repo: "b", status: "BLOCKED:awaiting_approval" }, { thread: "B2", repo: "b", status: "BLOCKED:needs_input" }];
+  const all = spacesOf(terms, [{ terminal: "o", repo: "a" }]), needs = needsOf(all, new Map(threads.map((t) => [t.thread, t])));
+  expect(Object.fromEntries([...needs].map(([r, k]) => [r, [...k].sort()]))).toEqual({ a: ["A1", "B1", "s1"], b: ["B1", "B2"], c: ["s2"] });
+  expect(countNeeds(needs)).toBe(5);
+  expect(countNeeds(needs, orchOnly(all).keys())).toBe(2); // B2 and s2; B1's worker is on screen under its Lead
+  expect(countNeeds(needs, ["a", "b", "c"])).toBe(0);
+  expect(countNeeds(needsOf(new Map(), new Map()))).toBe(0);
 });
 
 test("readOrchMode / writeOrchMode: off by default and on junk; the choice survives a reload", () => {

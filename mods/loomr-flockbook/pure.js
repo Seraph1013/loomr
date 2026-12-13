@@ -77,7 +77,7 @@ export function agentTitle(a, k, { orchestrator = false, space = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [k?.name, a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
     ?? realName(String(k?.cwd ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
-    ?? (orchestrator ? "ORCH" : a?.program?.name ?? a?.app ?? "Agent");
+    ?? (orchestrator ? "LEAD" : a?.program?.name ?? a?.app ?? "Agent");
 }
 export const tabTitle = (tab, lead, k, opts) => (tab.named && realName(tab.name, [lead?.program?.name, lead?.app])) || (lead ? agentTitle(lead, k, opts) : tab.name);
 export const orchestratorFirst = (tabs, isOrch) => [...tabs.filter(isOrch), ...tabs.filter((t) => !isOrch(t))];

@@ -570,12 +570,9 @@ test("the window open or closed: the rendered chat is the same, and the input ke
   assert.equal(R.openFrame() !== null, true, "the window counts as open");
   assert.deepEqual(geo((await chatTree()).root), closed, "nothing in the chat moves or grows for the window");
   // The input's own sizes: INPUT_GUESS is about this input. A change here (more padding, a taller row) must
-  // measure the input again and check INPUT_GUESS.
+  // measure the input again and check INPUT_GUESS. No status row here (no tags): with one it is 28 taller.
   assert.deepEqual(geo(byId((await chatTree()).root, "composer-size")), [
     "composer-size/composer px=16 pt=6 pb=14 gap=6",
-    "composer-size/composer/tags gap=5 max_w=800",
-    "composer-size/composer/tags/h px=8 h=22 gap=4 border=1",
-    "composer-size/composer/tags/h/div max_w=220",
     "composer-size/composer/box px=12 pt=10 pb=8 gap=6 border=1 max_w=800",
     "composer-size/composer/box/h gap=8",
     "composer-size/composer/box/h/attach size=28",

@@ -4,7 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { Composer, tagsFor, shortPath, quoted, withFiles, slashQuery, matchCommands, screenNote, argItems, matchArgs } from "../../mods/loomr/composer.js";
+import { Composer, tagsFor, quoted, withFiles, slashQuery, matchCommands, screenNote, argItems, matchArgs } from "../../mods/loomr/composer.js";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { forgetCommands } from "../../mods/loomr/sidecar.js";
 
@@ -33,12 +33,6 @@ beforeEach(() => {
   };
 });
 
-test("shortPath keeps the folder's last part; home is ~", () => {
-  assert.equal(shortPath("/home/test/w/app"), "app");
-  assert.equal(shortPath("/a/b/c/d/e/"), "e");
-  assert.equal(shortPath("/home/test"), "~");
-});
-
 test("files are named in the text, quoted when needed", () => {
   assert.equal(quoted("/tmp/a.png"), "/tmp/a.png");
   assert.equal(quoted("/tmp/my shot.png"), "'/tmp/my shot.png'");
@@ -47,14 +41,25 @@ test("files are named in the text, quoted when needed", () => {
   assert.equal(withFiles("look", []), "look");
 });
 
-test("tags: the sidecar's, then folder, branch and agent name", () => {
+test("tags: the sidecar's model, effort and context, nothing else", () => {
   const tags = tagsFor(fake.agents[0], statusLine);
-  assert.deepEqual(tags.map((t) => t.text), ["Opus 5.5", "high", "ctx 84%", "$0.42 est.", "app", "feat/login", "api"]);
-  const dup = { tags: [...statusLine.tags, { kind: "own", text: "Opus 5.5 · high" }, { kind: "own", text: "…/app" }, { kind: "model", text: "api" }] };
-  assert.deepEqual(tagsFor(fake.agents[0], dup).map((t) => t.text), ["Opus 5.5", "high", "ctx 84%", "$0.42 est.", "api", "app", "feat/login"],
-    "the sidecar's own tags are left out, and a text shows once");
-  assert.equal(tags[2].warn, true);
-  assert.deepEqual(tagsFor(fake.agents[1], null).map((t) => t.kind), ["agent"]);
+  assert.deepEqual(tags, [{ kind: "model", text: "Opus 5.5", warn: false }, { kind: "effort", text: "high", warn: false }, { kind: "context", text: "ctx 84%", warn: true }]);
+  const more = { tags: [...statusLine.tags, { kind: "own", text: "Opus 5.5 · high" }, { kind: "cwd", text: "app" }, { kind: "branch", text: "main" }, { kind: "agent", text: "api" }, { kind: "model", text: "high" }, { kind: "model", text: "" }] };
+  assert.deepEqual(tagsFor(fake.agents[0], more), tags, "no folder, branch, agent or cost, and a text shows once");
+  assert.deepEqual(tagsFor(fake.agents[1], null), []);
+  assert.deepEqual(tagsFor(null, statusLine), []);
+});
+
+test("no tags: no empty row; the branch by the send button is read from the pane, with or without them", async () => {
+  const cx = fakeCx(), c = new Composer(cx);
+  const draw = (a) => c.render(a, THEME);
+  c.box(fake.agents[0]); c.box(fake.agents[1]);
+  assert.equal(byId(draw(fake.agents[0]), "tags"), null, "before the sidecar has answered");
+  assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
+  await c.pollStatus(cx);
+  assert.equal(byId(draw(fake.agents[0]), "tags").kids.length, 3);
+  assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
+  assert.equal(byId(draw(fake.agents[1]), "branch"), null, "a pane with no branch names none");
 });
 
 test("status is read for the shown agent and drawn as tags", async () => {
@@ -62,7 +67,7 @@ test("status is read for the shown agent and drawn as tags", async () => {
   c.box(fake.agents[0]);
   await c.pollStatus(cx);
   const el = c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` }));
-  assert.match(textOf(byId(el, "tags")), /Opus 5\.5.*ctx 84%.*feat\/login.*api/);
+  assert.match(textOf(byId(el, "tags")), /^Opus 5\.5 high ctx 84%$/);
   assert.deepEqual(log.exec[0][1].slice(0, 3), ["status", "--terminal", "t1"]);
 });
 

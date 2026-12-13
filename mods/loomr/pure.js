@@ -181,6 +181,20 @@ export function sideSections(rows) {
   }
   return { squads, sessions, count: sessions.filter((r) => (r.depth ?? 0) === 0).length };
 }
+// A workspace's fold in the sidebar: the person's own choice (`picks`: space id → open?), else open while it has a live tab.
+export const hasTabs = (space) => (space?.tabs ?? []).some((x) => !x.settled);
+export const spaceOpen = (picks, space) => picks?.[space.id] ?? hasTabs(space);
+// `picks` with `space` open or folded: a choice that is the default again is forgotten, and so is one for a space that is gone.
+export function pickSpace(picks, space, open, spaces) {
+  const ids = new Set(spaces.map((s) => s.id)), out = Object.fromEntries(Object.entries(picks ?? {}).filter(([id]) => id !== space.id && ids.has(id)));
+  return open === hasTabs(space) ? out : { ...out, [space.id]: open };
+}
+// Lead mode: how many blocked rows its filter hides. `needs`: space id → the keys of its blocked rows; `shown`: the space ids
+// on screen. A worker that also sits under a shown Lead is not hidden.
+export function buriedNeeds(needs, shown) {
+  const seen = new Set([...shown].flatMap((id) => [...(needs.get(id) ?? [])]));
+  return new Set([...needs.values()].flatMap((keys) => [...keys]).filter((k) => !seen.has(k))).size;
+}
 // A row that runs no agent (a shell, a plain program): Lead mode leaves it out, as the web rail does.
 export const shellLike = (agent, term) => { const app = term?.agent ?? agent?.program?.key; return app ? SHELLS.has(app) : !agent; };
 export const sessionsLabel = (n, collapsed = false) => `Sessions (${n}) ${collapsed ? "▸" : "▾"}`;
@@ -216,11 +230,12 @@ export function linkedKids(have, terms = []) {
 }
 
 // For each row of `treeRows`: how many rows sit under it (every deeper row before the next row at its depth or less).
-export function descendantCounts(rows) {
+// `is`: counts only the rows it holds for.
+export function descendantCounts(rows, is = () => true) {
   const depth = (r) => r?.depth ?? 0;
   return rows.map((r, i) => {
     let n = 0;
-    for (let j = i + 1; j < rows.length && depth(rows[j]) > depth(r); j++) n++;
+    for (let j = i + 1; j < rows.length && depth(rows[j]) > depth(r); j++) if (is(rows[j])) n++;
     return n;
   });
 }

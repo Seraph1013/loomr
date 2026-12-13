@@ -7,7 +7,7 @@ import {
   snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine,
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, statusLed,
-  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, nextScope, receiptOf, liveReceipt, okrTab, okrSummary,
+  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt, okrTab, okrSummary,
   looseLine, okrState, okrEmpty, openTarget, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark,
 } from "./panel.js";
 
@@ -28,7 +28,7 @@ const divided = (items, render) => items.flatMap((x, i) => (i ? [div().mx(18).h(
 
 export default class Spec01Panel extends View {
   init(_props, cx) {
-    this.tab = "pending"; this.repo = null; this.lastRepo = null; this.scopeOpen = false; this.spaceKey = undefined;
+    this.tab = "pending"; this.repo = null; this.scopeOpen = false; this.spaceKey = undefined;
     this.threads = []; this.events = new Map(); this.dataRev = 0; this.viewCache = null; this.streamCache = null; this.streamLimit = 25; this.streamKey = ""; this.showDormant = false;
     this.historyLimits = new Map(); this.loadingThreads = new Set();
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
@@ -203,11 +203,8 @@ export default class Spec01Panel extends View {
       this.loadingThreads.delete(threadId); cx.notify();
     });
   }
-  pickScope(repo, cx) { if (repo) this.lastRepo = repo; this.repo = repo; this.scopeOpen = false; cx.notify(); }
-  switchScope(peer, hasRepos, cx) {
-    if (peer !== undefined) { if (this.repo) this.lastRepo = this.repo; this.repo = peer; this.scopeOpen = false; cx.notify(); }
-    else if (hasRepos) { this.scopeOpen = !this.scopeOpen; cx.notify(); }
-  }
+  pickScope(repo, cx) { this.repo = repo; this.scopeOpen = false; cx.notify(); }
+  toggleScope(cx) { this.scopeOpen = !this.scopeOpen; cx.notify(); }
   send(id, cx) { const i = this.inputs.get(id); return this.answer(id, i?.value() ?? "", cx, i); }
 
   answer(id, text, cx, input = null) {
@@ -481,13 +478,14 @@ export default class Spec01Panel extends View {
     return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(24).text_size(12).font_family(MONO).text_color(INK.dim).child(l);
   }
 
-  scopeControl(spaceRepo, chips) {
-    const now = Date.now(), repos = chips.slice(1).map((c) => c.repo), peer = nextScope(this.repo, spaceRepo, this.lastRepo, repos);
-    const offBlocked = offScopeBlocked(this.threads.filter((t) => !(this.snoozed[t.thread] > now)), this.repo), showMore = repos.length > 1 || (repos.length === 1 && peer === undefined);
-    const tip = peer !== undefined ? (peer ? "Switch to " + peer : "Switch to All") : (repos.length ? "Pick a project" : "All projects");
-    return h_flex().flex_none().items_center().gap(2).mr(-4)
-      .child(h_flex().id("scope-toggle").h(28).px(8).gap(4).items_center().rounded(14).text_color(INK.muted).when(peer !== undefined || repos.length > 0, (el) => el.cursor_pointer().hover((s) => s.bg(INK.hover).text_color(INK.foreground))).tooltip(tip).on_click((_e, cx) => this.switchScope(peer, repos.length > 0, cx)).child(div().max_w(92).truncate().text_size(12).child(this.repo ?? "All")).when(offBlocked > 0, (el) => el.child(txt("+" + offBlocked, 10.5, tinted() ? INK.blocked : INK.dim).font_medium())))
-      .when(showMore, (el) => el.child(flexCenter().id("scope-more").size(24).rounded(12).cursor_pointer().text_size(10).text_color(this.scopeOpen ? INK.foreground : INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip("Switch project").on_click((_e, cx) => { this.scopeOpen = !this.scopeOpen; cx.notify(); }).child(this.scopeOpen ? "▴" : "▾")));
+  // "<project> ▾": a menu button, and only that. It opens and closes the drawer; the drawer's chips pick the scope.
+  scopeControl() {
+    const now = Date.now(), open = this.scopeOpen, offBlocked = offScopeBlocked(this.threads.filter((t) => !(this.snoozed[t.thread] > now)), this.repo);
+    return h_flex().id("scope-toggle").flex_none().h(28).px(8).mr(-4).gap(4).items_center().rounded(14).cursor_pointer().text_color(open ? INK.foreground : INK.muted)
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? "Close project list" : "Pick a project").on_click((_e, cx) => this.toggleScope(cx))
+      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? "All"))
+      .when(offBlocked > 0, (el) => el.child(txt("+" + offBlocked, 10.5, tinted() ? INK.blocked : INK.dim).font_medium()))
+      .child(txt(open ? "▴" : "▾", 10, open ? INK.foreground : INK.dim));
   }
 
   scopeDrawer(chips) {
@@ -644,11 +642,11 @@ export default class Spec01Panel extends View {
         return snz ? { ...c, blocked: Math.max(0, c.blocked - snz) } : c;
       });
       const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length;
-      this.viewCache = { key: vkey, spaceRepo: defaultScope(space, this.threads), chips, threads, view, pending };
+      this.viewCache = { key: vkey, chips, threads, view, pending };
     }
-    const { spaceRepo, chips, threads, view, pending } = this.viewCache, notice = this.error ? { ok: false, text: "Feed read failed · " + this.error } : liveReceipt(this.receipt, now);
+    const { chips, threads, view, pending } = this.viewCache, notice = this.error ? { ok: false, text: "Feed read failed · " + this.error } : liveReceipt(this.receipt, now);
     const head = clean
-      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "Inbox", pending, pending > 0)).child(this.cleanTab("stream", "Threads")).child(div().flex_1()).child(this.scopeControl(spaceRepo, chips))
+      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "Inbox", pending, pending > 0)).child(this.cleanTab("stream", "Threads")).child(div().flex_1()).child(this.scopeControl())
       : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", "Threads", INK.working))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
     return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
       .child(head)

@@ -6,8 +6,8 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { KEY_ORCH_MODE, KEY_FOLDED, KEY_SESSIONS } from "../../mods/loomr/loomr.js";
-import { shellLike } from "../../mods/loomr/pure.js";
+import { KEY_ORCH_MODE, KEY_FOLDED, KEY_SPACES, KEY_LEAD_SPACES } from "../../mods/loomr/loomr.js";
+import { shellLike, spaceOpen, pickSpace, buriedNeeds, descendantCounts } from "../../mods/loomr/pure.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
 
@@ -36,7 +36,7 @@ beforeEach(() => {
 const render = () => new SideView(fakeCx()).render(fakeCx());
 const click = (id) => { const cx = { ...fakeCx(), stop_propagation() {} }; byId(render(), id)._h.on_click({}, cx); };
 // Every workspace, tab, agent and section row on screen, top to bottom.
-const ROW = /^(space-(?!new$|name-|drop-)|side-tab-|side-agent-|side-sessions$)/;
+const ROW = /^(space-(?!new$|name-|drop-)|side-tab-|side-agent-|side-sessions(-|$))/;
 function rows(el = render()) {
   const out = [];
   const walk = (e) => { if (!e || typeof e !== "object") return; const id = e._a?.id;
@@ -45,7 +45,9 @@ function rows(el = render()) {
   walk(el);
   return out;
 }
-const FULL = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "side-agent-sh1", "side-sessions", "side-tab-n3", "space-wt", "space-red", "space-rb", "space-sh"];
+const FULL = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "side-agent-sh1", "side-sessions", "side-tab-n3",
+  "space-wt", "side-sessions-wt", "side-tab-w1", "space-red", "side-sessions-red", "side-tab-r1",
+  "space-rb", "side-tab-b1", "side-tab-b2", "side-sessions-rb", "side-tab-b3", "space-sh", "side-sessions-sh", "side-tab-s1"];
 const NARROW = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "space-rb", "side-tab-b1", "side-tab-b2"];
 
 test("off by default: the switch is there, quiet, and every workspace shows", () => {
@@ -75,13 +77,107 @@ test("it is kept in shared(), which outlives a restart: a new view, docked or pe
 });
 
 test("off again: the whole directory is back, with the folds it had", () => {
-  fake.shared[KEY_SESSIONS] = true; fake.shared[KEY_FOLDED] = [];
+  click("side-sessions"); click("space-rb-fold");
   const before = rows();
+  assert.ok(!before.includes("side-tab-n3") && !before.includes("side-tab-b1"));
   click("side-orch-mode"); assert.deepEqual(rows(), NARROW);
   click("side-orch-mode");
   assert.equal(fake.shared[KEY_ORCH_MODE], false);
   assert.deepEqual(rows(), before);
-  assert.deepEqual([fake.shared[KEY_SESSIONS], fake.shared[KEY_FOLDED]], [true, []]);
+  assert.deepEqual([fake.shared[KEY_SPACES], fake.shared[KEY_FOLDED]], [{ rb: false }, ["sessions:naw"]]);
+});
+
+test("a workspace with live tabs starts open, an empty one folded; each folds on its own, and the choice is kept", () => {
+  fake.spaces.push(space("void", { index: 6, name: "void", active: false, tabs: [tb("v1", 1, { settled: true })] }));
+  const of = (id, list = rows()) => { const i = list.indexOf(id), rest = list.slice(i + 1), n = rest.findIndex((r) => r.startsWith("space-")); return rest.slice(0, n < 0 ? undefined : n); };
+  assert.deepEqual(of("space-rb"), ["side-tab-b1", "side-tab-b2", "side-sessions-rb", "side-tab-b3"], "not shown, yet open");
+  assert.equal(byId(render(), "side-tabs-void"), null, "no live tab: folded");
+  click("space-rb-fold"); click("space-naw-fold"); click("space-void-fold");
+  assert.deepEqual(fake.shared[KEY_SPACES], { rb: false, naw: false, void: true });
+  assert.deepEqual([of("space-rb"), of("space-naw")], [[], []], "the shown workspace folds too");
+  assert.match(textOf(byId(render(), "side-tabs-void")), /No tabs in this space/);
+  assert.deepEqual(log.run, [], "the arrow selects nothing");
+  click("space-rb-fold"); click("space-void-fold");
+  assert.deepEqual(fake.shared[KEY_SPACES], { naw: false }, "back at the default: nothing to remember");
+  assert.deepEqual(rows().filter((r) => r.startsWith("side-tab-b")), ["side-tab-b1", "side-tab-b2", "side-tab-b3"]);
+  // The name of a folded workspace goes to it and shows what is in it; that of an open one only goes there.
+  click("space-naw");
+  assert.deepEqual([fake.shared[KEY_SPACES], log.run[0]], [{}, ["space.select", { id: "naw" }]]);
+  click("space-naw");
+  assert.deepEqual(fake.shared[KEY_SPACES], {});
+});
+
+test("Lead mode folds its workspaces too, and neither mode's folds touch the other's", () => {
+  click("space-red-fold"); click("side-orch-mode");
+  assert.deepEqual(rows(), NARROW);
+  click("space-naw-fold");
+  assert.deepEqual(rows(), ["space-naw", "space-rb", "side-tab-b1", "side-tab-b2"]);
+  assert.deepEqual([fake.shared[KEY_SPACES], fake.shared[KEY_LEAD_SPACES]], [{ red: false }, { naw: false }]);
+  click("side-orch-mode");
+  assert.ok(rows().includes("side-tab-n1") && !rows().includes("side-tab-r1"));
+  click("side-orch-mode"); click("space-naw-fold");
+  assert.deepEqual(rows(), NARROW);
+});
+
+const badge = (id, el = render()) => { const b = byId(el, `alert-${id}`); return b ? textOf(b) : null; };
+const block = (...ids) => { fake.agents = fake.agents.map((a) => (ids.includes(a.address) ? { ...a, status: "blocked" } : a)); };
+
+test("a blocked row ends in a red !, its workspace carries the count; working and idle rows stay quiet", () => {
+  block("hc:w1", "hc:w2");
+  const el = render();
+  assert.deepEqual(["side-tab-n2", "side-agent-w2", "side-tab-r1"].map((id) => badge(id, el)), ["!", "!", "!"]);
+  assert.deepEqual(["side-tab-n1", "side-tab-n3", "side-tab-b1", "side-agent-sh1"].map((id) => badge(id, el)), [null, null, null, null]);
+  assert.deepEqual(["naw", "wt", "red", "rb", "sh"].map((id) => badge("space-" + id, el)), ["! 2", "!", "!", null, null]);
+  const mark = byId(el, "alert-side-tab-n2");
+  assert.deepEqual([mark._a.bg, mark._a.text_color], ["#blocked", "#background"]);
+  // On the right: only the fold arrow comes after it.
+  assert.equal(byId(el, "side-tab-n2").kids.at(-1), mark);
+  click("space-naw-fold");
+  assert.equal(badge("space-naw"), "! 2", "folded: the count stays");
+  assert.equal(badge("side-tab-n2"), null);
+});
+
+test("a fold answers for the blocked rows it hides: a Lead for its workers, Sessions for its tabs", () => {
+  block("hc:w1", "hc:w2", "hc:solo");
+  assert.deepEqual([badge("side-tab-n1"), badge("sessions-naw")], [null, null], "open: each row says it itself");
+  click("side-tab-n1-fold"); click("side-sessions");
+  assert.deepEqual([badge("side-tab-n1"), badge("sessions-naw"), badge("space-naw")], ["! 2", "!", "! 3"]);
+  block("hc:o1");
+  assert.equal(badge("side-tab-n1"), "! 3", "the Lead itself and what it hides");
+  click("side-sessions-rb");
+  assert.ok(rows().includes("side-sessions-rb") && !rows().includes("side-tab-b3") && !rows().includes("side-tab-n3"), "each workspace folds its own Sessions");
+  click("side-sessions");
+  assert.ok(rows().includes("side-tab-n3") && !rows().includes("side-tab-b3"));
+});
+
+test("a tab's status that covers a blocked worker in it is not counted as the Lead's own", () => {
+  fake.agents = fake.agents.map((a) => (a.address === "hc:w1" ? { ...a, status: "blocked", tab: "n1" } : a));
+  fake.spaces[0].tabs = fake.spaces[0].tabs.filter((x) => x.id !== "n2").map((x) => (x.id === "n1" ? { ...x, status: "blocked" } : x));
+  assert.equal(badge("space-naw"), "!");
+  assert.equal(badge("side-tab-n1"), null);
+});
+
+test("the Lead switch shows ! while Lead mode hides a blocked workspace, and only then", () => {
+  assert.equal(badge("lead-mode"), null, "off: nothing is hidden");
+  click("side-orch-mode");
+  assert.equal(badge("lead-mode"), "!", "red's question");
+  assert.equal(textOf(byId(render(), "side-orch-mode")), "Lead !");
+  block("hc:w2");
+  assert.equal(badge("lead-mode"), "!", "w2's own space is hidden, but its row is on screen under its Lead");
+  block("hc:w2", "hc:solo2");
+  assert.equal(badge("space-rb"), "!", "a session Lead mode leaves out still counts on its workspace");
+  fake.agents = fake.agents.filter((a) => a.address !== "hc:ask"); fake.spaces = fake.spaces.filter((s) => s.id !== "red");
+  assert.equal(badge("lead-mode"), null);
+});
+
+test("the pure parts: space folds, hidden needs, counts under a row", () => {
+  const live = { id: "a", tabs: [{ settled: false }] }, empty = { id: "b", tabs: [{ settled: true }] }, all = [live, empty];
+  assert.deepEqual([spaceOpen(undefined, live), spaceOpen({}, empty), spaceOpen({ a: false }, live), spaceOpen({ b: true }, empty)], [true, false, false, true]);
+  assert.deepEqual(pickSpace({ gone: true }, live, false, all), { a: false }, "a space that is gone is forgotten");
+  assert.deepEqual(pickSpace({ a: false, b: true }, live, true, all), { b: true });
+  const needs = new Map([["a", new Set(["x", "y"])], ["b", new Set(["y", "z"])], ["c", new Set(["z"])]]);
+  assert.deepEqual([buriedNeeds(needs, ["a"]), buriedNeeds(needs, []), buriedNeeds(needs, ["a", "b", "c"])], [1, 3, 0]);
+  assert.deepEqual(descendantCounts([{ depth: 0 }, { depth: 1, red: true }, { depth: 2, red: true }, { depth: 1 }], (r) => r.red), [2, 1, 0, 0]);
 });
 
 test("no live Lead: one quiet line and a way back to everything", () => {

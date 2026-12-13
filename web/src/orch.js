@@ -28,9 +28,9 @@ export const orchNames = (list = []) => {
 export const sharedKind = (list = []) => (new Set(list.map(orchKind)).size === 1 ? orchKind(list[0]) : null);
 // A name without the kind the header already says.
 export const bareName = (name, kind) => name.replace(kind === "Lead" ? /^Lead (· )?/ : kind ? /^Session · / : "", "");
-// A thread event's author, as panel.js names it but with the lead called Lead.
-export const roleName = (role) => (role === "orchestrator" ? "Lead" : ROLE_NAME[role] ?? role);
-export const byline = (e) => (e.role === "orchestrator" ? postByline(e).replace(/^Orch\b/, "Lead") : postByline(e));
+// A thread event's author, as panel.js names it.
+export const roleName = (role) => ROLE_NAME[role] ?? role;
+export { postByline as byline };
 export const orchKey = (repo) => "loomr.orch." + repo;
 
 // The list arrives Lead-first (leadsOf); keep the one in use (or the remembered one) while it stays live, else take the first.

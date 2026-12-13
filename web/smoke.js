@@ -12,7 +12,7 @@
 // labelled Lead; beta's lone agent (t4) is a plain session too. The Chat tab reads /api/orch/list, polls
 // /api/orch/feed (ETag 304s) for the faked flockbook-modfeed rows, folds quiet chips, sends via /api/orch/send (hc send) and
 // switches capsules; a second server whose hc lists no orchestrator proves the fallback to the local /api/chat/* session.
-// Lead mode runs on its own server and feed copy, where beta (no Lead) holds a blocked thread.
+// Lead mode runs on its own server and feed copy, where beta (no Lead) holds a blocked thread and gamma has a thread but no agent.
 // Chat pending cards run on a third server and feed copy (alpha: three blocked threads, beta: one): the Inbox's cards inside the
 // chat flow, the chat's own project only, side by side in one swipeable lane, gone from Chat and Inbox at once when settled.
 // Pictures: the faked modfeed has `picture` (feed --pictures rows carry pics, `picture` writes real PNGs), so row thumbnails
@@ -197,6 +197,7 @@ await feed(["post", "--repo", "beta", "--thread", "BETA-ASK", "--title", "beta �
 await feed(["reply", "BETA-ASK", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", "发", "--option", "不发", "--recommend", "发", "-"], "要不要发？", { FEED_FILE: fileOrch }, execOrch);
 setRole(fileOrch, "S-guard", true, { terminal: "t1", agent: "antigravity", repo: "alpha" });
 const serverOrch = serve({ port: 0, env: { ...serveEnv, FEED_FILE: fileOrch }, exec: execOrch, chat });
+await feed(["post", "--repo", "gamma", "--thread", "GAMMA-IDEA", "--title", "gamma has no agent yet"], "later", { FEED_FILE: fileOrch }, execOrch);
 const baseOrch = "http://127.0.0.1:" + serverOrch.port;
 
 // The Chat's pending lane: a copy of the same feed with a third blocked thread in alpha and one in beta; its sends are kept apart.
@@ -389,7 +390,8 @@ async function assertLongDecisionGeometry(page, threadId, attr = "data-pending-c
   if (bad.length) throw new Error(bad.join("; "));
 }
 
-// Ink only: every rendered colour is a grey step (paper, ink, hairlines); the one hue allowed is a tiny red / green status dot.
+// Ink only: every rendered colour is a grey step (paper, ink, hairlines); the hues allowed are a tiny red / green status dot and the
+// red "!" badge of what waits for the human (.bang: at most 16px tall and 34px wide).
 // Each computed colour is normalised through a 1×1 canvas (so oklch / color-mix / rgba all compare the same way).
 async function assertInkOnly(page, where = "") {
   const bad = await page.evaluate(() => {
@@ -415,7 +417,8 @@ async function assertInkOnly(page, where = "") {
           if (a < 26 || spread <= 24) continue;
           const hue = hueOf([r, g, b]), blue = hue >= 170 && hue <= 290;
           const dot = prop === "background" && el.matches(DOT) && !blue && el.getBoundingClientRect().width <= 10;
-          if (dot) continue;
+          const box = el.getBoundingClientRect(), bang = prop === "background" && el.matches(".bang[data-alert]") && (hue >= 340 || hue <= 10) && box.height <= 16 && box.width <= 34;
+          if (dot || bang) continue;
           const name = el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".") : "");
           issues.add((blue ? "BLUE " : "hue ") + prop + " " + c + " on " + name);
         }
@@ -532,7 +535,7 @@ try {
     if ((await orchRow.getAttribute("data-orch-terminal")) !== "t1" || !(await orchRow.getAttribute("title"))?.includes("t1")) throw new Error("Lead row lost its t1 tooltip");
     if (await rail.locator('[data-terminal="t1"]').count()) throw new Error("the active Lead t1 is rendered again as a tree row");
     const roles = await rail.locator("[data-terminal]").evaluateAll((els) => els.map((e) => [e.dataset.terminal, e.dataset.depth, e.dataset.role]));
-    const want = [["t9", "1", "Worker"], ["t8", "2", "Session"], ["t6", "1", "Worker"], ["t7", "1", "Worker"], ["t2", "0", "Session"], ["t2qm", "0", "Session"], ["t11", "0", "Session"]];
+    const want = [["t9", "1", "Worker"], ["t8", "2", "Session"], ["t6", "1", "Worker"], ["t7", "1", "Worker"], ["t2", "0", "Session"], ["t2qm", "0", "Session"], ["t11", "0", "Session"], ["t4", "0", "Session"]];
     if (JSON.stringify(roles) !== JSON.stringify(want)) throw new Error("rail rows " + JSON.stringify(roles));
     const row = (t) => rail.locator(`[data-terminal="${t}"]`);
     if ((await row("t9").locator("[data-row-label]").innerText()).trim() !== "React + Vite 重做工作台：统一顶栏与三栏节奏、消除重复项目选择器") throw new Error("t9 should read its thread title");
@@ -964,6 +967,8 @@ try {
     await page.getByRole("button", { name: /Show shell/ }).click();
     await page.locator('[data-terminal="t5"]').waitFor();
     if ((await page.locator('[data-terminal="t5"]').innerText()).replace(/\s+/g, " ").trim() !== "Shell zsh") throw new Error("shell row should read Shell zsh");
+    await page.locator('[data-space="beta"]').click(); // live, so open already: the first click folds it, the second opens and scopes to it
+    await page.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await page.locator('[data-space="beta"]').click();
     const pane = page.locator('section[aria-label="Lead chat"]');
     await page.locator('[data-folder="beta"] [data-terminal="t4"][data-role="Session"][aria-current="true"]').waitFor();
@@ -1001,7 +1006,7 @@ try {
   };
   const tree = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   const rail = tree.locator(RAIL), gone = (s) => rail.locator(s).waitFor({ state: "detached" });
-  await step("rail: first page under All Workspaces opens the Chat's workspace by itself; nothing ever hangs below All", async () => {
+  await step("rail: first page under All Workspaces has every live workspace open; nothing ever hangs below All", async () => {
     await rail.locator('[data-folder="alpha"] [data-orchestrator][data-orch-terminal="t1"]').waitFor();
     const at = () => rail.evaluate((el) => ({
       rows: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.getAttribute("aria-expanded") ?? "-")).join(" "),
@@ -1009,7 +1014,7 @@ try {
       below: el.querySelector('[data-space="*"]').nextElementSibling.textContent.trim(),
     }));
     let m = await at();
-    if (m.rows !== "*:- alpha:true beta:false" || m.stray || !m.below.startsWith("Workspaces")) throw new Error("first page " + JSON.stringify(m));
+    if (m.rows !== "*:- alpha:true beta:true" || m.stray || !m.below.startsWith("Workspaces")) throw new Error("first page " + JSON.stringify(m));
     await greyIs(tree, "*", "first page");
     if (Number(await rail.locator('[data-space="alpha"]').evaluate((e) => getComputedStyle(e).fontWeight)) < 600) throw new Error("an open workspace title is not bold");
     await tree.screenshot({ path: join(out, "rail-all-light.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
@@ -1036,8 +1041,8 @@ try {
     await tree.locator('[data-chat-mode="herdr"][data-orch="t1"]').waitFor();
     await greyIs(tree, "t1", "back on t1");
   });
-  await step("rail: Lead folds its 4 workers alone; folded over a blocked one the red dot moves onto the fold button", async () => {
-    const fold = rail.locator('[data-fold="orch:t1"]'), alarm = fold.locator("[data-alarm]");
+  await step("rail: Lead folds its 4 workers alone; folded over blocked ones the red ! badge moves onto the fold button", async () => {
+    const fold = rail.locator('[data-fold="orch:t1"]'), alarm = fold.locator("[data-alert]");
     if ((await fold.innerText()).trim() !== "4") throw new Error("count reads " + (await fold.innerText()));
     if (await alarm.count()) throw new Error("alarm shown while the blocked rows are visible");
     await fold.click();
@@ -1077,6 +1082,9 @@ try {
     await rail.locator('[data-folder="alpha"]').waitFor();
     if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("opening alpha did not scope to it");
     await greyIs(tree, "t1", "alpha opened");
+    await rail.locator('[data-space="beta"]').click();
+    await gone('[data-folder="beta"]');
+    if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("folding beta moved the scope");
     await rail.locator('[data-space="beta"]').click();
     await rail.locator('[data-folder="beta"] [data-terminal="t4"]').waitFor();
     await rail.locator('[data-folder="alpha"] [data-terminal="t9"]').waitFor();
@@ -1142,7 +1150,29 @@ try {
   const modeKept = () => om.evaluate(() => localStorage.getItem("loomr.leadMode"));
   const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(want)); };
   const until = async (read, want, what) => { const end = Date.now() + 3000; let got = await read(); while (JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end) { await om.waitForTimeout(50); got = await read(); } same(got, want, what); };
+  const railBadge = (sel) => omRail.locator(sel).first().evaluate((e) => { const b = e.matches("[data-alert]") ? e : e.querySelector("[data-alert]"); return b ? b.textContent : null; });
+  const fullRowsOpen = (spaces) => spaces === "*:- alpha:true beta:true gamma:false";
   let fullRail, fullInbox, fullTab;
+  await step("rail badges: a red ! ends each blocked row, folds and workspaces carry the count, calm rows none; an empty workspace starts folded and opens by hand", async () => {
+    await omRail.locator('[data-terminal="t11"]').waitFor();
+    await om.locator('[data-pending-card="BETA-ASK"]').waitFor();
+    const rows = () => omRail.evaluate((el) => [...el.querySelectorAll(".srow[data-terminal], .srow[data-orch-row]")].filter((r) => r.querySelector("[data-alert]")).map((r) => r.dataset.terminal ?? r.dataset.orchRow).join(" "));
+    same([await rows(), await railBadge('[data-space="alpha"]'), await railBadge('[data-space="beta"]'), await railBadge('[data-space="gamma"]'), await railBadge('[data-space="*"]')], ["t6 t7", "! 3", "!", null, "! 4"], "the badges");
+    const look = await omRail.locator('[data-space="alpha"] [data-alert]').evaluate((b) => { const row = b.closest(".srow").getBoundingClientRect(), r = b.getBoundingClientRect(), cs = getComputedStyle(b); return { right: Math.round(row.right - r.right), h: r.height, bg: cs.backgroundColor, ink: cs.color, weight: cs.fontWeight }; });
+    same(look, { right: 8, h: 16, bg: "rgb(214, 51, 74)", ink: "rgb(255, 255, 255)", weight: "700" }, "alpha's badge");
+    await omRail.locator('[data-fold="orch:t1"]').click();
+    await omRail.locator('[data-terminal="t6"]').waitFor({ state: "detached" });
+    same([await railBadge('[data-fold="orch:t1"]'), await rows()], ["! 2", "t1"], "the folded Lead answers for its two blocked workers");
+    await omRail.locator('[data-space="alpha"]').click();
+    await omRail.locator('[data-folder="alpha"]').waitFor({ state: "detached" });
+    same(await railBadge('[data-space="alpha"]'), "! 3", "a folded workspace keeps its count");
+    await omRail.locator('[data-space="gamma"]').click();
+    await omRail.locator('[data-folder="gamma"]').waitFor();
+    await omRail.locator('[data-space="gamma"]').click();
+    await omRail.locator('[data-folder="gamma"]').waitFor({ state: "detached" });
+    await om.evaluate(() => localStorage.clear());
+    await om.reload();
+  });
   await step("Lead mode: off by default; on, only alpha's Lead and its workers stay (no Sessions, no shell, no red-dotted beta) while All Workspaces and the Inbox keep every decision", async () => {
     await omRail.locator('[data-terminal="t11"]').waitFor();
     await om.locator('[data-pending-card="BETA-ASK"]').waitFor();
@@ -1150,7 +1180,8 @@ try {
     same(await modeKept(), null, "stored before any choice");
     await omRail.getByRole("button", { name: /Show shell/ }).click(); // a shell shown before must hide too, and come back after
     await omRail.locator('[data-terminal="t5"]').waitFor();
-    if (!(await omRail.locator('[data-space="beta"]').innerText()).includes("1")) throw new Error("beta should show its blocked count");
+    same(await railBadge('[data-space="beta"]'), "!", "beta's badge");
+    same([await railBadge('button[aria-label^="Lead mode"]'), fullRowsOpen((await railRows()).spaces)], [null, true], "nothing hidden, beta open, gamma folded");
     [fullRail, fullInbox, fullTab] = [await railRows(), await inbox(), await inboxTab()];
     same(fullInbox, "BETA-ASK WEB-DIST WEB-GPU", "the full Inbox");
     await om.mouse.move(700, 5);
@@ -1159,6 +1190,8 @@ try {
     await omRail.locator('[data-space="beta"]').waitFor({ state: "detached" });
     await pressed("true");
     same(await railRows(), { spaces: "*:- alpha:true", rows: "t1 t9 t8 t6 t7", sessions: 0, all: fullRail.all }, "Lead mode rail");
+    same(await railBadge('button[aria-label^="Lead mode"]'), "!", "beta's decision, hidden, on the switch");
+    same(await omSwitch.getAttribute("aria-label"), "Lead mode, 1 blocked in hidden workspaces", "the switch's name");
     if (await omRail.getByRole("button", { name: /Show shell/ }).count()) throw new Error("Show shell offered in Lead mode");
     same([await inbox(), await inboxTab()], [fullInbox, fullTab], "Inbox in Lead mode");
     await greyIs(om, "*", "Lead mode");
@@ -1192,6 +1225,8 @@ try {
     await greyIs(om, null, "the viewed session is hidden");
     await omSwitch.click();
     await greyIs(om, "t11", "the session is back");
+    await omRail.locator('[data-space="beta"]').click();
+    await omRail.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await omRail.locator('[data-space="beta"]').click();
     await om.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
     same(await inbox(), "BETA-ASK", "Inbox scoped to beta");
@@ -1996,10 +2031,12 @@ try {
     }
     await assertInkOnly(deck, "desktop chat pending");
     await assertAllWhite(deck, "desktop chat pending");
+    await deck.locator('[data-space="beta"]').click(); // open already: the first click folds it, the second opens and scopes to it
+    await deck.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await deck.locator('[data-space="beta"]').click();
     await deck.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
     await laneIs(deck, { ids: "BETA-ASK", page: null }, "beta's chat");
-    await deck.locator('[data-space="alpha"]').click(); // still open: the first click folds it, the second opens and scopes to it
+    await deck.locator('[data-space="alpha"]').click();
     await deck.locator('[data-space="alpha"]').click();
     await laneIs(deck, { ids: "WEB-DIST WEB-GPU WEB-NAME", page: "1 / 3" }, "back in alpha");
   });

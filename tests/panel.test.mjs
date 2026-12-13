@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,10 +9,10 @@ import {
   deliverableGroups, GROUP_ROWS, RECENT_WINDOW_MS, STALLED_WINDOW_MS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
   snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, snoozeLeft, quoteTextFor, sliceGroup,
   plain, calmText, summaryOf, fullPostText, SUMMARY_CHARS, postsOf, handleOf, postByline, evidenceLine, foldHint, matches, replySteps, deliverReply, focusCommand, statusLed,
-  scopeRepo, shownRepo, inScope, offScopeBlocked, choicesOf,
+  ROLE_NAME, ROLE_TAG, scopeRepo, shownRepo, inScope, offScopeBlocked, choicesOf,
   okrTab, descendantsOf, markOf, okrSummary, looseLine, okrState, okrEmpty,
   pinArtifacts, pinsOf, hrefOf, openTarget, pinText,
-  activeRepos, defaultScope, scopeChips, nextScope, RECEIPT_MS, receiptOf, liveReceipt, blockedTag,
+  threadRepos, defaultScope, scopeChips, RECEIPT_MS, receiptOf, liveReceipt, blockedTag,
   cardStatus, isCompactGroup, compactRow, COMPACT_GROUPS, terminalBlocked, rowTerminal, verifiedMark,
 } from "../mods/spec01-panel/panel.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
@@ -311,23 +311,24 @@ test("hrefOf lets only http(s) through; openTarget opens http(s), absolute and ~
   for (const bad of ["javascript:alert(1)", "relative/a.html", "-a", "~user/x", ""]) assert.equal(openTarget(bad, "/Users/v"), null, bad);
 });
 
-test("smart scope: a space opens on its project only when that project has active threads, else 全部 (null)", () => {
+test("smart scope: a space opens on its project whatever state its threads are in, else All (null)", () => {
   const threads = [
     snap("R1", "LIVE:t1", { repo: "roubao" }), snap("R2", "BLOCKED:needs_input", { repo: "roubao" }),
     snap("L1", "OPEN", { repo: "loomr" }), snap("L2", "BLOCKED:awaiting_approval", { repo: "loomr" }),
     snap("N1", "VERIFIED:abc", { repo: "nawaban" }), snap("N2", "OPEN", { repo: "nawaban", retired: { event: "e", ts: "t", successor: null } }),
   ];
-  assert.deepEqual(activeRepos(threads), ["loomr", "roubao"]);
+  assert.deepEqual(threadRepos(threads), ["loomr", "nawaban", "roubao"]);
   assert.equal(defaultScope({ name: "roubao", folder: "/x/roubao" }, threads), "roubao");
-  assert.equal(defaultScope({ name: "nawaban", folder: "/Users/v/nawaban" }, threads), null, "only verified/retired threads → 全部");
+  assert.equal(defaultScope({ name: "nawaban", folder: "/Users/v/nawaban" }, threads), "nawaban", "only verified and retired threads: still its own project");
   assert.equal(defaultScope({ name: "~", folder: "/Users/v" }, threads), null);
   assert.equal(defaultScope(undefined, threads), null);
   assert.equal(defaultScope({ name: "roubao" }, []), null, "nothing loaded → 全部");
   assert.equal(defaultScope({ name: "nawaban" }, [snap("X", "OPEN", { repo: "nawaban-rex" })]), "nawaban-rex");
-  // The chip row: 全部 with every blocked thread, then each active project with its own; a picked idle project stays listed.
+  // The chip row: All with every blocked thread, then each project by name with its own; a picked one that left the feed stays listed.
   assert.deepEqual(scopeChips(threads), [
-    { repo: null, label: "All", blocked: 2 }, { repo: "loomr", label: "loomr", blocked: 1 }, { repo: "roubao", label: "roubao", blocked: 1 }]);
-  assert.deepEqual(scopeChips(threads, "nawaban").map((c) => c.label), ["All", "loomr", "roubao", "nawaban"]);
+    { repo: null, label: "All", blocked: 2 }, { repo: "loomr", label: "loomr", blocked: 1 }, { repo: "nawaban", label: "nawaban", blocked: 0 }, { repo: "roubao", label: "roubao", blocked: 1 }]);
+  assert.deepEqual(scopeChips(threads, "nawaban").map((c) => c.label), ["All", "loomr", "nawaban", "roubao"], "listed once, in its place");
+  assert.deepEqual(scopeChips(threads, "gone").map((c) => c.label), ["All", "gone", "loomr", "nawaban", "roubao"]);
   assert.deepEqual(scopeChips([]), [{ repo: null, label: "All", blocked: 0 }]);
 });
 
@@ -381,19 +382,32 @@ test("Spec01Panel: fields assigned on this never shadow a class method (this.tab
   assert.deepEqual(fields.filter((x) => methods.has(x)), []);
 });
 
-test("minimal clean panel: postByline and one-click nextScope toggle", () => {
+test("the scope button is a menu button: every click opens or closes the drawer, and only a chip changes the scope", () => {
+  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const toggle = new Function("cx", /^  toggleScope\(cx\) \{(.*)\}$/m.exec(src)[1]);
+  for (const repo of [null, "roubao"]) {
+    const view = { repo, scopeOpen: false }; let drawn = 0;
+    const cx = { notify() { drawn++; } };
+    toggle.call(view, cx); assert.deepEqual([view.repo, view.scopeOpen, drawn], [repo, true, 1]);
+    toggle.call(view, cx); assert.deepEqual([view.repo, view.scopeOpen, drawn], [repo, false, 2]);
+  }
+  const control = src.match(/^  scopeControl\(\) \{([\s\S]*?)^  \}/m)[1];
+  assert.equal(control.match(/on_click/g).length, 1, "one button, arrow included");
+  assert.match(control, /id\("scope-toggle"\).*[\s\S]*on_click\(\(_e, cx\) => this\.toggleScope\(cx\)\)/);
+  assert.doesNotMatch(src, /nextScope|lastRepo|switchScope/);
+});
+
+test("the Lead is called Lead: bylines, names and tags, with no ORCH left in either panel MOD", () => {
   assert.equal(postByline(ev("1", "worker", "progress", { terminal: "t2ky" })), "t2ky");
-  assert.equal(postByline(ev("2", "orchestrator", "reply", { terminal: "t1fh" })), "Orch t1fh");
-  assert.equal(postByline(ev("3", "orchestrator", "intent")), "Orch");
+  assert.equal(postByline(ev("2", "orchestrator", "reply", { terminal: "t1fh" })), "Lead t1fh");
+  assert.equal(postByline(ev("3", "orchestrator", "intent")), "Lead");
   assert.equal(postByline(ev("4", "human", "reply", { author: "local:user:victor" })), "You");
   assert.equal(postByline(ev("5", "system", "progress")), "System");
-
-  assert.equal(nextScope("roubao", "roubao", null, ["roubao", "loomr"]), null);
-  assert.equal(nextScope("loomr", "roubao", null, ["roubao", "loomr"]), null);
-  assert.equal(nextScope(null, "roubao", null, ["roubao", "loomr"]), "roubao");
-  assert.equal(nextScope(null, null, "roubao", ["roubao", "loomr"]), "roubao");
-  assert.equal(nextScope(null, null, "stale-repo", ["roubao", "loomr"]), undefined);
-  assert.equal(nextScope(null, null, null, ["roubao", "loomr"]), undefined);
+  assert.deepEqual([ROLE_NAME.orchestrator, ROLE_TAG.orchestrator], ["Lead", "LEAD"]);
+  for (const dir of ["spec01-panel", "loomr-flockbook"]) for (const f of readdirSync(new URL(`../mods/${dir}/`, import.meta.url)).filter((x) => x.endsWith(".js"))) {
+    const src = readFileSync(new URL(`../mods/${dir}/${f}`, import.meta.url), "utf8");
+    assert.doesNotMatch(src, /["'`> ]ORCH\b|["'`]Orch\b|\bOrch mode\b/, `${dir}/${f}`);
+  }
 });
 
 test("minimal clean panel regressions: no half-line body clip, no avatar/quote box, self-sizing choices, open+copy artifacts", () => {

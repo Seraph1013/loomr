@@ -1,7 +1,7 @@
 // The paper palette: white sheets, ink and greys, no hue but two small status marks (`blocked` red, `done` green).
 // Depth comes from space and a light fill, not from lines. Every view takes its colours from `theme()` here, never from
-// Herdr's own theme, so a theme with a tint cannot leak in. `blocked` and `done` are for marks only: words, fills and
-// borders stay ink and grey. Light follows web/src/index.css; dark keeps the greys of Herdr's own panes beside it.
+// Herdr's own theme, so a theme with a tint cannot leak in. `blocked` and `done` are for marks only (the one with a word in it is top.js
+// alertMark's "!"): words, fills and borders stay ink and grey. Light follows web/src/index.css; dark keeps the greys of Herdr's own panes beside it.
 import { theme as herdrTheme } from "herdr";
 
 export const LIGHT = Object.freeze({

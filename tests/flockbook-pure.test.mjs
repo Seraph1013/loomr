@@ -68,7 +68,7 @@ test("orchestrator: top level and (started a live worker, loomr guard on, or its
   assert.deepEqual(guardedTerminals('{"ts":"x","terminal":"t1fh","cwd":"/r"}\n{"terminal":"hc:t22r"}\nnot json\n{}\n'), new Set(["t1fh", "t22r"]));
 });
 
-test("Orch mode: on by default for an orchestrator, off in settings turns it off, a worker never folds", () => {
+test("Lead mode: on by default for an orchestrator, off in settings turns it off, a worker never folds", () => {
   const orch = orchestrators(AGENTS, TERMS);
   assert.equal(pureFor(orch.has("t237")), true);
   assert.equal(pureFor(orch.has("t237"), true), true);
@@ -79,10 +79,10 @@ test("Orch mode: on by default for an orchestrator, off in settings turns it off
   assert.equal(visibleRows(rows, { pure: pureFor(orch.has("t2kq")) }), rows);
 });
 
-test("names: the terminal's own name beats the program's; an unnamed orchestrator is ORCH · agy, never Antigravity", () => {
+test("names: the terminal's own name beats the program's; an unnamed Lead is LEAD · agy, never Antigravity", () => {
   const orch = orchestrators(AGENTS, TERMS);
   const title = (a) => agentTitle(a, term(a), { orchestrator: orch.has(a.address.slice(3)) });
-  assert.deepEqual(AGENTS.map(title), ["ORCH", "nawaban-100x-agy", "Antigravity", "loomr-flockbook-orch-id", "ORCH", "roubao-site-v2", "ORCH"]);
+  assert.deepEqual(AGENTS.map(title), ["LEAD", "nawaban-100x-agy", "Antigravity", "loomr-flockbook-orch-id", "LEAD", "roubao-site-v2", "LEAD"]);
   // A folder that says more than the space's name is the name; a pane name someone set beats it.
   assert.equal(agentTitle(agent("hc:x", "nawaban", CC), { cwd: "/w/nawaban-hotfix" }, { orchestrator: true }), "nawaban-hotfix");
   assert.equal(agentTitle(agent("hc:x", "nawaban", CC, "1", { pane_name: "审稿" }), { cwd: "/w/nawaban-hotfix" }), "审稿");
@@ -92,7 +92,7 @@ test("names: the terminal's own name beats the program's; an unnamed orchestrato
   assert.deepEqual([engineOf(null, TERMS[0]), engineOf(null, TERMS[3]), engineOf({ app: "codex" }, null)], ["agy", "claude", "codex"]);
   // A tab someone named keeps its name; a numbered one takes its agent's; an empty one its number.
   const t5 = { id: "nawaban/5", name: "5", named: false }, mine = { id: "x", name: "发版", named: true };
-  assert.equal(tabTitle(t5, AGENTS[0], TERMS[0], { orchestrator: true }), "ORCH");
+  assert.equal(tabTitle(t5, AGENTS[0], TERMS[0], { orchestrator: true }), "LEAD");
   assert.equal(tabTitle(mine, AGENTS[0], TERMS[0], { orchestrator: true }), "发版");
   assert.equal(tabTitle({ id: "y", name: "Antigravity", named: true }, AGENTS[1], TERMS[1]), "nawaban-100x-agy");
   assert.equal(tabTitle({ id: "z", name: "7", named: false }, null, null), "7");
@@ -104,11 +104,11 @@ test("sidebar order: the orchestrator's tabs first, the rest in herdr's order", 
   assert.deepEqual(orchestratorFirst(tabs, () => false).map((t) => t.id), ["1", "2", "3", "4", "5"]);
 });
 
-test("loomr.js: no 纯 1v1 switch on screen; the sidebar draws the ORCH badge, the engine, workers set in", () => {
+test("loomr.js: no 纯 1v1 switch on screen; the sidebar draws the LEAD badge, the engine, workers set in", () => {
   const src = readFileSync(join(root, "mods/loomr-flockbook/loomr.js"), "utf8");
   for (const gone of ["纯 1v1", "全部", "loomr-pure", "pureToggle", "togglePure", "KEY_PURE"]) assert.ok(!src.includes(gone), gone);
   assert.match(src, /orchestratorFirst\(spaceTabs\(\)/);
-  assert.match(src, /child\("ORCH"\)/);
+  assert.match(src, /child\("LEAD"\)/);
   assert.match(src, /engineOf\(a, termOf\(a\.address\)\)/);
   assert.match(src, /\.pl\(isWorker\(a\) \? 22 : 10\)/);
   assert.match(src, /setting\("orchestrator_mode"\)/);
@@ -200,10 +200,10 @@ test("patch.js fits the installed Flockbook and leaves no block on the original 
   assert.match(out["chat.js"], /case "fold": return this\.fold\(row, t\)/);
   assert.match(out["estimate.js"], /case "fold": return CHIP_ROW;/);
   assert.match(out["config.js"], /"flockbook\.config"/);   // data stays shared with Flockbook
-  // Orch mode: a setting, on by default, first under Chat; no on-screen switch anywhere in the build.
+  // Lead mode: a setting, on by default, first under Chat; no on-screen switch anywhere in the build.
   assert.match(out["config.js"], /orchestrator_mode: true \};/);
   assert.match(out["config.js"], /orchestrator_mode: \[true, false\] \};/);
-  assert.match(out["settings.js"], /\{ key: "orchestrator_mode", title: "Orch mode"/);
+  assert.match(out["settings.js"], /\{ key: "orchestrator_mode", title: "Lead mode"/);
   assert.match(out["settings.js"], /\["CHAT", \["orchestrator_mode", "text_size", "status_row"\]\]/);
   for (const [f, s] of Object.entries(out)) assert.ok(!s.includes("纯 1v1"), f);
   // Real names everywhere Flockbook names a tab or an agent.

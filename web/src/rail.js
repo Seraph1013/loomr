@@ -57,6 +57,33 @@ export function spacesOf(terms, list = []) {
 // Lead mode: only the workspaces with a live Lead, and in them only the Leads and their workers.
 export const orchOnly = (spaces) => new Map([...spaces].filter(([, s]) => s.orchs.length).map(([repo, s]) => [repo, { ...s, sessions: [], away: [] }]));
 
+// A workspace is live while a Lead, a worker or a session runs in it; a shell alone is no agent.
+export const isLive = (s) => Boolean(s && (s.orchs.length || s.sessions.some((x) => !isShell(x.t))));
+// A workspace's fold: the reader's own choice (`picks`: Map repo → open?), else open while it is live.
+export const spaceOpen = (picks, repo, space) => picks.get(repo) ?? isLive(space);
+// `picks` with `repo` open or folded; a choice that is the default again is forgotten.
+export function pickSpace(picks, repo, open, space) {
+  const out = new Map(picks);
+  if (open === isLive(space)) out.delete(repo); else out.set(repo, open);
+  return out;
+}
+
+// What waits for the human, by workspace: Map(repo → Set(key)). Its blocked threads, and the blocked agents in its rows; a blocked
+// thread and the terminal that runs it are one key, so they count once. `byId`: thread id → thread.
+export const isBlocked = (th) => Boolean(th?.status?.startsWith("BLOCKED"));
+export const needKey = (t, byId) => (isBlocked(byId.get(t.thread)) ? t.thread : t.status === "blocked" ? t.address : null);
+export function needsOf(spaces, byId) {
+  const out = new Map(), add = (repo, key) => key && (out.get(repo) ?? out.set(repo, new Set()).get(repo)).add(key);
+  for (const th of byId.values()) if (isBlocked(th)) add(th.repo, th.thread);
+  for (const s of spaces.values()) for (const t of [...s.orchs.flatMap((o) => [o.t, ...o.workers.map((x) => x.t)]), ...s.sessions.map((x) => x.t)]) add(s.repo, needKey(t, byId));
+  return out;
+}
+// How many of them there are, each once; `shown` (repos on screen) counts only the ones no shown workspace carries: what Lead mode hides.
+export function countNeeds(needs, shown = []) {
+  const seen = new Set([...shown].flatMap((r) => [...(needs.get(r) ?? [])]));
+  return new Set([...needs.values()].flatMap((keys) => [...keys]).filter((k) => !seen.has(k))).size;
+}
+
 // Where a terminal sits in that directory: { repo, group } with group the fold it hides under (foldKey), or null.
 export const foldKey = { orch: (id) => "orch:" + id, sessions: (repo) => "sessions:" + repo };
 export function placeOf(spaces, address) {

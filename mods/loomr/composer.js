@@ -1,12 +1,12 @@
-// Under the chat: the status tag row (model, effort, context, cost, folder, branch, agent) and the
+// Under the chat: the status tag row (model, effort, context; no row while there is none) and the
 // box to reply in. Enter always sends at once through the sidecar's `send`, also while the agent works (the agent
 // keeps its own queue); "+" or a drop attaches files. Each sent message shows at once as a receipt bubble at the
 // bottom of its agent's chat (Sending…, Sent, Waiting for agent…, or a warning with what to do about it) until its real
 // row comes in the feed.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
-import { agents, panes, home, exec, hc, window } from "herdr";
-import { agentName, icon, SPIN_MS, revealTerminal } from "./state.js";
+import { agents, panes, exec, hc, window } from "herdr";
+import { icon, SPIN_MS, revealTerminal } from "./state.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
@@ -38,26 +38,13 @@ export function paneOf(address) {
   return panes().find((p) => p.terminal === address) ?? null;
 }
 
-// A folder's last part ("app"), or "~" for home: the full path is too long for a tag.
-export function shortPath(path) {
-  if (!path) return "";
-  if (path === home()) return "~";
-  return path.replace(/\/+$/, "").split("/").pop() || "/";
-}
-
-// The tags to show, in order: the sidecar's (model, effort, context, cost), then folder, branch, agent.
-// The sidecar's model, effort, context and cost (its other tags repeat what is added here),
-// then the folder, the branch and the agent. A text shown twice is shown once.
-const FROM_SIDECAR = ["model", "effort", "context", "cost"];
+// The tags to show: the sidecar's live model, effort and context, in its order. Where the agent runs and who it is are said
+// elsewhere (the sidebar, the branch by the send button). A text shown twice is shown once.
+const LIVE_TAGS = ["model", "effort", "context"];
 export function tagsFor(agent, status) {
-  const out = (status?.tags ?? []).filter((t) => FROM_SIDECAR.includes(t.kind))
-    .map((t) => ({ kind: t.kind, text: t.text, warn: Boolean(t.warn) }));
-  const pane = agent ? paneOf(agent.address) : null;
-  if (pane?.cwd) out.push({ kind: "cwd", text: shortPath(pane.cwd), warn: false });
-  if (pane?.branch) out.push({ kind: "branch", text: pane.branch, warn: false });
-  if (agent) out.push({ kind: "agent", text: agentName(agent), warn: false });
   const seen = new Set();
-  return out.filter((t) => t.text && !seen.has(t.text) && seen.add(t.text));
+  return (agent ? status?.tags ?? [] : []).filter((t) => LIVE_TAGS.includes(t.kind) && t.text && !seen.has(t.text) && seen.add(t.text))
+    .map((t) => ({ kind: t.kind, text: t.text, warn: Boolean(t.warn) }));
 }
 
 // The "+" button opens the macOS file dialog through osascript (a mod has no file picker of its own), so it
@@ -560,7 +547,7 @@ export class Composer {
 
   render(agent, t) {
     const tags = tagsFor(agent, agent ? this.status.get(agent.address) : null);
-    const branch = tags.find((x) => x.kind === "branch");
+    const branch = agent ? paneOf(agent.address)?.branch : null;
     const b = this.box(agent);
     if (!b) return div();
     const s = this.slash();
@@ -582,10 +569,7 @@ export class Composer {
     const quote = this.quoteOf(this.address);
     const tag = (x) => h_flex().h(22).px(8).gap(4).items_center().rounded(11).flex_none().text_size(11.5)
       .bg(t.raised).text_color(x.warn ? t.foreground : t.muted).border(1).border_color(t.raised)
-      .when(Boolean(x.warn), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))
-      .when(x.kind === "branch", (el) => el.child(svg(icon("branch")).size(11)))
-      .when(x.kind === "cwd", (el) => el.child(svg(icon("folder")).size(11)))
-      .child(div().max_w(220).truncate().child(x.text));
+      .when(Boolean(x.warn), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))      .child(div().max_w(220).truncate().child(x.text));
     const fileChip = (p, i) => h_flex().id(`file-${i}`).h(24).pl(8).pr(4).gap(4).items_center().rounded(8).bg(t.chrome).text_size(12).text_color(t.foreground)
       .child(div().max_w(180).truncate().child(base(p)))
       .child(div().id(`file-x-${i}`).size(16).flex().items_center().justify_center().rounded(4).text_color(t.muted).hover((s) => s.bg(t.hover))
@@ -593,7 +577,7 @@ export class Composer {
     return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center()
       .key_context(PASTE_CONTEXT)
       .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); cx.spawn((cx) => this.paste(cx, text)); })
-      .when(setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
+      .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
@@ -617,8 +601,8 @@ export class Composer {
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => cx.spawn((cx) => this.pick(cx))).child(svg(icon("plus")).size(15))))
           .child(div().flex_1())
-          .when(Boolean(branch), (el) => el.child(h_flex().gap(4).items_center().text_size(12).text_color(t.muted)
-            .child(svg(icon("branch")).size(12)).child(div().max_w(200).truncate().child(branch.text))))
+          .when(Boolean(branch), (el) => el.child(h_flex().id("branch").gap(4).items_center().text_size(12).text_color(t.muted)
+            .child(svg(icon("branch")).size(12)).child(div().max_w(200).truncate().child(branch))))
           .child(div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
             .bg(empty ? t.chrome : t.accent).text_color(empty ? t.dim : t.background)
             .on_click((_e, cx) => cx.spawn((cx) => this.submit(cx)))

@@ -246,8 +246,8 @@ test("helper on other machines, Never: the tab menu has no Remove helper", async
   assertDialog(log.overlays.at(-1));
 });
 
-test("the words: Status row names cost; Never says how to remove a helper", () => {
+test("the words: Status row names model, effort and context; Never says how to remove a helper", () => {
   const about = Object.fromEntries(SETTINGS.map((s) => [s.key, s.about]));
-  assert.match(about.status_row, /model, context, cost, folder and branch/);
+  assert.match(about.status_row, /^The model, effort and context above/);
   assert.match(about.remote_helper, /To remove a helper that is already there, choose Ask first\./);
 });
