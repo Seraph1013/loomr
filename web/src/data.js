@@ -151,16 +151,36 @@ export function createChat() {
   };
 }
 
+// Custom names on their way to the server, {terminal: {name}}: laid over every list below at once, so the rail and the Chat
+// rename together; each leaves once the lists are read again (the server's word) or the save fails.
+const [renames, setRenames] = createSignal({});
+const named = (list) => list && list.map((o) => (renames()[o.terminal] ? { ...o, custom_name: renames()[o.terminal].name } : o));
+const relist = new Set();
+// Names a live ORCH, "" back to its default; rejects with the server's error, the old name shown again.
+export async function renameOrch(terminal, name) {
+  const mine = { name };
+  setRenames((o) => ({ ...o, [terminal]: mine }));
+  try {
+    await api("/api/orch/rename", { terminal, name });
+    await Promise.all([...relist].map((load) => load()));
+  } finally {
+    setRenames((o) => { if (o[terminal] !== mine) return o; const { [terminal]: _, ...rest } = o; return rest; });
+  }
+}
+
 // Every live top-level Herdr agent, whatever its repo: the rail's directory needs them all, not only the Chat project's.
 // null until the first answer, so "not known yet" never reads as "none".
 export function createOrchs() {
   const [list, setList] = createSignal(null);
   onSettled(() => {
-    const load = () => api("/api/orch/list").then((j) => setList(Array.isArray(j.orchestrators) ? j.orchestrators : []), () => {});
+    let turn = 0; // only the newest read lands: one that began before a rename would bring the old name back
+    const load = () => { const my = ++turn; return api("/api/orch/list").then((j) => { if (my === turn) setList(Array.isArray(j.orchestrators) ? j.orchestrators : []); }, () => {}); };
     load();
-    return every(ORCH_LIST_MS, load);
+    relist.add(load);
+    const stop = every(ORCH_LIST_MS, load);
+    return () => { relist.delete(load); stop(); };
   });
-  return list;
+  return createMemo(() => named(list()));
 }
 
 // The Chat tab's live Herdr agent for a repo: /api/orch/list picks it (a real ORCH first; `terms`, every live terminal or null
@@ -173,17 +193,18 @@ export function createOrch(repo, terms) {
   const patch = (p) => setS((o) => ({ ...o, ...(typeof p === "function" ? p(o) : p) }));
   const view = createMemo(() => (s().repo === repo() ? s() : { ...ORCH_BLANK, repo: repo() }));
   const terminal = createMemo(() => view().terminal);
-  const raw = createMemo(() => view().list), list = createMemo(() => leadsOf(raw(), terms() ?? [])), known = createMemo(() => terms() !== null);
+  const raw = createMemo(() => named(view().list)), list = createMemo(() => leadsOf(raw(), terms() ?? [])), known = createMemo(() => terms() !== null);
   let etag = null;
 
   createEffect(() => [repo(), known()], ([r, ready]) => {
     setS({ ...ORCH_BLANK, repo: r });
     if (!r || !ready) return;
-    let dead = false;
+    let dead = false, turn = 0;
     const load = async () => {
+      const my = ++turn;
       try {
         const j = await api("/api/orch/list?repo=" + encodeURIComponent(r));
-        if (dead) return;
+        if (dead || my !== turn) return;
         const list = Array.isArray(j.orchestrators) ? j.orchestrators : [], leads = leadsOf(list, untrack(terms) ?? []);
         setS((o) => {
           if (o.repo !== r) return o;
@@ -193,8 +214,9 @@ export function createOrch(repo, terms) {
       } catch { if (!dead) patch((o) => (o.loaded || o.repo !== r ? {} : { loaded: true })); }
     };
     load();
+    relist.add(load);
     const stop = every(ORCH_LIST_MS, load);
-    return () => { dead = true; stop(); };
+    return () => { dead = true; relist.delete(load); stop(); };
   });
 
   const pull = async (t, force = false) => {

@@ -1,9 +1,9 @@
 import { test, expect, afterAll } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
-import { setRole } from "../cli/guard.js";
+import { isOrchestrator, guardedTerminals, markerOf, setRole } from "../cli/guard.js";
 import { listLiveOrchestrators, readOrchFeed, sendToOrch, parseModfeed, foldOrch, modfeedBin, herdrHome } from "../cli/orch-bridge.js";
 import { serve, handler, ORCH_FEED_TTL_MS } from "../cli/serve.js";
 
@@ -173,6 +173,46 @@ test("serve: GET /api/orch/list, GET /api/orch/feed (TTL cache + ETag 304), POST
   // a send drops the cached feed: the next poll re-reads modfeed
   await fetch(base + "/api/orch/feed?terminal=t10&limit=4");
   expect(modfeedRuns()).toBe(2);
+});
+
+test("listLiveOrchestrators: custom_name is the marker's name, else the one a person gave the terminal in Herdr, and is absent otherwise", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "orch-bridge-")), "feed-v2.jsonl"), term = (address, name, agent = "claude-code") => ({ address, name, agent, cwd: "/w/alpha", state: "live" });
+  const { exec } = fakeExec({ terms: [term("t1", "Atlas"), term("t2", "t2"), term("hc:t3", "hc:t3"), term("t4", "Claude"), term("t5", "antigravity", "antigravity"), term("t6", "Desk"), term("t7", "42"), term("t8")] });
+  setRole(file, "S", true, { terminal: "hc:t6", name: "Nova" });
+  const list = await listLiveOrchestrators({ file, exec, env: {} });
+  expect(Object.fromEntries(list.filter((o) => "custom_name" in o).map((o) => [o.terminal, o.custom_name]))).toEqual({ t1: "Atlas", t6: "Nova" });
+  expect(list.find((o) => o.terminal === "t6").name).toBe("Desk"); // Herdr's own name is reported as it was
+});
+
+test("serve: POST /api/orch/rename names, renames and clears an ORCH on its marker; an unguarded one gets a name without a guard", async () => {
+  const file = await feedFile(), box = fakeExec();
+  const server = serve({ port: 0, env: { FEED_FILE: file, FLOCKBOOK_MODFEED: MODFEED, HOME: "/h" }, exec: box.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0 });
+  servers.push(server);
+  const base = "http://127.0.0.1:" + server.port, marker = (key) => JSON.parse(readFileSync(markerOf(file, key), "utf8"));
+  const post = (body, headers = {}) => fetch(base + "/api/orch/rename", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const rename = async (terminal, name) => { const r = await post({ terminal, name }); return [r.status, await r.json()]; };
+  const names = async () => Object.fromEntries((await (await fetch(base + "/api/orch/list")).json()).orchestrators.filter((o) => o.custom_name).map((o) => [o.terminal, o.custom_name]));
+
+  expect(await rename("t10", "  Atlas \n  desk ")).toEqual([200, { ok: true, terminal: "t10", name: "Atlas desk" }]);
+  expect(marker("S-guard")).toEqual({ terminal: "t10", agent: "claude", repo: "alpha", name: "Atlas desk" });
+  expect(existsSync(markerOf(file, "t10"))).toBe(false); // one store: the marker it already had
+  expect(await rename("t11", "北极星")).toEqual([200, { ok: true, terminal: "t11", name: "北极星" }]);
+  expect(await names()).toEqual({ t10: "Atlas desk", t11: "北极星" });
+  expect([isOrchestrator(file, "t11"), [...guardedTerminals(file)]]).toEqual([false, ["t10"]]); // a name never arms the guard
+
+  expect(await rename("t10", " ")).toEqual([200, { ok: true, terminal: "t10", name: null }]);
+  expect(await rename("t11", "")).toEqual([200, { ok: true, terminal: "t11", name: null }]);
+  expect(marker("S-guard")).toEqual({ terminal: "t10", agent: "claude", repo: "alpha" });
+  expect(existsSync(markerOf(file, "t11"))).toBe(false);
+  expect(await names()).toEqual({});
+
+  expect((await rename("t10", "星".repeat(32)))[0]).toBe(200);
+  for (const [terminal, name] of [["t10", "x".repeat(33)], ["t10", 7], ["t10", undefined], ["t10;id", "x"], ["../t10", "x"], [undefined, "x"]]) expect([terminal, name, (await rename(terminal, name))[0]]).toEqual([terminal, name, 400]);
+  for (const dead of ["t77", "t13", "t12"]) expect((await rename(dead, "x"))[0]).toBe(404); // unknown, a shell, a child worker
+  expect((await post({ terminal: "t10", name: "x" }, { origin: "https://evil.example" })).status).toBe(403);
+  expect((await post({ terminal: "t10", name: "x" }, { "content-type": "text/plain" })).status).toBe(415);
+  expect((await fetch(base + "/api/orch/rename")).status).toBe(405);
+  expect(await names()).toEqual({ t10: "星".repeat(32) }); // a refused rename changes nothing
 });
 
 test("serve: modfeed is single-flight per process — overlapping polls (any limit) and polls after a timeout join the running modfeed", async () => {

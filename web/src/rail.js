@@ -29,14 +29,14 @@ export function treeOf(terms) {
 // The rail's directory: Map(repo → { repo, orchs, sessions, away }). `list` is /api/orch/list's answer (the Chat capsules'
 // list); its real ORCHs (leadsOf) are `orchs`, each with its whole subtree as `workers`. A worker stays under the ORCH that
 // runs it even when its thread belongs to another repo: that repo only counts it in `away` ([{ t, repo: where it sits }]).
-// Every other root, with its own subtree, is a session of its repo. ORCHs of one repo on the same engine also get `tag`, the
-// "#1"/"#2" of their Chat capsules; a lone one has none.
+// Every other root, with its own subtree, is a session of its repo. An ORCH somebody named carries `name`; ORCHs of one repo that
+// would read the same (one name, or unnamed on one engine) also get `tag`, the "#1"/"#2" of their Chat capsules.
 export function spacesOf(terms, list = []) {
   const out = new Map(), at = (repo) => out.get(repo) ?? out.set(repo, { repo, orchs: [], sessions: [], away: [] }).get(repo);
-  const leads = new Map();
+  const leads = new Map(), names = new Map(list.filter((o) => o.custom_name).map((o) => [o.terminal, o.custom_name]));
   for (const o of leadsOf(list, terms)) {
     if (!o.orch || leads.has(o.terminal)) continue;
-    const lead = { id: o.terminal, repo: o.repo, t: { address: o.terminal, agent: o.agent, status: o.status, cwd: o.cwd }, workers: [] };
+    const lead = { id: o.terminal, repo: o.repo, t: { address: o.terminal, agent: o.agent, status: o.status, cwd: o.cwd }, workers: [], ...(o.custom_name ? { name: o.custom_name } : {}) };
     leads.set(o.terminal, lead); at(o.repo).orchs.push(lead);
   }
   let home = null;
@@ -44,11 +44,11 @@ export function spacesOf(terms, list = []) {
     const lead = depth ? null : leads.get(t.address);
     if (lead) { lead.t = t; home = { repo: lead.repo, rows: lead.workers }; continue; }
     if (!depth) home = { repo: t.repo, rows: at(t.repo).sessions };
-    home.rows.push({ t, depth });
+    home.rows.push({ t: !depth && names.has(t.address) ? { ...t, name: names.get(t.address) } : t, depth });
     if (t.repo !== home.repo) at(t.repo).away.push({ t, repo: home.repo });
   }
   for (const { orchs } of out.values()) {
-    const tags = repeatTags(orchs.map((o) => ({ terminal: o.id, agent: o.t.agent })), (o) => orchAgent(o.agent));
+    const tags = repeatTags(orchs.map((o) => ({ terminal: o.id, label: o.name ?? orchAgent(o.t.agent) })), (o) => o.label);
     for (const o of orchs) if (tags[o.id]) o.tag = tags[o.id];
   }
   return out;
@@ -84,10 +84,10 @@ export const ORCH_MODE_KEY = "loomr.orchMode";
 export const readOrchMode = (store) => store.getItem(ORCH_MODE_KEY) === "on";
 export const writeOrchMode = (store, on) => store.setItem(ORCH_MODE_KEY, on ? "on" : "off");
 
-// A row's human label and its quiet meta line. Orchestrators: ORCH + engine. Bound workers: the thread's title,
+// A row's human label and its quiet meta line. Orchestrators: ORCH + engine (a named one, `name`, keeps its engine in the tip). Bound workers: the thread's title,
 // "Worker · engine · THREAD". Shells: Shell + zsh. Anything else: its explicit name (never one that is just its
 // address) or Session, + engine. `tip` is the only place the raw address appears.
-export function rowLabel(t, { threads = new Map(), orchs = new Set() } = {}) {
+export function rowLabel(t, { threads = new Map(), orchs = new Set(), name = "" } = {}) {
   const engine = agentOf(t.agent) || "?", where = t.cwd ? t.address + " · " + t.cwd : t.address;
   let label, role, thread = "";
   if (orchs.has(t.address)) [label, role] = ["ORCH", "ORCH"];
@@ -98,5 +98,5 @@ export function rowLabel(t, { threads = new Map(), orchs = new Set() } = {}) {
   } else if (SHELLS.has(t.agent)) [label, role] = ["Shell", "Shell"];
   else [label, role] = [t.name && t.name !== t.address ? t.name : "Session", "Session"];
   const meta = [label === role ? "" : role, engine, thread].filter(Boolean).join(" · ");
-  return { label, meta, engine, role, tip: label + " · " + where };
+  return { label, meta, engine, role, tip: (name ? label + " " + name + " · " + engine : label) + " · " + where };
 }

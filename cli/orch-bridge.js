@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { mkdirSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnExec, makeRuntime } from "./runtime.js";
-import { guardedTerminals } from "./guard.js";
+import { cleanName, customNames, guardedTerminals, nameTerminal } from "./guard.js";
 import { readEvents, foldThreads, DEFAULT_FILE } from "./feed.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -26,14 +26,25 @@ export async function hcTerminals(exec = spawnExec) {
   try { const l = JSON.parse(r.stdout).terminals; return Array.isArray(l) ? l : []; } catch { return []; }
 }
 
+// An orchestrator's custom name: the one on its marker, else the name Herdr has for the terminal when a person gave it one
+// (not its address, a number, or just the agent's own name). null for none.
+const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "terminal"]);
+function customName(t, names) {
+  const id = bare(t.address), own = String(t.name ?? "").trim(), low = own.toLowerCase();
+  const plain = !own || bare(low) === id.toLowerCase() || /^(hc:)?t?\d+$/.test(low) || GENERIC.has(low) || low === String(t.agent ?? "").toLowerCase();
+  return names.get(id) ?? (plain ? null : own);
+}
+
 const repoOf = (t) => String(t.where ?? "").split(" / ")[0].trim() || (t.cwd ? basename(t.cwd) : null) || null;
 
 // Live Herdr orchestrators: live, top-level (no parent), a real agent (not a shell), not a dispatched worker's terminal.
 // A guarded terminal (.state/orchestrators/* marker) always counts and sorts first; then working before idle, then busiest.
+// `name` is Herdr's own; `custom_name` is there only for a named one.
 export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process.env, exec = spawnExec, repo = null, terminals = null } = {}) {
   try {
     const list = terminals ?? (await hcTerminals(exec));
     const guarded = new Set([...(file ? guardedTerminals(file) : [])].map(bare));
+    const names = file ? customNames(file) : new Map();
     let workers = new Set();
     if (file) {
       try { workers = new Set(foldThreads(await readEvents(file)).filter((t) => !t.retired && t.terminal).map((t) => bare(t.terminal))); } catch {}
@@ -45,11 +56,25 @@ export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process
       if (!g && (!agent || SHELLS.has(agent.toLowerCase()) || workers.has(id))) continue;
       const r = repoOf(t);
       if (repo && r !== repo) continue;
-      out.push({ terminal: id, repo: r, cwd: t.cwd ?? null, agent, name: t.name ?? null, status: t.status ?? null, guarded: g, turn: Number.isFinite(t.turn) ? t.turn : null });
+      const custom = customName(t, names);
+      out.push({ terminal: id, repo: r, cwd: t.cwd ?? null, agent, name: t.name ?? null, status: t.status ?? null, guarded: g, turn: Number.isFinite(t.turn) ? t.turn : null, ...(custom ? { custom_name: custom } : {}) });
     }
     const busy = (o) => (o.status === "working" ? 1 : 0);
     return out.sort((a, b) => Number(b.guarded) - Number(a.guarded) || busy(b) - busy(a) || (b.turn ?? 0) - (a.turn ?? 0) || a.terminal.localeCompare(b.terminal));
   } catch { return []; }
+}
+
+// Names a live orchestrator, "" back to its default. code: 400 bad terminal or name, 404 not a live orchestrator.
+// `name` in the answer is what the list now calls it (null for the default).
+export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = process.env, exec = spawnExec, terminals = null } = {}) {
+  const id = typeof terminal === "string" ? bare(terminal) : "", no = (code, error) => ({ ok: false, code, terminal: id, error });
+  if (!ORCH_TERMINAL_RE.test(id)) return no(400, "terminal must match " + ORCH_TERMINAL_RE.source);
+  let label;
+  try { label = cleanName(name); } catch (e) { return no(400, errOf(e)); }
+  const list = terminals ?? (await hcTerminals(exec)), find = async () => (await listLiveOrchestrators({ file, env, exec, terminals: list })).find((o) => o.terminal === id);
+  if (!(await find())) return no(404, "no live orchestrator in hc: " + id);
+  try { if (!nameTerminal(file, id, label)) return no(400, "this terminal cannot be named: " + id); } catch (e) { return no(500, "the name could not be saved: " + errOf(e)); }
+  return { ok: true, terminal: id, name: (await find())?.custom_name ?? null };
 }
 
 // modfeed JSONL → its rows in order (a splice at N cuts the rows back to N before the next ones arrive), and the log it read

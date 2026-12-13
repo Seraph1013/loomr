@@ -530,7 +530,7 @@ const USAGE = [
   "loomr ls [--repo <r>] [--filter current|open|ready|stale|blocked|live|all] [--ready|--stale|--all] [--json]",
   "loomr show <thread> [--since <id>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--json] | okr [--repo <r>] [--all] [--json]",
-  "loomr orch [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force]   start the repo's orchestrator here (agent: $LOOMR_ORCH_AGENT or agy; --model passed through): L0 brief warm-start, guard on; claude also denies Edit/Write; refused while the repo has another live orchestrator, unless --force",
+  "loomr orch [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>]   start the repo's orchestrator here (agent: $LOOMR_ORCH_AGENT or agy; --model passed through; --name: what the web calls it, at most 32 characters): L0 brief warm-start, guard on; claude also denies Edit/Write; refused while the repo has another live orchestrator, unless --force",
   "loomr post --repo <r> --title <t> [--thread <id>] [--okr [--force] | --parent <t>] [--needs <a,b>] [--body <t>|-] [--launch --model <m> ...]",
   "loomr dispatch <t> (--worker <w> --terminal <id> --accept <t>|- | --launch --model <m> [--repo-dir <d>] [--agent claude|agy|codex|pi] [--cmd <c>]) [--runtime auto|hc|rex] [--force]",
   "loomr reply <t> --kind progress|evidence|decision|blocked|reply [--role worker|orchestrator|human] [--blocked-kind needs_input|awaiting_approval] [--option <a> ... [--recommend <a>]] [--cmd <c> --exit <n> --head <h> | --file <p>] [--summary <s>] [--url <u>] <text>|-",
@@ -541,7 +541,7 @@ const USAGE = [
 ].join("\n");
 
 const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "okr", "print-cmd"]);
-const VALUES = new Set(["repo", "filter", "since", "title", "thread", "parent", "needs", "role", "idempotency-key", "body", "worker", "terminal", "accept", "runtime", "kind", "blocked-kind", "cmd", "exit", "head", "summary", "file", "by", "repo-dir", "agent", "model", "limit", "option", "recommend", "session", "settings", "host", "port", "url", "older-than", "cwd", "dir"]);
+const VALUES = new Set(["repo", "filter", "since", "title", "thread", "parent", "needs", "role", "idempotency-key", "body", "worker", "terminal", "accept", "runtime", "kind", "blocked-kind", "cmd", "exit", "head", "summary", "file", "by", "repo-dir", "agent", "model", "limit", "option", "recommend", "session", "settings", "host", "port", "url", "older-than", "cwd", "dir", "name"]);
 export function parseArgv(args) {
   const values = {}, positionals = [];
   for (let i = 0; i < args.length; i++) {
@@ -727,12 +727,14 @@ export async function run(argv, deps = {}) {
   }
   if (command === "brief") { const { events, snapshots } = await load(), view = briefView(events, snapshots, { repo: v.repo ?? null, now }); return emit(view, formatBrief(view, now)); }
   if (command === "orch") {
-    const [{ ORCH_AGENTS, orchPlan, guardKey, startOrch, otherOrchs, refusal }, { resolve, basename }] = await Promise.all([import("./orch.js"), import("node:path")]);
+    const [{ ORCH_AGENTS, orchPlan, guardKey, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }] = await Promise.all([import("./orch.js"), import("./guard.js"), import("node:path")]);
     const agent = v.agent ?? (env.LOOMR_ORCH_AGENT || "agy"), cwd = resolve(v.dir ?? process.cwd());
     if (!ORCH_AGENTS[agent]) usage("--agent for orch must be " + Object.keys(ORCH_AGENTS).join("|"));
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) usage("--dir is not a directory: " + cwd);
+    let name = null;
+    if (v.name !== undefined) try { name = cleanName(v.name) || null; } catch (e) { usage("--name: " + e.message); }
     const repo = v.repo ?? basename(cwd), { events, snapshots } = await load();
-    const plan = orchPlan({ agent, model: v.model ?? null, repo, cwd, brief: formatBrief(briefView(events, snapshots, { repo, now }), now), guard: guardKey(agent, env) });
+    const plan = orchPlan({ agent, model: v.model ?? null, repo, cwd, brief: formatBrief(briefView(events, snapshots, { repo, now }), now), guard: guardKey(agent, env), name });
     if (v["print-cmd"]) return { code: 0, out: JSON.stringify(plan) + "\n" };
     const others = v.force ? [] : otherOrchs(file, { repo, env });
     if (others.length) {

@@ -1,9 +1,9 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
-import { hook, verdict, bashTargets, bareHcSend, install, asksHuman, isOrchestrator, HOOK_MATCHER, BRIEF_MATCHER } from "../cli/guard.js";
+import { hook, verdict, bashTargets, bareHcSend, install, asksHuman, isOrchestrator, customNames, guardedTerminals, markerOf, nameTerminal, HOOK_MATCHER, BRIEF_MATCHER } from "../cli/guard.js";
 
 const box = () => {
   const home = mkdtempSync(join(tmpdir(), "guard-home-"));
@@ -296,4 +296,27 @@ test("brief hook on /clear: the terminal's old orchestrator marker moves to the 
   expect(isOrchestrator(b.feed, "NEW")).toBe(true);
   expect(isOrchestrator(b.feed, "OLD")).toBe(false);
   expect(hook(call(b, ...edits(b)[0], { session_id: "NEW" }), b.feed, b.home)).toContain("loomr post");
+});
+
+test("a custom name outlives guard on, /clear and guard off, and never arms or disarms the guard by itself", async () => {
+  const b = box(), names = () => Object.fromEntries(customNames(b.feed)), env = { HOME: b.home, FEED_FILE: b.feed, HC_TERMINAL_ID: "t237", CLAUDE_CODE_SESSION_ID: "OLD" };
+  const guard = (sub, extra = {}, input = "") => run(["guard", ...sub], { env: { ...env, ...extra }, stdin: () => input });
+  nameTerminal(b.feed, "t237", "Atlas");
+  expect([isOrchestrator(b.feed, "t237"), [...guardedTerminals(b.feed)], names()]).toEqual([false, [], { t237: "Atlas" }]);
+  const [tool, ti] = edits(b)[0];
+  expect(hook(call(b, tool, ti, { session_id: "OLD" }), b.feed, b.home, { HC_TERMINAL_ID: "t237" })).toBeNull();
+  await guard(["on"]);
+  nameTerminal(b.feed, "hc:t237", "Nova");
+  await guard(["on"]); // again, as the skill does on every start
+  expect([isOrchestrator(b.feed, "OLD"), names()]).toEqual([true, { t237: "Nova" }]);
+  await guard(["brief"], { CLAUDE_CODE_SESSION_ID: "" }, start(b, { session_id: "NEW", source: "clear" }));
+  expect([isOrchestrator(b.feed, "NEW"), names()]).toEqual([true, { t237: "Nova" }]);
+  expect((await guard(["off", "--session", "NEW"])).out).toBe("not orchestrator NEW\n");
+  expect([[...guardedTerminals(b.feed)], names()]).toEqual([[], { t237: "Nova" }]);
+  nameTerminal(b.feed, "t237", "");
+  expect([existsSync(markerOf(b.feed, "t237")), names()]).toEqual([false, {}]);
+  // a marker that does not parse still guards, and naming its terminal keeps it so
+  writeFileSync(markerOf(b.feed, "t5"), "junk");
+  nameTerminal(b.feed, "t5", "Odd");
+  expect([isOrchestrator(b.feed, "t5"), names()]).toEqual([true, { t5: "Odd" }]);
 });

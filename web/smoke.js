@@ -1141,6 +1141,7 @@ try {
   const pressed = async (want) => { if ((await omSwitch.getAttribute("aria-pressed")) !== want) throw new Error("ORCH mode aria-pressed is not " + want); };
   const modeKept = () => om.evaluate(() => localStorage.getItem("loomr.orchMode"));
   const same = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(what + ": " + JSON.stringify(got) + ", want " + JSON.stringify(want)); };
+  const until = async (read, want, what) => { const end = Date.now() + 3000; let got = await read(); while (JSON.stringify(got) !== JSON.stringify(want) && Date.now() < end) { await om.waitForTimeout(50); got = await read(); } same(got, want, what); };
   let fullRail, fullInbox, fullTab;
   await step("ORCH mode: off by default; on, only alpha's ORCH and its workers stay (no Sessions, no shell, no red-dotted beta) while All Workspaces and the Inbox keep every decision", async () => {
     await omRail.locator('[data-terminal="t11"]').waitFor();
@@ -1221,6 +1222,105 @@ try {
     await om.reload();
     await omRail.locator('[data-orch-row="t1"]').waitFor();
     same(await metas(), "t1=ORCH agy", "back to one ORCH");
+  });
+  await step("rename an ORCH in place: nothing extra at rest, double-click or the hover pencil, Esc cancels, Enter names the rail row and its Chat capsule, a reload keeps it, empty goes back to ORCH agy", async () => {
+    const row = omRail.locator('[data-orch-row="t1"]'), field = row.locator("input[data-rename]"), pencil = row.locator("[data-rename-orch]");
+    const reads = () => row.locator(".srow-main").innerText().then((t) => t.replace(/\s+/g, " ").trim());
+    const capsule = (name) => om.getByRole("radiogroup", { name: "Live agents" }).getByRole("radio", { name, exact: true });
+    const names = async () => (await (await fetch(baseOrch + "/api/orch/list?repo=alpha")).json()).orchestrators.filter((o) => o.custom_name).map((o) => o.terminal + "=" + o.custom_name);
+    const box = () => row.boundingBox().then((b) => [b.x, b.y, b.width, b.height].map(Math.round));
+    const pencilSeen = () => pencil.evaluate((el) => [getComputedStyle(el).opacity, Math.round(el.getBoundingClientRect().width)].join());
+    const paper = async (where) => { await assertNoOverflow(om); await assertInkOnly(om, where); await assertAllWhite(om, where); };
+    const shot = (name) => om.screenshot({ path: join(out, name), clip: { x: 0, y: 0, width: 320, height: 520 } });
+    await om.mouse.move(700, 5);
+    await om.waitForTimeout(220);
+    same([await reads(), await pencilSeen()], ["ORCH agy", "0,0"], "at rest");
+    const rest = await box();
+
+    await row.locator(".srow-main").dblclick();
+    await field.waitFor();
+    same(await field.evaluate((el) => [el === document.activeElement, el.value, el.placeholder]), [true, "", "Default (agy)"], "the field");
+    same(await box(), rest, "the row moved while it is edited");
+    await om.keyboard.type("Nope");
+    await om.keyboard.press("Escape");
+    await field.waitFor({ state: "detached" });
+    same([await reads(), await names()], ["ORCH agy", []], "after Esc");
+
+    // A refused save brings the field back with what was typed and the reason, and the row never keeps a name nobody stored.
+    await om.route("**/api/orch/rename", (r) => r.fulfill({ contentType: "application/json", body: '{"ok":false,"error":"disk full"}' }));
+    await row.locator(".srow-main").dblclick();
+    await om.keyboard.type("Lost");
+    await om.keyboard.press("Enter");
+    await row.locator('input[aria-invalid="true"]').waitFor();
+    same(await field.evaluate((el) => [el === document.activeElement, el.value, el.title]), [true, "Lost", "Not saved · disk full"], "a refused save");
+    await om.keyboard.press("Escape");
+    await field.waitFor({ state: "detached" });
+    await om.unroute("**/api/orch/rename");
+    same(await reads(), "ORCH agy", "after a refused save");
+
+    await row.hover();
+    await om.waitForTimeout(220);
+    same(await pencilSeen(), "1,24", "the pencil under a pointer");
+    await pencil.click();
+    await field.waitFor();
+    await om.keyboard.type("Atlas");
+    await om.waitForTimeout(350); // past the hairline's draw
+    await paper("renaming");
+    await shot("rail-orch-rename.png");
+    await om.keyboard.press("Enter");
+    await field.waitFor({ state: "detached" });
+    same(await reads(), "ORCH Atlas", "named at once");
+    await capsule("ORCH · Atlas").waitFor();
+    await om.getByPlaceholder("Message ORCH · Atlas…").waitFor();
+    await until(names, ["t1=Atlas"], "the server's name");
+    await om.reload();
+    await row.locator("[data-row-name]").waitFor();
+    await capsule("ORCH · Atlas").waitFor();
+    await om.mouse.move(700, 5);
+    for (const w of [1080, 1280, 1440]) { await om.setViewportSize({ width: w, height: 900 }); await paper("named " + w); }
+    same([await reads(), await box()], ["ORCH Atlas", rest], "after a reload");
+    if (!(await row.locator(".srow-main").getAttribute("title")).startsWith("ORCH Atlas · agy · t1")) throw new Error("a named ORCH lost its engine or address tooltip");
+    await shot("rail-orch-named.png");
+
+    await row.locator(".srow-main").dblclick();
+    await field.waitFor();
+    same(await field.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), "Atlas", "the old name is selected");
+    await om.keyboard.press("Backspace");
+    await om.keyboard.press("Enter");
+    await field.waitFor({ state: "detached" });
+    same(await reads(), "ORCH agy", "cleared at once");
+    await capsule("ORCH · agy").waitFor();
+    await until(names, [], "the server's cleared name");
+  });
+  await step("rename an ORCH on a phone: the drawer's row in use carries the pencil, 16px so iOS never zooms; Esc leaves the drawer open, Enter saves", async () => {
+    const p = await open({ url: baseOrch, viewport: { width: 390, height: 760 }, colorScheme: "light", isMobile: true, hasTouch: true });
+    await p.getByLabel("Open workspaces").click();
+    const dlg = p.locator('[role="dialog"]'), row = dlg.locator('[data-orch-row="t1"]'), field = row.locator("input[data-rename]"), pencil = row.locator("[data-rename-orch]");
+    await row.waitFor();
+    await p.waitForTimeout(350);
+    const b = await pencil.boundingBox();
+    if (!(b?.width >= 36 && b.height >= 38)) throw new Error("the pencil is too small to tap: " + JSON.stringify(b));
+    await pencil.tap();
+    await field.waitFor();
+    same(await field.evaluate((el) => [el === document.activeElement, getComputedStyle(el).fontSize]), [true, "16px"], "the phone field");
+    await p.keyboard.press("Escape");
+    await field.waitFor({ state: "detached" });
+    if (!(await dlg.count())) throw new Error("Esc closed the drawer with the field");
+    await pencil.tap();
+    await p.keyboard.type("A name of exactly thirty-two ch!!");
+    await assertNoOverflow(p);
+    await assertInkOnly(p, "390 rename");
+    await p.keyboard.press("Enter");
+    await row.locator("[data-row-name]").waitFor();
+    await assertNoOverflow(p);
+    await assertAllWhite(p, "390 named");
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: join(out, "phone-390-orch-named.png") });
+    await pencil.tap();
+    await p.keyboard.press("Backspace");
+    await p.keyboard.press("Enter");
+    await row.locator("[data-row-name]").waitFor({ state: "detached" });
+    await p.context().close();
   });
   await step("ORCH mode: with no live ORCH a quiet empty state turns it off in one click; a phone drawer has the same switch", async () => {
     HC_ORCH.terminals = HC.terminals.filter((t) => t.address === "t4" || t.address === "t5");

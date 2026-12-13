@@ -374,7 +374,7 @@ export function Chat(props) {
                   <div role="radiogroup" aria-label="Live agents" class="seg mr-auto shrink-0 whitespace-nowrap">
                     <For each={orch.list} keyed={(o) => o.terminal}>{(o) => (
                       <button type="button" role="radio" aria-checked={orch.terminal === o().terminal ? "true" : "false"} data-orch-pick={o().terminal}
-                        title={(o().name || o().terminal) + (o().cwd ? " · " + o().cwd : "") + (o().guarded ? " · guarded" : "")}
+                        title={(o().custom_name ? o().custom_name + " · " + orchAgent(o().agent) + " · " + o().terminal : o().name || o().terminal) + (o().cwd ? " · " + o().cwd : "") + (o().guarded ? " · guarded" : "")}
                         aria-label={orchName()[o().terminal]} onClick={() => orch.select(o().terminal)} class="seg-btn">{faceOf(o().terminal)}</button>
                     )}</For>
                   </div>
@@ -431,7 +431,7 @@ export function Chat(props) {
             }>
               <Match when={herdr()}>
                 <Show when={!rows().length && (orch.fed || orch.error)}>
-                  <Hello title={<>{orchKind(orch.live)} · <span class="font-mono">{orchAgent(orch.live?.agent)}</span></>} hint={(plain() ? "A session" : "The orchestrator") + " live in Herdr. Same conversation as on the desk; what you send goes straight to it."} />
+                  <Hello title={<>{orchKind(orch.live)} · <Show when={orch.live?.custom_name} fallback={<span class="font-mono">{orchAgent(orch.live?.agent)}</span>}>{(n) => n()}</Show></>} hint={(plain() ? "A session" : "The orchestrator") + " live in Herdr. Same conversation as on the desk; what you send goes straight to it."} />
                 </Show>
                 <Show when={!rows().length && !orch.fed && !orch.error}><div class="flex h-24 items-center justify-center text-xs text-dim">Reading {orchKind(orch.live)}…</div></Show>
                 <For each={rows()} keyed={(r) => r.id}>{(r) => <OrchRow r={r()} onOpen={openPics} onQuote={cite} onRetry={(id) => { scroller.toBottom(); orch.retry(id); }} onDiscard={(id) => orch.discard(id)} />}</For>

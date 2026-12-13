@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { run } from "../cli/feed.js";
 import { nudgeIdle, nudgeText, serve, DAY_MS } from "../cli/serve.js";
-import { setRole, markerOf } from "../cli/guard.js";
+import { customNames, nameTerminal, setRole, markerOf } from "../cli/guard.js";
 import { AGENTS as LAUNCH_AGENTS } from "../cli/launch.js";
 import { ORCH_AGENTS } from "../cli/orch.js";
 
@@ -144,6 +144,28 @@ test("orch without --print-cmd turns the guard on for the terminal before the ag
   const dir = tmp();
   await run(["orch", "--dir", dir], { env: { FEED_FILE: file2, FEED_LIVE: "", HC_TERMINAL_ID: "t43" }, exec: fakeHc().exec, spawnTty: async () => 0 });
   expect(existsSync(markerOf(file2, "t43"))).toBe(true);
+});
+
+test("orch --name: the name sits on the marker while the session runs and leaves with it; a bad one is a usage error", async () => {
+  const seen = [], names = (file) => Object.fromEntries(customNames(file));
+  const spy = { spawnTty: async (_, { env }) => { seen.push(JSON.parse(readFileSync(markerOf(env.FEED_FILE, "t42"), "utf8"))); return 0; } };
+  const res = await orch(["--name", "  Atlas  desk "], { HC_TERMINAL_ID: "t42" }, spy);
+  expect(seen[0]).toMatchObject({ terminal: "t42", agent: "agy", repo: "alpha", name: "Atlas desk" });
+  expect([existsSync(markerOf(res.file, "t42")), names(res.file)]).toEqual([false, {}]);
+  await orch([], { HC_TERMINAL_ID: "t42" }, spy);
+  expect("name" in seen[1]).toBe(false);
+  // an unguarded terminal named in the web: the guard is armed for the session only, and the name carries into it
+  const file = join(tmp(), "feed-v2.jsonl");
+  nameTerminal(file, "t42", "Nova");
+  await run(["orch", "--dir", tmp()], { env: { FEED_FILE: file, FEED_LIVE: "", HC_TERMINAL_ID: "t42" }, exec: fakeHc().exec, ...spy });
+  expect(seen[2]).toMatchObject({ terminal: "t42", name: "Nova" });
+  expect(seen[2].guard).toBeUndefined();
+  expect(existsSync(markerOf(file, "t42"))).toBe(false);
+
+  const plan = async (...args) => JSON.parse((await orch([...args, "--print-cmd"])).r.out);
+  expect((await plan("--name", "Atlas")).name).toBe("Atlas");
+  expect("name" in (await plan("--name", " "))).toBe(false);
+  await expect(orch(["--name", "x".repeat(33), "--print-cmd"])).rejects.toMatchObject({ exit: 2 });
 });
 
 // loomr orch in repo alpha from terminal t42, with `markers` (session → marker) already on disk.

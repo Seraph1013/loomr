@@ -11,14 +11,47 @@ const ASKS = /\u7b49\u4f60[:\uff1a]|\u7b49\u4f60(\u6765)?(\u62cd\u677f|\u5b9a|\u
 
 export const markerOf = (feedFile, session) => dirname(feedFile) + "/orchestrators/" + session;
 const validSession = (s) => typeof s === "string" && /^[\w:-]{1,128}$/.test(s);
-export const isOrchestrator = (feedFile, session) => validSession(session) && existsSync(markerOf(feedFile, session));
+const bare = (t) => String(t ?? "").replace(/^hc:/, "");
+// A marker's fields; one that exists but does not parse is {} (it still arms the guard), a missing one is null.
+function readMarker(path) {
+  let text;
+  try { text = readFileSync(path, "utf8"); } catch { return null; }
+  try { const m = JSON.parse(text); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; } catch { return {}; }
+}
+const writeMarker = (path, m) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(m) + "\n"); };
+function markers(feedFile) {
+  const dir = dirname(markerOf(feedFile, "x"));
+  return (existsSync(dir) ? readdirSync(dir) : []).map((key) => ({ key, path: dir + "/" + key, m: readMarker(dir + "/" + key) })).filter((x) => x.m);
+}
+// A marker file arms the guard, whatever it holds, except a name-only one: {guard: false, name}, the custom name of an
+// orchestrator nobody guards. It carries no `terminal` (its file name is the terminal), so no marker reader counts it as guarded.
+export const isOrchestrator = (feedFile, session) => { const m = validSession(session) ? readMarker(markerOf(feedFile, session)) : null; return Boolean(m) && m.guard !== false; };
 // Every readable marker that names its terminal; one without (claude outside a terminal) has no liveness to ask about.
-export function terminalMarkers(feedFile) {
-  const dir = dirname(markerOf(feedFile, "x")), out = [];
-  for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-    try { const m = JSON.parse(readFileSync(dir + "/" + name, "utf8")); if (typeof m?.terminal === "string" && m.terminal) out.push(m); } catch {}
+export const terminalMarkers = (feedFile) => markers(feedFile).map((x) => x.m).filter((m) => typeof m.terminal === "string" && m.terminal);
+
+// A custom name as it is stored: one line, trimmed, "" for none. Throws on anything but a string of at most NAME_MAX characters.
+export const NAME_MAX = 32;
+export function cleanName(value) {
+  if (typeof value !== "string") throw new Error("name must be a string");
+  const name = value.replace(/[\s\p{Cc}]+/gu, " ").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+  if ([...name].length > NAME_MAX) throw new Error("name must be at most " + NAME_MAX + " characters");
+  return /[^\s\p{C}]/u.test(name) ? name : "";
+}
+// Map(terminal → custom name), from the markers: there is no other store.
+export const customNames = (feedFile) => new Map(markers(feedFile).filter((x) => typeof x.m.name === "string" && x.m.name).map((x) => [bare(x.m.terminal || x.key), x.m.name]));
+// Names a terminal's orchestrator on every marker it has, or on a name-only one when it has none; "" clears it again.
+// False when the terminal has no marker and cannot key one.
+export function nameTerminal(feedFile, terminal, name) {
+  const id = bare(terminal), mine = markers(feedFile).filter((x) => bare(x.m.terminal || x.key) === id);
+  for (const { path, m } of mine) {
+    const { name: old, ...rest } = m;
+    if (!name && m.guard === false) rmSync(path, { force: true });
+    else if ((old ?? "") !== name) writeMarker(path, name ? { ...rest, name } : rest);
   }
-  return out;
+  if (mine.length || !name) return true;
+  if (!validSession(id)) return false;
+  writeMarker(markerOf(feedFile, id), { guard: false, name });
+  return true;
 }
 export const guardedTerminals = (feedFile) => new Set(terminalMarkers(feedFile).map((m) => m.terminal));
 export const asksHuman = (text) => typeof text === "string" && ASKS.test(text);
@@ -173,10 +206,17 @@ export async function briefHook(text, feedFile, env, build) {
 
 export function setRole(feedFile, session, on, meta = {}) {
   if (!validSession(session)) return false;
-  const path = markerOf(feedFile, session);
-  if (!on) { rmSync(path, { force: true }); return true; }
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(meta) + "\n");
+  const path = markerOf(feedFile, session), old = readMarker(path);
+  if (!on) {
+    // `guard off` disarms; the name stays with the terminal. A name-only marker has no guard to drop.
+    if (old?.guard === false) return true;
+    rmSync(path, { force: true });
+    if (old?.name && old.terminal) nameTerminal(feedFile, old.terminal, old.name);
+    return true;
+  }
+  const name = meta.name || old?.name;
+  writeMarker(path, name ? { ...meta, name } : meta);
+  if (meta.name && meta.terminal) nameTerminal(feedFile, meta.terminal, meta.name);
   return true;
 }
 

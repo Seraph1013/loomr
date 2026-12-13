@@ -1,9 +1,10 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js";
-import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, LoomrMark, LoomrWordmark, SquareTerminal } from "./icons.jsx";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onSettled } from "solid-js";
+import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, Pencil, LoomrMark, LoomrWordmark, SquareTerminal } from "./icons.jsx";
 import { plain, clip, statusLed, age, handleOf, ROLE_NAME } from "../../mods/spec01-panel/panel.js";
 import { ScrollArea, cn } from "./ui.jsx";
 import { Body, Count, DecisionOptions, Dot } from "./bits.jsx";
 import { Composer } from "./chat.jsx";
+import { renameOrch } from "./data.js";
 import { chatMode, orchAgent } from "./orch.js";
 import { agentOf, foldKey, isShell, rowLabel } from "./rail.js";
 import { LOCAL } from "./tree.js";
@@ -45,6 +46,34 @@ const Toggle = (props) => (
   </button>
 );
 
+// An ORCH's name, written in place on the paper: no box, only a hairline drawn under it. Enter or leaving it saves, Esc does not;
+// onEnd(text | null, byKey). 16px on a phone, so iOS does not zoom the page in.
+const NAME_MAX = 32; // as in cli/guard.js
+function NameField(props) {
+  let el, done = false;
+  const end = (save, byKey) => { if (!done) { done = true; props.onEnd(save ? el.value : null, byKey); } };
+  onSettled(() => {
+    el.focus({ preventScroll: true }); el.select();
+    // On window, ahead of the phone drawer's own Esc; an Enter that only closes an IME's candidates is not ours.
+    const key = (e) => {
+      if (e.target !== el || e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== "Escape")) return;
+      e.preventDefault(); e.stopPropagation();
+      end(e.key === "Enter", true);
+    };
+    window.addEventListener("keydown", key, true);
+    return () => { done = true; window.removeEventListener("keydown", key, true); };
+  });
+  return (
+    <span class="relative flex min-w-0 flex-1 items-center">
+      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="ORCH name" title={props.error || undefined}
+        aria-invalid={props.error ? "true" : undefined} autocomplete="off" spellcheck={false} enterkeyhint="done"
+        onBlur={() => { if (document.activeElement !== el) end(true, false); }}
+        class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-[560] text-ink outline-none placeholder:font-normal placeholder:text-ink-3 max-lg:text-[16px]" />
+      <span aria-hidden="true" class={cn("pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left transition-transform duration-300 ease-out starting:scale-x-0 motion-reduce:transition-none", props.error ? "bg-[var(--red)]" : "bg-ink-4")} />
+    </span>
+  );
+}
+
 export function Sidebar(props) {
   const tree = props.tree;
   const byId = createMemo(() => new Map((props.data?.threads ?? []).map((t) => [t.thread, t])));
@@ -76,21 +105,51 @@ export function Sidebar(props) {
   // A fold's red dot only shows while it hides the blocked row itself.
   const Alarm = (p) => <Show when={p.shut && alarm(p.rows)}><span data-alarm class="dot red" title="Blocked inside" /></Show>;
 
-  // The ORCH row: its name opens the Chat, its count folds its workers.
+  // The ORCH row: its name opens the Chat, its count folds its workers. A double click, or the pencil that only a pointer, the
+  // keyboard or (on a touch screen) the row in use brings out, turns the name into a NameField.
   const Orch = (p) => {
     const id = () => p.o.id, active = () => tree.orchRow() === id(), key = () => foldKey.orch(id()), shut = () => tree.isShut(key());
     const engine = () => (p.o.local ? props.chat.agent : orchAgent(p.o.t.agent));
+    const [edit, setEdit] = createSignal(null); // { text, error } while the name is being written
+    let row;
+    const rename = (text = p.o.name ?? "", error = "") => { if (!p.o.local) { setEdit({ text, error }); flush(); } };
+    const save = async (text, byKey) => {
+      setEdit(null); flush();
+      if (byKey) row?.querySelector(".srow-main")?.focus({ preventScroll: true, focusVisible: false });
+      const name = text?.replace(/\s+/g, " ").trim();
+      if (text === null || name === (p.o.name ?? "")) return;
+      try { await renameOrch(id(), name); } catch (err) { if (row?.isConnected && !edit()) rename(name, "Not saved · " + err.message); }
+    };
     return (
       <div class="flex min-w-0 flex-col gap-px">
-        <div data-orch-row={id()} class={cn("srow srow-split", on(id()) && "on")}>
-          <button type="button" class="srow-main" aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds() }).tip}
-            data-orchestrator={active() ? "" : undefined} data-orch-terminal={active() && !p.o.local ? id() : undefined}
-            data-terminal={active() ? undefined : id()} data-depth={active() ? undefined : "0"} data-role={active() ? undefined : "ORCH"}
-            onClick={() => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); }}>
-            <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
-            <span data-row-label class="tag">ORCH</span>
-            <span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}{p.o.tag ? " " + p.o.tag : ""}</span>
-          </button>
+        <div ref={(el) => (row = el)} data-orch-row={id()} class={cn("srow srow-split group/orch", on(id()) && "on")}>
+          <Show when={!edit()} fallback={
+            <div class="srow-main cursor-text">
+              <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
+              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>ORCH</span>
+              <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"Default (" + engine() + ")"} onEnd={save} />
+            </div>
+          }>
+            <button type="button" class="srow-main" aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
+              onDblClick={() => rename()}
+              data-orchestrator={active() ? "" : undefined} data-orch-terminal={active() && !p.o.local ? id() : undefined}
+              data-terminal={active() ? undefined : id()} data-depth={active() ? undefined : "0"} data-role={active() ? undefined : "ORCH"}
+              onClick={() => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); }}>
+              <Dot led={active() ? chatLed() : termLed(p.o.t, byId())} />
+              <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>ORCH</span>
+              <Show when={p.o.name} fallback={<span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}{p.o.tag ? " " + p.o.tag : ""}</span>}>
+                <span data-row-name class="min-w-0 truncate font-[560] text-ink">{p.o.name}</span>
+                <span data-row-meta class="m flex-1">{p.o.tag}</span>
+              </Show>
+            </button>
+            <Show when={!p.o.local}>
+              <button type="button" data-rename-orch aria-label={"Rename ORCH " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
+                class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-md text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
+                  active() && "[@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100")}>
+                <Pencil class="size-3" />
+              </button>
+            </Show>
+          </Show>
           <Show when={p.o.workers.length}>
             <button type="button" class="srow-fold" data-fold={key()} aria-expanded={shut() ? "false" : "true"} onClick={() => tree.toggleFold(key())}
               aria-label={(shut() ? "Show " : "Hide ") + p.o.workers.length + " workers" + (shut() && alarm(p.o.workers) ? ", blocked inside" : "")}>

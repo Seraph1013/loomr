@@ -5,7 +5,7 @@ import { makeRuntime, spawnExec } from "./runtime.js";
 import { flushNotifyQueue, writeServePid, clearServePid } from "./notify-queue.js";
 import { chatHub, REPO_RE } from "./chat.js";
 import { guardedTerminals } from "./guard.js";
-import { listLiveOrchestrators, readOrchFeed, sendToOrch, modfeedBin, ORCH_TERMINAL_RE, FEED_LIMIT, PicRegistry, attachPics, helperCommands, readPicture, saveUpload, pasteFile, typeOfPath, IMAGE_TYPES, UPLOAD_MAX } from "./orch-bridge.js";
+import { listLiveOrchestrators, readOrchFeed, sendToOrch, renameOrch, modfeedBin, ORCH_TERMINAL_RE, FEED_LIMIT, PicRegistry, attachPics, helperCommands, readPicture, saveUpload, pasteFile, typeOfPath, IMAGE_TYPES, UPLOAD_MAX } from "./orch-bridge.js";
 import { firstLine } from "../mods/spec01-panel/panel.js";
 import PAGE from "../web/dist/index.html" with { type: "text" };
 
@@ -270,6 +270,11 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs } = {}
         if (!r.ok) return json({ ok: false, terminal: r.terminal, error: r.error }, r.code ?? 502);
         for (const k of orchFeeds.keys()) if (k.startsWith(r.terminal + "|")) orchFeeds.delete(k);
         return json({ ok: true, terminal: r.terminal });
+      }
+      if (path === "/api/orch/rename") {
+        const { input, error } = await jsonPost(req); if (error) return error;
+        const r = await renameOrch({ terminal: input?.terminal, name: input?.name, file, env, exec: runExec, terminals: (await getHc()).list });
+        return r.ok ? json({ ok: true, terminal: r.terminal, name: r.name }) : json({ ok: false, terminal: r.terminal, error: r.error }, r.code);
       }
       // A picture for the Chat tab, raw body (content-type image/png|jpeg|webp|gif), at most UPLOAD_MAX: saved into the paste folder.
       if (path === "/api/orch/upload") {

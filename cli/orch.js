@@ -1,7 +1,6 @@
 // loomr orch: start an interactive orchestrator (agy by default, or claude, or pi) in a repo, warm with its L0 brief, guard on.
-import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { markerOf, setRole, terminalMarkers } from "./guard.js";
+import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const ORCH_ROLE = (repo) => `You are the loomr orchestrator for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The orchestrator skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
@@ -19,10 +18,10 @@ export function guardKey(agent, env, uuid = () => crypto.randomUUID()) {
   return agent === "claude" ? { session: uuid(), terminal: null, own: true } : null;
 }
 
-export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard = null }) {
+export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard = null, name = null }) {
   const prompt = ORCH_ROLE(repo) + "\n\n" + brief.trim();
   const [cmd, ...args] = ORCH_AGENTS[agent]({ model, prompt, session: guard?.own ? guard.session : null });
-  return { agent, cwd, repo, cmd, args, briefChars: brief.length, guard: guard && { session: guard.session, terminal: guard.terminal } };
+  return { agent, cwd, repo, cmd, args, briefChars: brief.length, guard: guard && { session: guard.session, terminal: guard.terminal }, ...(name ? { name } : {}) };
 }
 
 // One repo, one orchestrator: the markers of the same repo in other terminals, one per terminal as {terminal, agent}, live or
@@ -40,15 +39,15 @@ export const refusal = (repo, live) => `${repo} already has a live orchestrator:
 
 const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
 
-// Arms the guard, runs the agent on this tty, and on exit drops only a marker it created itself.
+// Arms the guard, runs the agent on this tty, and on exit drops only a marker it created itself, its name included.
 export async function startOrch(plan, { file, env, now = Date.now(), spawn = spawnTty }) {
-  const g = plan.guard, made = g && !existsSync(markerOf(file, g.session));
-  if (g) setRole(file, g.session, true, { ts: new Date(now).toISOString(), terminal: g.terminal, cwd: plan.cwd, agent: plan.agent, repo: plan.repo });
+  const g = plan.guard, made = g && !isOrchestrator(file, g.session);
+  if (g) setRole(file, g.session, true, { ts: new Date(now).toISOString(), terminal: g.terminal, cwd: plan.cwd, agent: plan.agent, repo: plan.repo, ...(plan.name ? { name: plan.name } : {}) });
   const ignore = () => {};
   process.on("SIGINT", ignore);
   try { return await spawn([plan.cmd, ...plan.args], { cwd: plan.cwd, env }); }
   finally {
     process.off("SIGINT", ignore);
-    if (made) setRole(file, g.session, false);
+    if (made) { nameTerminal(file, g.terminal ?? g.session, ""); setRole(file, g.session, false); }
   }
 }

@@ -3,9 +3,9 @@ export const ORCH_POLL_MS = 2000, ORCH_LIST_MS = 15000, ORCH_FEED_LIMIT = 80, PE
 const SHORT = { "claude-code": "claude", antigravity: "agy" };
 export const orchAgent = (a) => SHORT[a] ?? (a || "?");
 export const orchLabel = (o) => o.terminal + " · " + orchAgent(o.agent);
-// What a human reads for each live agent of leadsOf (capsules, placeholder): a real orchestrator is "ORCH · <engine>", a plain
-// session its explicit name, else "Session · <engine>"; "#1"/"#2" only when a label repeats. The raw terminal address stays
-// in tooltips only.
+// What a human reads for each live agent of leadsOf (capsules, placeholder): a real orchestrator is "ORCH · <custom name>", or
+// "ORCH · <engine>" while nobody named it; a plain session its explicit name, else "Session · <engine>"; "#1"/"#2" only when a
+// label repeats. The raw terminal address stays in tooltips only.
 export const orchKind = (o) => (o?.orch ? "ORCH" : "Session");
 // { terminal: "#n" } for the entries whose label repeats, shared by the capsules and the rail. Numbered by terminal id, not by
 // list order: the list moves whoever is working to the front, and a number must stay with its agent.
@@ -16,7 +16,8 @@ export const repeatTags = (list, label) => {
   return out;
 };
 export const orchNames = (list = []) => {
-  const base = (o) => (!o.orch && o.name && o.name !== o.terminal ? o.name : orchKind(o) + " · " + orchAgent(o.agent));
+  const own = (o) => o.custom_name || (o.name !== o.terminal && o.name);
+  const base = (o) => (!o.orch && own(o) ? own(o) : orchKind(o) + " · " + ((o.orch && o.custom_name) || orchAgent(o.agent)));
   const tags = repeatTags(list, base);
   return Object.fromEntries(list.map((o) => [o.terminal, base(o) + (tags[o.terminal] ? " " + tags[o.terminal] : "")]));
 };

@@ -68,6 +68,27 @@ test("spacesOf: ORCHs of one workspace on the same engine carry their Chat capsu
   expect(tags(list.slice(1))).toEqual({ t2: undefined, t237: undefined, b: undefined });
 });
 
+test("named ORCHs: the name is the label in the rail and the capsules, and only two that read the same are numbered", () => {
+  const o = (terminal, agent, custom_name) => ({ terminal, repo: "alpha", agent, guarded: true, ...(custom_name ? { custom_name } : {}) });
+  const read = (list) => {
+    const rail = spacesOf(list.map((x) => ({ address: x.terminal, agent: x.agent, repo: "alpha" })), list).get("alpha").orchs, caps = orchNames(leadsOf(list));
+    return Object.fromEntries(rail.map((x) => [x.id, [x.name ?? null, x.tag ?? null, caps[x.id]]]));
+  };
+  // a name sets one of two same-engine ORCHs apart: no numbers left
+  expect(read([o("a", "antigravity", "Atlas"), o("b", "antigravity")])).toEqual({ a: ["Atlas", null, "ORCH · Atlas"], b: [null, null, "ORCH · agy"] });
+  // one name on two engines reads the same; so does a name that is another one's engine
+  expect(read([o("a", "antigravity", "Atlas"), o("b", "claude-code", "Atlas"), o("c", "claude-code")])).toEqual({ a: ["Atlas", "#1", "ORCH · Atlas #1"], b: ["Atlas", "#2", "ORCH · Atlas #2"], c: [null, null, "ORCH · claude"] });
+  expect(read([o("a", "antigravity"), o("b", "claude-code", "agy")])).toEqual({ a: [null, "#1", "ORCH · agy #1"], b: ["agy", "#2", "ORCH · agy #2"] });
+  // the engine and the address stay in the tip
+  const t = { address: "t1", agent: "antigravity", cwd: "/w" }, orchs = new Set(["t1"]);
+  expect(rowLabel(t, { orchs, name: "Atlas" }).tip).toBe("ORCH Atlas · agy · t1 · /w");
+  expect(rowLabel(t, { orchs }).tip).toBe("ORCH · t1 · /w");
+  // a plain session reads its custom name too
+  const s = [{ terminal: "t2", repo: "alpha", agent: "codex", custom_name: "Scratch" }];
+  expect(orchNames(leadsOf(s))).toEqual({ t2: "Scratch" });
+  expect(spacesOf([{ address: "t2", agent: "codex", repo: "alpha" }], s).get("alpha").sessions[0].t.name).toBe("Scratch");
+});
+
 test("spacesOf: a worker on another repo's thread stays under its ORCH; its own repo only points there", () => {
   const s = spacesOf([{ address: "o", agent: "antigravity", repo: "hq" }, { address: "w", agent: "claude-code", parent: "o", repo: "lib", thread: "X" }], [{ terminal: "o", repo: "hq" }]);
   expect(ids(s.get("hq").orchs[0].workers)).toEqual([["w", 1]]);
