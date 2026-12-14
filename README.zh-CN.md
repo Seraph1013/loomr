@@ -4,6 +4,12 @@
 
 <h3 align="center">一个 Lead，多个并行的 AI 编码 worker，每个决定、每份证据都有账可查。</h3>
 
+<div align="center">
+
+基于 [Herdr](https://herdr.dev)（[herdr-core / hc](https://github.com/herdrdev/herdr-core)）构建 · 桌面端原生 mod fork 自 [Flockbook](https://github.com/minchenlee/flockbook)（MIT）
+
+</div>
+
 <p align="center">
   <a href="#三分钟上手"><b>快速上手</b></a> ·
   <a href="#为什么用-loomr它怎么运转"><b>工作原理</b></a> ·
@@ -37,31 +43,36 @@ worker 需要你决定时，不会卡在某个没人看的终端里。问题会�
 
 ## 三分钟上手
 
-**你需要**
+**必须先装 Herdr 和 `herdr-core`（`hc`），再装 Loomr 和它的 Herdr mod。** 这两样 Loomr 都不自带：`hc` 让 agent 终端持续在线，Herdr 桌面应用承载 `loomr` mod。
 
-| | |
-| --- | --- |
-| macOS 或 Linux | 安装脚本是 POSIX `sh` |
-| [Bun](https://bun.sh) | 必需，用来编译 `loomr` |
-| Herdr 及其 `hc` CLI | 运行 agent 的实时终端和桌面布局 |
-| agent CLI | Lead 至少需要 Claude Code（`claude`）、AGY（`agy`）、Pi（`pi`）之一；worker 还可以用 Codex（`codex`） |
+另外需要 macOS 或 Linux，以及至少一个 agent CLI：Lead 用 Claude Code（`claude`）、AGY（`agy`）或 Pi（`pi`）；worker 还可以用 Codex（`codex`）。
 
-**1. 安装**
+**1. 先安装 Herdr 和 `hc`**
+
+- **Herdr 桌面应用：** 从 [herdr.dev](https://herdr.dev) 获取。
+- **`herdr-core`（`hc`）：** 运行下面的安装命令，再用 `hc --version` 确认能用。
+- **[Bun](https://bun.sh)：** 必需，用来编译 `loomr`。
+
+```sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+**2. 再安装 Loomr（CLI + Herdr mod）**
 
 ```sh
 cd ~ && git clone https://github.com/victorGPT/loomr.git && cd loomr && ./install.sh
 ```
 
-请克隆到 `~/loomr`：账本就在其中的 `.state/feed-v2.jsonl`。另外确认 `~/.local/bin` 在 `PATH` 里。
+CLI 和 `loomr` mod 都在这一个仓库里。请克隆到 `~/loomr`：账本就在其中的 `.state/feed-v2.jsonl`。另外确认 `~/.local/bin` 在 `PATH` 里。
 
-**2. 在你的仓库里启动 Lead**（在 Herdr 终端中运行）
+**3. 在你的仓库里启动 Lead**（在 Herdr 终端中运行）
 
 ```sh
 cd ~/your-repo
 loomr lead --agent claude          # 也可以是 agy（默认）或 pi
 ```
 
-**3. 选一块屏幕**
+**4. 打开你的屏幕**
 
 - **桌面：** 把 Herdr 切到 `loomr` 布局。
 - **手机、平板或另一台电脑：** 运行 `loomr serve`，打开 `http://127.0.0.1:4200`。要从其他设备经 Tailscale 访问，用 `loomr serve --host <tailnet IP>`，或保持 `127.0.0.1`，外面套一层 `tailscale serve`。没有登录：tailnet 就是访问边界。
@@ -165,8 +176,13 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 
 它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。
 
+## 基于与致谢
+
+- **[Herdr](https://herdr.dev) 与 [`herdr-core`（`hc`）](https://github.com/herdrdev/herdr-core)**：持久终端运行时和桌面宿主，Loomr 的实时 agent 会话和原生 `loomr` mod 都跑在上面。
+- **[Flockbook](https://github.com/minchenlee/flockbook)**，作者 Minchen Lee（MIT，见 [`mods/loomr/LICENSE`](mods/loomr/LICENSE)）：Loomr 原生 Herdr mod（`mods/loomr`）fork 自这个上游项目。`mods/loomr-flockbook` 是一份补丁，用你已安装的 Flockbook 构建出 Loomr 变体。Chat 还通过 Flockbook 的 `flockbook-modfeed` 辅助程序读取 agent 会话；它由 Flockbook 自己的安装脚本提供，Loomr 的安装脚本不包含它。
+- **Loomr** 在此之上提供：只追加的线程账本（`feed-v2.jsonl`）、Lead/Worker 编排协议与 CLI、单 Lead 守卫、手机与 Web 工作台，以及 `scripts/harness.sh` 的 Golden Path 契约。
+
 ---
 
 Agent 协议、事件字段与状态规则：[AGENT.md](AGENT.md)。
 许可证：[MIT](LICENSE)，Copyright (c) 2026 victorGPT。
-致谢：Herdr 的 `loomr` mod（`mods/loomr`）基于 Minchen Lee 的 [Flockbook](https://github.com/minchenlee/flockbook)（MIT，见 [mods/loomr/LICENSE](mods/loomr/LICENSE)），并通过 Flockbook 的 `flockbook-modfeed` 辅助程序与 agent 通信。

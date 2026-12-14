@@ -4,6 +4,12 @@
 
 <h3 align="center">One Lead, parallel AI coding workers, and an auditable ledger of every decision and proof.</h3>
 
+<div align="center">
+
+Built on [Herdr](https://herdr.dev) ([herdr-core / hc](https://github.com/herdrdev/herdr-core)) · Desktop mod forked from [Flockbook](https://github.com/minchenlee/flockbook) (MIT)
+
+</div>
+
 <p align="center">
   <a href="#three-minute-quickstart"><b>Quickstart</b></a> ·
   <a href="#why-loomr-and-how-it-works"><b>How it works</b></a> ·
@@ -37,31 +43,36 @@ There is no "Done" button. A worker hands in evidence: the command, its exit cod
 
 ## Three-minute Quickstart
 
-**You need**
+**Install Herdr and `herdr-core` (`hc`) first, then Loomr and its Herdr mod.** Loomr does not bundle either one: `hc` keeps the agent terminals live and persistent, and the Herdr desktop app hosts the `loomr` mod.
 
-| | |
-| --- | --- |
-| macOS or Linux | the installer is POSIX `sh` |
-| [Bun](https://bun.sh) | required, builds the `loomr` binary |
-| Herdr and its `hc` CLI | runs the live agent terminals and the desktop layout |
-| An agent CLI | at least one of Claude Code (`claude`), AGY (`agy`), Pi (`pi`) to lead; those or Codex (`codex`) as workers |
+You also need macOS or Linux, and at least one agent CLI: Claude Code (`claude`), AGY (`agy`) or Pi (`pi`) to lead; those or Codex (`codex`) as workers.
 
-**1. Install**
+**1. Install Herdr & `hc` first**
+
+- **Herdr desktop app:** get it from [herdr.dev](https://herdr.dev).
+- **`herdr-core` (`hc`):** run the installer below, then check that `hc --version` answers.
+- **[Bun](https://bun.sh):** required, builds the `loomr` binary.
+
+```sh
+curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+```
+
+**2. Install Loomr (CLI + Herdr mod)**
 
 ```sh
 cd ~ && git clone https://github.com/victorGPT/loomr.git && cd loomr && ./install.sh
 ```
 
-Keep the clone at `~/loomr`: the ledger lives there, in `.state/feed-v2.jsonl`. Make sure `~/.local/bin` is on your `PATH`.
+This one clone holds both the CLI and the `loomr` mod. Keep it at `~/loomr`: the ledger lives there, in `.state/feed-v2.jsonl`. Make sure `~/.local/bin` is on your `PATH`.
 
-**2. Start a Lead in your repo**, inside a Herdr terminal
+**3. Start a Lead in your repo**, inside a Herdr terminal
 
 ```sh
 cd ~/your-repo
 loomr lead --agent claude          # or agy (the default), or pi
 ```
 
-**3. Pick your screen**
+**4. Open your screen**
 
 - **Desktop:** switch Herdr to the `loomr` layout.
 - **Phone, tablet or another computer:** run `loomr serve` and open `http://127.0.0.1:4200`. To reach it from other devices over Tailscale, use `loomr serve --host <tailnet IP>`, or keep `127.0.0.1` behind `tailscale serve`. There is no login: your tailnet is the access boundary.
@@ -165,8 +176,13 @@ Good to know about `loomr lead`:
 
 It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone.
 
+## Built on & Credits
+
+- **[Herdr](https://herdr.dev) & [`herdr-core` (`hc`)](https://github.com/herdrdev/herdr-core)**: the persistent terminal runtime and desktop host that runs Loomr's live agent sessions and its native `loomr` mod.
+- **[Flockbook](https://github.com/minchenlee/flockbook)** by Minchen Lee (MIT, see [`mods/loomr/LICENSE`](mods/loomr/LICENSE)): the upstream project Loomr's native Herdr mod (`mods/loomr`) is forked from. `mods/loomr-flockbook` is a patch that builds a Loomr variant of the Flockbook you have installed. Chat also reads agent sessions through Flockbook's `flockbook-modfeed` helper, which comes with Flockbook's own installer, not with Loomr's.
+- **Loomr** adds the append-only thread ledger (`feed-v2.jsonl`), the Lead/Worker orchestration protocol and CLI, the single-Lead guard, the mobile and web workbench, and the `scripts/harness.sh` Golden Path contract.
+
 ---
 
 Agent protocol, event fields and status rules: [AGENT.md](AGENT.md).
 License: [MIT](LICENSE), Copyright (c) 2026 victorGPT.
-Credits: the `loomr` Herdr mod (`mods/loomr`) is built on [Flockbook](https://github.com/minchenlee/flockbook) by Minchen Lee (MIT, see [mods/loomr/LICENSE](mods/loomr/LICENSE)), and talks to agents through Flockbook's `flockbook-modfeed` helper.
