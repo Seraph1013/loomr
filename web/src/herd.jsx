@@ -190,18 +190,21 @@ export function Sidebar(props) {
 
   const EMPTY = { orchs: [], sessions: [], away: [] };
   const Space = (p) => {
-    const s = () => tree.spaces().get(p.r) ?? EMPTY, open = () => tree.isOpen(p.r);
+    const s = () => tree.spaces().get(p.r) ?? EMPTY, open = () => tree.isOpen(p.r), scoped = () => props.repo === p.r;
     const rows = createMemo(() => [...s().orchs.flatMap((o) => [{ t: o.t }, ...o.workers]), ...s().sessions]);
     const running = () => rows().filter((x) => x.t.status === "working").length;
     return (
       <>
-        <button type="button" data-space={p.r} data-scope={props.repo === p.r ? "true" : undefined} aria-expanded={open() ? "true" : "false"} onClick={() => tree.toggleSpace(p.r)}
-          class={cn("srow h-8 text-[13.5px] max-lg:h-11", open() && "font-[640] text-ink")}>
-          <ChevronRight class={cn("chev", open() && "open")} />
-          <span class="min-w-0 flex-1 truncate">{p.r}</span>
-          <Running n={running()} />
-          <Bang n={needs().get(p.r)?.size ?? 0} />
-        </button>
+        <div data-space-row={p.r} class={cn("srow srow-space h-8 text-[13.5px] max-lg:h-11", scoped() && "scoped font-[640] text-ink")}>
+          <button type="button" data-space-fold={p.r} class="srow-chev" aria-expanded={open() ? "true" : "false"} aria-label={(open() ? "Fold " : "Unfold ") + p.r} title={open() ? "Fold workspace" : "Unfold workspace"} onClick={() => tree.toggleSpace(p.r)}>
+            <ChevronRight class={cn("chev", open() && "open")} />
+          </button>
+          <button type="button" data-space={p.r} data-scope={scoped() ? "true" : undefined} aria-current={scoped() ? "location" : undefined} class="srow-name" onClick={() => tree.scope(p.r)}>
+            <span class="min-w-0 flex-1 truncate">{p.r}</span>
+            <Running n={running()} />
+            <Bang n={needs().get(p.r)?.size ?? 0} />
+          </button>
+        </div>
         <Show when={open()}><Folder r={p.r} s={s()} /></Show>
       </>
     );

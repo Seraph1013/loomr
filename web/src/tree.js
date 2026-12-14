@@ -61,8 +61,8 @@ export function createTree({ feed, chat, orch, orchs, focus, setFocus, valid }) 
     },
     isOpen, isShut: (k) => shut().has(k),
     toggleFold: (k) => setShut((s) => (s.has(k) ? without(s, k) : withKey(s, k))),
-    // Opening a workspace also scopes the right column and the Chat to it; folding one changes nothing else.
-    toggleSpace: (r) => { const open = !isOpen(r); fold(folds(), r, open); if (open && feed.repo() !== r) scope(r); },
+    // The chevron only folds or unfolds; the name scopes the right column and the Chat to its workspace, and opens it.
+    toggleSpace: (r) => fold(folds(), r, !isOpen(r)),
     scope: (r) => { if (r) expand(r); scope(r); },
     // A plain top-level session talks in the Chat like a Lead does; any other agent opens its WorkerView. An agent of another
     // workspace takes a narrowed scope (and the Chat) along; All Workspaces stays All.

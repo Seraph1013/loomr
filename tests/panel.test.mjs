@@ -13,7 +13,7 @@ import {
   okrTab, descendantsOf, markOf, okrSummary, looseLine, okrState, okrEmpty,
   pinArtifacts, pinsOf, hrefOf, openTarget, pinText,
   threadRepos, defaultScope, scopeChips, RECEIPT_MS, receiptOf, liveReceipt, blockedTag,
-  cardStatus, isCompactGroup, compactRow, COMPACT_GROUPS, terminalBlocked, rowTerminal, verifiedMark,
+  cardStatus, isCompactGroup, compactRow, COMPACT_GROUPS, terminalBlocked, rowTerminal, pastWorker, verifiedMark,
 } from "../mods/spec01-panel/panel.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
 import { fake, reset } from "./loomr/stub/herdr.mjs";
@@ -1072,7 +1072,7 @@ test("statusBadge: Live is a green dot pill on monochrome clean skins, in the we
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test("verified/retired rows drop their dead @terminal (row meta and Quote) for a ✓; live, blocked and open rows keep theirs", () => {
+test("verified/retired rows drop their dead @terminal link (row meta and Quote); live, blocked and open rows keep theirs", () => {
   const worker = ev("w1", "worker", "evidence", { terminal: "t2db" });
   const verified = snap("V", "VERIFIED:abc1234", { title: "交付页", terminal: "t2db" });
   assert.equal(rowTerminal(verified, worker), null);
@@ -1088,12 +1088,63 @@ test("verified/retired rows drop their dead @terminal (row meta and Quote) for a
   assert.deepEqual(["VERIFIED:abc", "VERIFIED:children", "LIVE:t1", "WITHDRAWN", "OPEN"].map((s) => verifiedMark(snap("x", s))), ["✓", "✓", null, null, null]);
   const now = Date.parse("2026-12-09T12:00:00Z");
   assert.equal(compactRow({ thread: { ...verified, updated: new Date(now - 3600e3).toISOString() } }, "recent", now).mark, "✓");
-  // Both panel cards route the footer tag through rowTerminal and draw the ✓ when it is gone.
+  // Both panel cards route the footer tag through rowTerminal and name the past worker when it is gone.
   const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
-  assert.equal(src.split("terminal = rowTerminal(t, e), mark = terminal ? null : verifiedMark(t)").length - 1, 2);
+  assert.equal(src.split("terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events)").length - 1, 2);
+  assert.ok(!src.includes("verifiedMark"), "no card draws its own ✓");
   assert.ok(!/terminal = t\.terminal \|\| \(e\?\.role === "worker"/.test(src), "no card reads the raw terminal");
   const web = readFileSync(new URL("../web/src/work.jsx", import.meta.url), "utf8");
-  assert.ok(web.includes("term = rowTerminal(t, e)") && web.includes("data-verified-mark"));
+  assert.ok(web.includes("term = rowTerminal(t, e)") && web.includes("pastWorker(t, e, props.events)") && !web.includes("} verified<"));
+});
+
+test("pastWorker: the dead terminal, else the worker's name, never the Lead's or the human's terminal", () => {
+  const verified = (extra) => snap("V", "VERIFIED:abc1234", extra), mine = ev("w1", "worker", "evidence", { terminal: "t2db", author: "worker:t2db" });
+  const lead = ev("o1", "orchestrator", "decision", { terminal: "t1", author: "lead" });
+  assert.equal(pastWorker(verified({ terminal: "t9", worker: "claude-v" }), mine), "@t9");
+  assert.equal(pastWorker(verified(), mine), "@t2db");
+  assert.equal(pastWorker(verified(), lead, [mine, lead]), "@t2db", "the latest event is the Lead's: look back for the worker's");
+  assert.equal(pastWorker(verified({ worker: "claude-v" }), lead, [lead]), "claude-v");
+  assert.equal(pastWorker(verified(), ev("w2", "worker", "progress", { author: "agent:codex-v" })), "codex-v");
+  assert.equal(pastWorker(verified(), lead, [lead]), null);
+  assert.equal(pastWorker(verified()), null);
+});
+
+test("an unfolded verified card on every skin: the footer names the past worker in plain text, no ✓, and ▴ folds it back", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "spec01-panel-fold-"));
+  try {
+    const root = new URL("../", import.meta.url).pathname;
+    cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
+    cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
+    const { default: Panel } = await import(join(dir, "main.js"));
+    const { INK } = await import(join(dir, "kit/tokens.js"));
+    for (const name of Object.keys(SKINS)) {
+      reset();
+      fake.exec = () => ({ code: 0, stdout: "[]", stderr: "" });
+      Object.assign(INK, SKINS[name]);
+      let stopped = 0;
+      const cx = { ...fakeCx(), stop_propagation() { stopped++; } }, panel = new Panel();
+      panel.init({}, cx);
+      await cx.settle();
+      const now = Date.parse("2026-12-07T01:00:00Z");
+      const card = (status, group, extra) => panel.taskCard({ thread: snap("V", status, { terminal: "t2db", ...extra }), event: null, count: 0 }, now, false, group);
+      assert.match(textOf(card("VERIFIED:abc1234", "recent")), /✓/, name + ": the one-line row keeps its ✓");
+      assert.equal(byId(card("VERIFIED:abc1234", "recent"), "collapse-V"), null);
+      panel.toggleUnfold("V", cx);
+      const open = card("VERIFIED:abc1234", "recent"), past = byId(open, "past-V"), up = byId(open, "collapse-V");
+      assert.equal(textOf(past), "@t2db", name);
+      assert.equal(past._h.on_click, undefined, name + ": nothing to click on a dead terminal");
+      assert.equal(byId(open, "at-V"), null);
+      assert.doesNotMatch(textOf(open), /✓/, name);
+      assert.equal(textOf(open).match(/Verified/g).length, 1, name + ": Verified is said once");
+      assert.deepEqual([textOf(up), up._a.tooltip, up._a.accessibility_label], ["▴", "Collapse", "Collapse"], name);
+      up._h.on_click({}, cx);
+      assert.equal(stopped, 1, name + ": the card under it must not toggle it open again");
+      assert.ok(byId(card("VERIFIED:abc1234", "recent"), "row-V"), name + ": back to one line");
+      const live = card("LIVE:t2db", "inProgress");
+      assert.ok(byId(live, "at-V")._h.on_click, name + ": a live terminal stays clickable");
+      assert.deepEqual([byId(live, "past-V"), byId(live, "collapse-V")], [null, null], name + ": Active has nothing to collapse to");
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("Threads: only Active opens by default; Recent folds to one header row like Snoozed/Older (panel and web)", () => {

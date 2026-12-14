@@ -104,11 +104,12 @@ export default function App() {
     showSnoozed: () => { setGroups((s) => new Set(s).add("snoozed")); setQ(""); setTab("deliverables"); },
     snooze: (t, ms, label) => { snz.snooze(t.thread, ms); notify(true, "Snoozed " + label + " → " + clip(t.title ?? t.thread, 24)); },
     unsnooze: (t) => { snz.unsnooze(t.thread); notify(true, "Back in Inbox → " + clip(t.title ?? t.thread, 24)); },
+    // True once the quote is in the composer; the button that was clicked says so, no toast.
     cite: (t) => {
-      if (!chat.repo) return notify(false, "Pick a project in Chat first, then quote");
+      if (!chat.repo) { notify(false, "Pick a project in Chat first, then quote"); return false; }
       setFocus(null); if (!wide()) setTab("chat");
       setQuote({ text: quoteTextFor(t), at: Date.now() });
-      notify(true, "Quoted into composer → " + clip(t.title ?? t.thread, 24));
+      return true;
     },
     async expand(id) {
       if (id in bodies()) return setBodies(({ [id]: _, ...rest }) => rest);

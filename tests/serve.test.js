@@ -184,7 +184,7 @@ test("GET / holds the pure Lead chat pane beside the Inbox | Threads workbench (
   const { base } = await setup();
   const html = await (await fetch(base + "/")).text();
   for (const s of ["OKR", "动态", "data-okr-card", "搜索线程"]) expect(html).not.toContain(s);
-  for (const s of ["Search threads…", "Active", "Recent", "Stalled", "Snoozed", "Older", "Show more", "Show less", "Unsnooze", "Quote", "Quoted into composer", "Recommended", "No pending decisions", "No threads yet", SNOOZE_KEY]) expect(html).toContain(s);
+  for (const s of ["Search threads…", "Active", "Recent", "Stalled", "Snoozed", "Older", "Show more", "Show less", "Unsnooze", "Quote", "Quoted", "Recommended", "No pending decisions", "No threads yet", SNOOZE_KEY]) expect(html).toContain(s);
   for (const s of ["Lead · 1v1", "1v1 · "]) expect(html).not.toContain(s); // bare "1v1" also occurs in SVG paths and font base64
   for (const s of ["Projects", "Live", "Lead", "Show shell", "New", "Connected", "Ask Lead…", "to send", "for newline", "Needs input", "Approval", "Verified", "Re: "]) expect(html).toContain(s);
   for (const s of ["待决", "交付物", "引用", "延后", "编排者", "搜索说过没"]) expect(html).not.toContain(s);

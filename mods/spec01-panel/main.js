@@ -8,7 +8,7 @@ import {
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, statusLed,
   blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt, okrTab, okrSummary,
-  looseLine, okrState, okrEmpty, openTarget, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark,
+  looseLine, okrState, okrEmpty, openTarget, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker,
 } from "./panel.js";
 
 const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
@@ -184,7 +184,7 @@ export default class Spec01Panel extends View {
     if (!this.events.has(threadId) && !this.loadingThreads.has(threadId)) this.loadThread(threadId, cx);
     cx.notify();
   }
-  // A compact row (any Threads group but Active) opens into its full card in place; a second click folds it back.
+  // A compact row (any Threads group but Active) opens into its full card in place; a second click, or its ▴, folds it back.
   toggleUnfold(threadId, cx) {
     if (this.unfolded.has(threadId)) { this.unfolded.delete(threadId); this.expanded.delete(threadId); this.historyLimits.delete(threadId); }
     else this.unfolded.add(threadId);
@@ -419,6 +419,14 @@ export default class Spec01Panel extends View {
       .when(!pill, (el) => el.hover((s) => s.text_color(INK.foreground))).on_click(stop(onClick)).child(label);
   }
 
+  // The footer's label once the terminal is gone: who ran the thread, plain text, nothing to click.
+  pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip("Terminal no longer live").child(past); }
+  // An unfolded compact card's way back to one line.
+  collapseKey(t) {
+    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label("Collapse").size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip("Collapse").on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
+  }
+
   // One collapsed line for a non-Active Threads card: truncated title, a status dot (its label as tooltip) and a time; click opens the card.
   foldedRow(c, now, first = false, group = null) {
     const t = c.thread, r = compactRow(c, group, now), click = (_e, cx) => this.toggleUnfold(t.thread, cx);
@@ -437,7 +445,7 @@ export default class Spec01Panel extends View {
     const { thread: t, event: e, count, matchedHistory } = c, events = this.events.get(t.thread)?.events ?? [];
     const grp = group ?? c.group ?? null, compact = isCompactGroup(grp);
     if (compact && !this.unfolded.has(t.thread)) return this.foldedRow(c, now, first, grp);
-    const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), mark = terminal ? null : verifiedMark(t);
+    const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
     const isStalled = grp === "stalled" && !c.matched;
     const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil);
     const badgeOverride = cardStatus(c, grp, now);
@@ -464,16 +472,16 @@ export default class Spec01Panel extends View {
       .hover((s) => s.bg(alpha(INK.hover, "55"))).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
       .child(h_flex().items_start().gap(8).w_full()
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
-        .child(h_flex().flex_none().items_center().gap(6).mt(1).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim))))
+        .child(h_flex().flex_none().items_center().gap(6).mt(1).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
       .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(8).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
         .child(txt("Matched history · " + age(e.ts, now), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
       .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.meta(fold)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
       .child(h_flex().items_center().gap(4).w_full().pt(1)
-        .child(h_flex().flex_1().min_w(0).items_center().gap(2).when(Boolean(terminal || count > 0), (el) => el.ml(-7))
+        .child(h_flex().flex_1().min_w(0).items_center().gap(2).when(Boolean(terminal || past || count > 0), (el) => el.ml(-7))
           .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx), INK.dim, true)))
-          .when(Boolean(mark), (el) => el.child(div().id("mark-" + t.thread).flex_none().px(4).text_size(11.5).text_color(tinted() ? INK.working : INK.dim).tooltip("Verified").child(mark)))
+          .when(Boolean(past), (el) => el.child(this.pastTag(t, past).px(7)))
           .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
           .when(this.repo === null, (el) => el.child(div().min_w(0).truncate().px(4).text_size(11).text_color(INK.dim).child(t.repo))))
         .child(rightActions))
@@ -485,7 +493,7 @@ export default class Spec01Panel extends View {
     const { thread: t, event: e, count, matchedHistory } = c, events = this.events.get(t.thread)?.events ?? [];
     const grp = group ?? c.group ?? null, compact = isCompactGroup(grp);
     if (compact && !this.unfolded.has(t.thread)) return this.foldedRow(c, now, first, grp);
-    const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), mark = terminal ? null : verifiedMark(t);
+    const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
     const isStalled = grp === "stalled" && !c.matched, isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil);
     const badgeOverride = cardStatus(c, grp, now);
     const prefix = e ? [matchedHistory ? "Match " + age(e.ts, now) : null, postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
@@ -495,13 +503,13 @@ export default class Spec01Panel extends View {
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread;
     return v_flex().id("task-" + t.thread).gap(6).w_full().px(14).pt(12).pb(10).border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
-      .child(h_flex().items_center().gap(8).w_full().child(hwLed(badgeOverride.terminal ? TERM_ALERT : statusLed(t.status))).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))))
+      .child(h_flex().items_center().gap(8).w_full().child(hwLed(badgeOverride.terminal ? TERM_ALERT : statusLed(t.status))).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))).when(compact, (el) => el.child(this.collapseKey(t))))
       .when(Boolean(line), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(line)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
       .child(h_flex().items_center().gap(10).w_full().pt(1)
         .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx))))
-        .when(Boolean(mark), (el) => el.child(this.meta(mark, INK.working)))
+        .when(Boolean(past), (el) => el.child(this.pastTag(t, past)))
         .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim)))
         .when(this.repo === null, (el) => el.child(this.meta("#" + t.repo)))
         .child(div().flex_1())

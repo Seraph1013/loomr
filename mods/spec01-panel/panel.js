@@ -87,6 +87,14 @@ export function rowTerminal(t, e = null) {
   const term = t?.terminal || (e?.role === "worker" ? e.terminal : null);
   return term && !(SETTLED_RE.test(String(t?.status ?? "")) && !t?.terminal_status) ? term : null;
 }
+// Who ran a thread whose terminal is gone, for a quiet label: "@terminal", else the worker's name, else null. Only a worker's own
+// events count: any other event carries the Lead's or the human's terminal.
+export function pastWorker(t, e = null, events = []) {
+  const by = events.findLast((x) => x.role === "worker") ?? (e?.role === "worker" ? e : null), term = t?.terminal || by?.terminal;
+  if (term) return "@" + term;
+  const name = t?.worker || (by ? handleOf(by) : null);
+  return name && name !== "?" ? name : null;
+}
 export const verifiedMark = (t) => (String(t?.status ?? "").startsWith("VERIFIED") ? "✓" : null);
 // Only Active (and Inbox hits in search) show full cards; every other Threads group is one title row until clicked.
 export const COMPACT_GROUPS = new Set(["recent", "stalled", "snoozed", "archived", "queued"]);

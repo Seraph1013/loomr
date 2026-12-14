@@ -1,6 +1,6 @@
-import { For, Show, createEffect, createMemo, createSignal, omit, onSettled } from "solid-js";
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Inbox, Link2, ListTree, Pencil, Quote, RotateCcw, RotateCw, SquareTerminal, X } from "./icons.jsx";
-import { pendingOf, deliverableGroups, GROUP_ROWS, sliceGroup, SNOOZE_1D_MS, SNOOZE_3D_MS, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, summaryOf, SUMMARY_CHARS, plain, ACTION, choicesOf, age, clip, hrefOf } from "../../mods/spec01-panel/panel.js";
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
+import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Inbox, Link2, ListTree, Pencil, Quote, RotateCcw, RotateCw, SquareTerminal, X } from "./icons.jsx";
+import { pendingOf, deliverableGroups, GROUP_ROWS, sliceGroup, SNOOZE_1D_MS, SNOOZE_3D_MS, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, summaryOf, SUMMARY_CHARS, plain, ACTION, choicesOf, age, clip, hrefOf } from "../../mods/spec01-panel/panel.js";
 import { Button, buttonVariants, ScrollArea, Sheet, Skeleton, cn } from "./ui.jsx";
 import { Body, ConfirmPick, DecisionOptions, Empty, ExpandToggle, Markdown, Mono, ReplyBox, TermBadge, createPick } from "./bits.jsx";
 import { createTerminal } from "./data.js";
@@ -13,10 +13,28 @@ const GROUP_STEP = 25;
 const DOT_TONE = { blocked: "red", working: "green" };
 const OPTS_SHOWN = 4;
 
-const Ghost = (props) => {
-  const rest = omit(props, "icon", "children", "class");
-  return <button type="button" class={cn("ghost", props.class)} {...rest}>{props.icon?.({})}<span>{props.children}</span></button>;
-};
+// Quote answers on itself: "Quoted" for a moment, in the room both words share, so nothing beside it moves.
+const QUOTED_MS = 1200;
+function QuoteButton(props) {
+  const [done, setDone] = createSignal(false);
+  let timer;
+  onSettled(() => () => clearTimeout(timer));
+  const quote = () => {
+    if (!props.act.cite(props.t)) return;
+    clearTimeout(timer);
+    setDone(true);
+    timer = setTimeout(() => setDone(false), QUOTED_MS);
+  };
+  return (
+    <button type="button" class="ghost" data-cite={props.t.thread} data-quoted={done() ? "true" : undefined} title="Quote into the Lead composer" onClick={quote}>
+      <Show when={done()} fallback={<Quote />}><Check /></Show>
+      <span class="inline-grid text-left">
+        <span class={cn("[grid-area:1/1]", done() && "invisible")}>Quote</span>
+        <span class={cn("[grid-area:1/1]", !done() && "invisible")}>Quoted</span>
+      </span>
+    </button>
+  );
+}
 const Kick = (props) => (
   <div class={cn("kick", props.class)}>
     <span class={cn("dot", props.dot)} />
@@ -183,7 +201,7 @@ function PendingCard(props) {
       <div data-pending-actions class="foot mt-1">
         <Show when={props.t.terminal}><TermBadge id={props.t.terminal} prefix="@" onPeek={props.act.peek} /></Show>
         <div class="ml-auto flex shrink-0 items-center gap-0.5">
-          <Ghost icon={Quote} data-cite={props.t.thread} title="Quote into the Lead composer" onClick={() => props.act.cite(props.t)}>Quote</Ghost>
+          <QuoteButton t={props.t} act={props.act} />
           <SnoozeMenu t={props.t} act={props.act} up={props.chat} />
         </div>
       </div>
@@ -334,8 +352,8 @@ function FullCard(props) {
   const [histLimit, setHistLimit] = createSignal(HISTORY_PAGE);
   const t = () => props.c.thread, e = () => props.c.event;
   const open = () => props.act.open.has(t().thread);
-  const tag = createMemo(() => { const t = props.c.thread, e = props.c.event, term = rowTerminal(t, e); return { term, mark: term ? null : verifiedMark(t) }; });
-  const term = () => tag().term, mark = () => tag().mark;
+  const tag = createMemo(() => { const t = props.c.thread, e = props.c.event, term = rowTerminal(t, e); return { term, past: term ? null : pastWorker(t, e, props.events) }; });
+  const term = () => tag().term, past = () => tag().past;
   const parked = () => props.grp === "snoozed" && Boolean(props.c.snoozedUntil);
   const st = () => cardStatus(props.c, props.grp, Date.now());
   const dot = () => (st().terminal ? "red pulse" : st().label === "Stalled" ? "" : DOT_TONE[st().tone] ?? "");
@@ -353,7 +371,7 @@ function FullCard(props) {
   const extraArtifacts = () => { const ev = e()?.evidence ? evidenceUrl(e().evidence) : null; return (props.c.artifacts ?? []).filter((a) => a?.url && a.url !== ev).slice(0, 2); };
   const head = () => (
     <>
-      <Kick dot={dot()} label={st().label} status={st().label} blockedTerm={st().terminal ? t().terminal ?? "" : undefined}
+      <Kick class={props.compact && "pr-8"} dot={dot()} label={st().label} status={st().label} blockedTerm={st().terminal ? t().terminal ?? "" : undefined}
         title={st().terminal ? "Terminal blocked: @" + (t().terminal ?? "?") + " waits on a prompt" : undefined}
         age={age(t().updated, props.act.now)} repo={props.showRepo ? t().repo : null} />
       <Show when={props.compact} fallback={<h3 class={cn("card-title clamp-2", calm() && "font-medium")} title={t().title ?? t().thread}>{t().title ?? t().thread}</h3>}>
@@ -366,6 +384,7 @@ function FullCard(props) {
     <article data-stream-card={t().thread} data-compact={props.compact ? "open" : undefined} class={cn("card", calm() && "calm")}>
       <Show when={props.compact} fallback={head()}>
         <button type="button" data-compact-row={t().thread} aria-expanded="true" onClick={() => props.act.unfold(t().thread)} class="flex w-full min-w-0 cursor-pointer flex-col text-left">{head()}</button>
+        <button type="button" data-collapse={t().thread} title="Collapse" aria-label="Collapse" onClick={() => props.act.unfold(t().thread)} class="icon-btn absolute top-[13px] right-3 max-lg:top-1 max-lg:right-1.5 max-lg:size-10"><ChevronUp /></button>
       </Show>
 
       <Show when={e() || rawBody()}>
@@ -400,14 +419,14 @@ function FullCard(props) {
 
       <div data-card-foot class="foot mt-2">
         <Show when={term()}><TermBadge id={term()} prefix="@" onPeek={props.act.peek} /></Show>
-        <Show when={mark()}><span data-verified-mark title="Verified" class="inline-flex h-6 shrink-0 items-center gap-1 text-[12px] text-ink-3">{mark()} verified</span></Show>
+        <Show when={past()}><span data-past-worker title={past() + " · no longer live"} class="min-w-0 truncate font-mono text-[12px] text-ink-3">{past()}</span></Show>
         <div class="ml-auto flex shrink-0 items-center gap-0.5">
           <Show when={props.c.count > 0}>
             <button type="button" class="ghost" data-history-toggle={t().thread} aria-expanded={open() ? "true" : "false"} onClick={toggleHistory}>
               <ListTree /><span>{open() ? "Hide · " + props.c.count + " events" : props.c.count + " events"}</span>
             </button>
           </Show>
-          <Ghost icon={Quote} data-cite={t().thread} title="Quote into the Lead composer" onClick={() => props.act.cite(t())}>Quote</Ghost>
+          <QuoteButton t={t()} act={props.act} />
         </div>
       </div>
 

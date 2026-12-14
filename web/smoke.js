@@ -461,7 +461,7 @@ async function assertCardFoot(page) {
       if (!card || fr.width <= 0) continue;
       const cr = card.getBoundingClientRect();
       if (fr.left < cr.left - 1 || fr.right > cr.right + 1 || fr.bottom > cr.bottom + 1) issues.push("footer escapes its card " + (card.dataset.pendingCard || card.dataset.chatCard || card.dataset.streamCard));
-      const kids = [...foot.querySelectorAll(":scope button, :scope a, :scope [data-verified-mark]")].filter((k) => !k.closest('[role="menu"]')).map((k) => [k, k.getBoundingClientRect()]).filter(([, r]) => r.width > 0);
+      const kids = [...foot.querySelectorAll(":scope button, :scope a, :scope [data-past-worker]")].filter((k) => !k.closest('[role="menu"]')).map((k) => [k, k.getBoundingClientRect()]).filter(([, r]) => r.width > 0);
       kids.forEach(([k, r], i) => {
         if (r.left < cr.left - 1 || r.right > cr.right + 1) issues.push("footer control clipped: " + k.textContent.trim());
         if (r.height > 42) issues.push("footer control wrapped: " + k.textContent.trim() + " " + Math.round(r.height) + "px");
@@ -1000,9 +1000,7 @@ try {
     await page.getByRole("button", { name: /Show shell/ }).click();
     await page.locator('[data-terminal="t5"]').waitFor();
     if ((await page.locator('[data-terminal="t5"]').innerText()).replace(/\s+/g, " ").trim() !== "Shell zsh") throw new Error("shell row should read Shell zsh");
-    await page.locator('[data-space="beta"]').click(); // live, so open already: the first click folds it, the second opens and scopes to it
-    await page.locator('[data-folder="beta"]').waitFor({ state: "detached" });
-    await page.locator('[data-space="beta"]').click();
+    await page.locator('[data-space="beta"]').click(); // open already: one click on its name scopes to it
     const pane = page.locator('section[aria-label="Lead chat"]');
     await page.locator('[data-folder="beta"] [data-terminal="t4"][data-role="Session"][aria-current="true"]').waitFor();
     await page.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
@@ -1011,7 +1009,7 @@ try {
     if ((await pane.getByRole("radio").allInnerTexts()).join("|").trim() !== "beta-docs") throw new Error("t4's capsule should read its name");
     if (/Lead/.test(await pane.innerText())) throw new Error("Lead printed over a plain session's chat");
     await page.locator('[data-terminal="t9"]').waitFor();
-    await page.locator('[data-space="beta"]').click();
+    await page.locator('[data-space-fold="beta"]').click();
     await page.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await page.locator('[data-terminal="t2"]').click();
     await page.locator('[data-chat-mode="herdr"][data-orch="t2"]').waitFor();
@@ -1039,17 +1037,19 @@ try {
   };
   const tree = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   const rail = tree.locator(RAIL), gone = (s) => rail.locator(s).waitFor({ state: "detached" });
+  // How a workspace row reads: its name's weight and ink, and the tick of the active scope.
+  const spaceLook = (r) => rail.locator(`[data-space="${r}"]`).evaluate((e) => { const cs = getComputedStyle(e.firstElementChild), tick = getComputedStyle(e.closest(".srow"), "::before"); return { scope: e.dataset.scope === "true", weight: Number(cs.fontWeight), ink: cs.color, tick: tick.content !== "none" && parseFloat(tick.width) > 0 }; });
   await step("rail: first page under All Workspaces has every live workspace open; nothing ever hangs below All", async () => {
     await rail.locator('[data-folder="alpha"] [data-orchestrator][data-orch-terminal="t1"]').waitFor();
     const at = () => rail.evaluate((el) => ({
-      rows: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.getAttribute("aria-expanded") ?? "-")).join(" "),
+      rows: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.closest(".srow").querySelector("[data-space-fold]")?.getAttribute("aria-expanded") ?? "-")).join(" "),
       stray: [...el.querySelectorAll("[data-terminal], [data-orchestrator], [data-fold]")].filter((b) => !b.closest("[data-folder]")).length,
       below: el.querySelector('[data-space="*"]').nextElementSibling.textContent.trim(),
     }));
     let m = await at();
     if (m.rows !== "*:- alpha:true beta:true" || m.stray || !m.below.startsWith("Workspaces")) throw new Error("first page " + JSON.stringify(m));
     await greyIs(tree, "*", "first page");
-    if (Number(await rail.locator('[data-space="alpha"]').evaluate((e) => getComputedStyle(e).fontWeight)) < 600) throw new Error("an open workspace title is not bold");
+    for (const r of ["alpha", "beta"]) { const k = await spaceLook(r); if (k.scope || k.weight > 450 || k.tick) throw new Error(r + " is open, not the scope, yet reads as it: " + JSON.stringify(k)); }
     await tree.screenshot({ path: join(out, "rail-all-light.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
     await rail.locator('[data-space="*"]').click();
     m = await at();
@@ -1105,23 +1105,48 @@ try {
     await head.click();
     await rail.locator('[data-terminal="t11"]').waitFor();
   });
-  await step("rail: workspaces fold independently; folding changes neither the scope nor the view, opening one scopes to it", async () => {
-    await rail.locator('[data-space="alpha"]').click();
+  await step("rail: a workspace's chevron only folds (scope and view stay); its name scopes in one click, unfolds a folded one, never folds; only the scope reads bold with a tick", async () => {
+    const scopeIs = async (want, when) => { const got = await tree.evaluate(() => localStorage.getItem("loomr.repo")); if ((got ?? "") !== want) throw new Error(when + ": scope is " + got + ", want " + want); };
+    const chevron = (r) => rail.locator(`[data-space-fold="${r}"]`), name = (r) => rail.locator(`[data-space="${r}"]`);
+    const onlyScope = async (want, other) => {
+      await tree.waitForTimeout(220);
+      const on = await spaceLook(want), off = await spaceLook(other);
+      if (!on.scope || on.weight < 600 || !on.tick) throw new Error(want + " is the scope but does not stand out: " + JSON.stringify(on));
+      if (off.scope || off.weight > 450 || off.tick || off.ink === on.ink) throw new Error(other + " is open, not the scope, yet reads like it: " + JSON.stringify([off, on]));
+    };
+    await chevron("alpha").click();
     await gone('[data-folder="alpha"]');
+    if ((await chevron("alpha").getAttribute("aria-expanded")) !== "false") throw new Error("a folded chevron should say aria-expanded=false");
     await tree.locator('section[data-worker="t7"]').waitFor();
-    if (await tree.evaluate(() => localStorage.getItem("loomr.repo"))) throw new Error("folding changed the scope");
+    await scopeIs("", "folding alpha");
     await greyIs(tree, null, "the viewed worker is folded away");
-    await rail.locator('[data-space="alpha"]').click();
+    await chevron("alpha").click();
     await rail.locator('[data-folder="alpha"]').waitFor();
-    if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("opening alpha did not scope to it");
-    await greyIs(tree, "t1", "alpha opened");
-    await rail.locator('[data-space="beta"]').click();
+    await tree.locator('section[data-worker="t7"]').waitFor();
+    await scopeIs("", "unfolding alpha");
+    await chevron("alpha").click();
+    await gone('[data-folder="alpha"]');
+    await name("alpha").click();
+    await rail.locator('[data-folder="alpha"]').waitFor();
+    await scopeIs("alpha", "the name of a folded workspace");
+    await greyIs(tree, "t1", "alpha scoped");
+    await onlyScope("alpha", "beta");
+    await tree.screenshot({ path: join(out, "rail-scope-light.png"), clip: { x: 0, y: 0, width: 320, height: 520 } });
+    await name("alpha").click();
+    await rail.locator('[data-folder="alpha"]').waitFor();
+    await scopeIs("alpha", "a second click on the name");
+    await chevron("beta").click();
     await gone('[data-folder="beta"]');
-    if ((await tree.evaluate(() => localStorage.getItem("loomr.repo"))) !== "alpha") throw new Error("folding beta moved the scope");
-    await rail.locator('[data-space="beta"]').click();
+    await scopeIs("alpha", "folding beta");
+    await chevron("beta").click();
+    await rail.locator('[data-folder="beta"] [data-terminal="t4"]').waitFor();
+    await scopeIs("alpha", "unfolding beta");
+    await name("beta").click(); // open already: one click scopes
     await rail.locator('[data-folder="beta"] [data-terminal="t4"]').waitFor();
     await rail.locator('[data-folder="alpha"] [data-terminal="t9"]').waitFor();
-    await greyIs(tree, "t4", "beta opened beside alpha");
+    await scopeIs("beta", "the name of an open workspace");
+    await greyIs(tree, "t4", "beta scoped beside alpha");
+    await onlyScope("beta", "alpha");
     if (!(await rail.locator('[data-terminal="t9"] [data-row-label]').innerText()).startsWith("React + Vite")) throw new Error("alpha's titles were lost under beta's scope");
     await rail.locator('[data-terminal="t9"]').click();
     await tree.locator('section[data-worker="t9"] [data-goal]').waitFor();
@@ -1173,7 +1198,7 @@ try {
   const om = await open({ url: baseOrch, viewport: { width: 1440, height: 900 }, colorScheme: "light" });
   const omRail = om.locator(RAIL), omSwitch = omRail.getByRole("button", { name: "Lead mode" });
   const railRows = () => omRail.evaluate((el) => ({
-    spaces: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.getAttribute("aria-expanded") ?? "-")).join(" "),
+    spaces: [...el.querySelectorAll("[data-space]")].map((b) => b.dataset.space + ":" + (b.closest(".srow").querySelector("[data-space-fold]")?.getAttribute("aria-expanded") ?? "-")).join(" "),
     rows: [...el.querySelectorAll("[data-orch-row], button[data-terminal]:not(.srow-main)")].map((b) => b.dataset.orchRow ?? b.dataset.terminal).join(" "),
     sessions: el.querySelectorAll("[data-sessions]").length, all: el.querySelector('[data-space="*"]').innerText.replace(/\s+/g, " ").trim(),
   }));
@@ -1196,12 +1221,12 @@ try {
     await omRail.locator('[data-fold="orch:t1"]').click();
     await omRail.locator('[data-terminal="t6"]').waitFor({ state: "detached" });
     same([await railBadge('[data-fold="orch:t1"]'), await rows()], ["! 2", "t1"], "the folded Lead answers for its two blocked workers");
-    await omRail.locator('[data-space="alpha"]').click();
+    await omRail.locator('[data-space-fold="alpha"]').click();
     await omRail.locator('[data-folder="alpha"]').waitFor({ state: "detached" });
     same(await railBadge('[data-space="alpha"]'), "! 3", "a folded workspace keeps its count");
-    await omRail.locator('[data-space="gamma"]').click();
+    await omRail.locator('[data-space-fold="gamma"]').click();
     await omRail.locator('[data-folder="gamma"]').waitFor();
-    await omRail.locator('[data-space="gamma"]').click();
+    await omRail.locator('[data-space-fold="gamma"]').click();
     await omRail.locator('[data-folder="gamma"]').waitFor({ state: "detached" });
     await om.evaluate(() => localStorage.clear());
     await om.reload();
@@ -1209,8 +1234,8 @@ try {
   // One-line controls are full pills: the corner is at least half the height, and the words keep 12 px to the cap.
   await step("pill rows: every sidebar row and fold button is a full pill, its content 12 px in", async () => {
     await omRail.locator('[data-terminal="t11"]').waitFor();
-    const bad = await omRail.evaluate((el) => [...el.querySelectorAll(".srow, .srow-main, .srow-fold")].filter((r) => r.getBoundingClientRect().height > 0).flatMap((r) => {
-      const cs = getComputedStyle(r), h = r.getBoundingClientRect().height, split = r.matches(".srow-split"), pad = r.matches(".srow-fold") ? 8 : 12;
+    const bad = await omRail.evaluate((el) => [...el.querySelectorAll(".srow, .srow-main, .srow-fold, .srow-chev, .srow-name")].filter((r) => r.getBoundingClientRect().height > 0).flatMap((r) => {
+      const cs = getComputedStyle(r), h = r.getBoundingClientRect().height, split = r.matches(".srow-split, .srow-space"), pad = r.matches(".srow-fold") ? 8 : r.matches(".srow-name") ? 6 : 12;
       return parseFloat(cs.borderTopLeftRadius) >= h / 2 && parseFloat(cs.borderBottomRightRadius) >= h / 2 && (split || parseFloat(cs.paddingLeft) >= pad) ? [] : [[r.className, h, cs.borderRadius, cs.paddingLeft]];
     }));
     same(bad, [], "rows that are not pills");
@@ -1250,7 +1275,7 @@ try {
     await om.locator('[data-pending-card="BETA-ASK"]').waitFor();
     await pressed("true");
     same((await railRows()).spaces, "*:- alpha:true", "after a reload");
-    await omRail.locator('[data-space="alpha"]').click();
+    await omRail.locator('[data-space-fold="alpha"]').click();
     await omRail.locator('[data-folder="alpha"]').waitFor({ state: "detached" });
     await omSwitch.click();
     await omRail.locator('[data-space="beta"]').waitFor();
@@ -1269,8 +1294,6 @@ try {
     await greyIs(om, null, "the viewed session is hidden");
     await omSwitch.click();
     await greyIs(om, "t11", "the session is back");
-    await omRail.locator('[data-space="beta"]').click();
-    await omRail.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await omRail.locator('[data-space="beta"]').click();
     await om.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
     same(await inbox(), "BETA-ASK", "Inbox scoped to beta");
@@ -1441,17 +1464,27 @@ try {
   });
 
   const composer = page.getByLabel("Ask Lead");
+  const quoteSays = async (b, want) => { // the label, its icon and an unmoving width
+    const end = Date.now() + 3000, read = () => b.evaluate((e) => [e.innerText.trim(), e.dataset.quoted === "true"]);
+    let got = await read();
+    while (got[0] !== want && Date.now() < end) { await page.waitForTimeout(40); got = await read(); }
+    if (got[0] !== want || got[1] !== (want === "Quoted")) throw new Error("Quote button reads " + JSON.stringify(got) + ", want " + want);
+  };
   await step("Inbox Quote fills the Lead composer with the thread's context, closes a worker view, and focuses it", async () => {
     await page.locator('[data-terminal="t9"]').click();
     await page.locator('section[data-worker="t9"]').waitFor();
     await page.getByRole("tab", { name: /Inbox/ }).click();
-    await page.locator('[data-pending-card="WEB-DIST"] [data-cite]').click();
+    const pendingQuote = page.locator('[data-pending-card="WEB-DIST"] [data-cite]');
+    await pendingQuote.click();
+    await quoteSays(pendingQuote, "Quoted");
     await composer.waitFor();
     const want = 'Re: "确认构建产物入库方式" (@t7): ';
     await valueOf(composer, want);
     if (!(await composer.evaluate((el) => el === document.activeElement))) throw new Error("composer not focused");
     await page.locator('[data-pending-card="WEB-DIST"] [data-cite]').click();
     if ((await composer.inputValue()) !== want) throw new Error("a second Quote duplicated the quote");
+    await quoteSays(pendingQuote, "Quote");
+    if (await page.getByText(/Quoted into composer/).count()) throw new Error("Quote still raises a toast");
     await assertNoOverflow(page);
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(out, "desktop-pending.png") });
@@ -1504,7 +1537,7 @@ try {
     await page.locator('[data-pending-card="WEB-DIST"]').waitFor({ timeout: 8000 });
     if (Object.keys(await snoozeOf()).length) throw new Error("expired entry kept");
   });
-  await step("Threads tab: deliverableGroups (only Active expanded; Recent folded to one header until clicked, then 5 rows + Show more; rest folded), verified rows drop the dead @terminal for ✓, batched history (10 + Older), full-history search, Quote, open link, long body expand, inline reply, zero overflow", async () => {
+  await step("Threads tab: deliverableGroups (only Active expanded; Recent folded to one header until clicked, then 5 rows + Show more; rest folded), verified rows show ✓ and their card names the past worker without repeating Verified, an unfolded card collapses by its chevron, batched history (10 + Older), full-history search, Quote, open link, long body expand, inline reply, zero overflow", async () => {
     await page.getByRole("tab", { name: /Threads/ }).click();
     await page.getByPlaceholder("Search threads…").waitFor();
     const recent = page.locator('[data-deliverable-group="recent"]');
@@ -1543,18 +1576,33 @@ try {
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(out, "desktop-compact-threads.png") });
     // Clicking a row opens the full card in place; clicking its head again folds it back.
-    // WEB-API is VERIFIED with no live terminal: its row shows a ✓ (no dot), its card no dead @t3, its Quote no (@t3).
+    // WEB-API is VERIFIED with no live terminal: its row shows a ✓ (no dot), its card a plain @t3 nobody can click, its Quote no (@t3).
     if ((await recent.locator('[data-compact-row="WEB-API"] [data-verified-mark]').innerText()).trim() !== "✓") throw new Error("verified row should show ✓");
     await recent.locator('[data-compact-row="WEB-API"]').click();
     await recent.locator('[data-stream-card="WEB-API"][data-compact="open"] [data-cite]').waitFor();
     const apiCard = recent.locator('[data-stream-card="WEB-API"]');
-    if (/@t3\b/.test(await apiCard.innerText())) throw new Error("verified card still shows its dead @t3");
-    if ((await apiCard.locator("[data-verified-mark]").count()) < 1) throw new Error("verified card should carry a ✓ mark");
+    const past = apiCard.locator("[data-card-foot] [data-past-worker]");
+    if ((await past.innerText()).trim() !== "@t3") throw new Error("verified card should name who ran it, reads " + (await past.innerText()));
+    if (await past.evaluate((e) => Boolean(e.closest("button, a")))) throw new Error("a dead terminal must not be clickable");
+    if (await apiCard.locator("[data-verified-mark]").count() || /✓|verified/i.test(await apiCard.locator("[data-card-foot]").innerText())) throw new Error("the footer repeats Verified");
+    if (((await apiCard.innerText()).match(/verified/gi) ?? []).length !== 1) throw new Error("Verified should be said once: " + (await apiCard.innerText()));
+    await assertCardFoot(page);
     await apiCard.locator("[data-cite]").click();
+    await quoteSays(apiCard.locator("[data-cite]"), "Quoted");
+    await page.screenshot({ path: join(out, "desktop-verified-card.png") });
+    await quoteSays(apiCard.locator("[data-cite]"), "Quote");
     await valueOf(composer, 'Re: "HTTP API 契约回归" (WEB-API): ');
     await composer.fill("");
     await recent.locator('[data-stream-card="WEB-API"] [data-compact-row="WEB-API"][aria-expanded="true"]').click();
     await recent.locator('[data-stream-card="WEB-API"][data-compact="row"]').waitFor();
+    await recent.locator('[data-compact-row="WEB-API"]').click();
+    const collapse = apiCard.getByRole("button", { name: "Collapse", exact: true });
+    if ((await collapse.getAttribute("title")) !== "Collapse") throw new Error("the collapse button has no tooltip");
+    const corner = await collapse.evaluate((e) => { const b = e.getBoundingClientRect(), c = e.closest("article").getBoundingClientRect(); return [c.right - b.right, b.top - c.top]; });
+    if (corner.some((d) => d < 0 || d > 20)) throw new Error("the collapse button is not in the card's top-right corner: " + corner);
+    await collapse.click();
+    await recent.locator('[data-stream-card="WEB-API"][data-compact="row"]').waitFor();
+    if (await page.locator('[data-deliverable-group="inProgress"] [data-collapse]').count()) throw new Error("an Active card has nothing to collapse to");
     await recent.locator('[data-compact-row="WEB-HIST"]').click();
     await recent.locator('[data-stream-card="WEB-HIST"][data-compact="open"]').waitFor();
     const link = page.locator('[data-stream-card="WEB-HIST"] [data-pin] a[href]').first();
@@ -2083,12 +2131,9 @@ try {
     }
     await assertInkOnly(deck, "desktop chat pending");
     await assertAllWhite(deck, "desktop chat pending");
-    await deck.locator('[data-space="beta"]').click(); // open already: the first click folds it, the second opens and scopes to it
-    await deck.locator('[data-folder="beta"]').waitFor({ state: "detached" });
     await deck.locator('[data-space="beta"]').click();
     await deck.locator('[data-chat-mode="herdr"][data-orch="t4"]').waitFor();
     await laneIs(deck, { ids: "BETA-ASK", page: null }, "beta's chat");
-    await deck.locator('[data-space="alpha"]').click();
     await deck.locator('[data-space="alpha"]').click();
     await laneIs(deck, { ids: "WEB-DIST WEB-GPU WEB-NAME", page: "1 / 3" }, "back in alpha");
   });
