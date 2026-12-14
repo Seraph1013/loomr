@@ -983,6 +983,37 @@ test("Spec01Panel source: non-Active cards render foldedRow until unfolded, a cl
   assert.match(src, /const TERM_ALERT = "#[0-9a-f]{6}";/);
 });
 
+test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; blocked and idle keep their own ink", async () => {
+  const root = new URL("../", import.meta.url).pathname;
+  const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
+  try {
+    cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
+    cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
+    const { default: Panel } = await import(join(dir, "main.js"));
+    const { INK } = await import(join(dir, "kit/tokens.js"));
+    const badge = (status, extra) => Panel.prototype.statusBadge.call(Panel.prototype, snap("B", status, extra));
+    const css = readFileSync(join(root, "web/src/index.css"), "utf8");
+    const [light, dark] = [...css.matchAll(/--green: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+    const mono = (foreground, muted, base) => ({ ...SKINS[base], foreground, blocked: foreground, working: muted, muted });
+    const skins = [
+      ["mono light", mono("#111111", "#6b6b6b", "linear-light"), light], ["mono dark", mono("#ededed", "#9a9a9a", "linear-dark"), dark],
+      ["linear-light", SKINS["linear-light"], light], ["linear-dark", SKINS["linear-dark"], dark],
+    ];
+    for (const [name, ink, green] of skins) {
+      Object.assign(INK, ink);
+      const live = badge("LIVE:t1"), [led, label] = live.kids;
+      assert.deepEqual([live._a.h, live._a.px, live._a.gap, live._a.rounded, live._a.bg], [20, 7, 5, 10, green + "16"], name + " pill");
+      assert.deepEqual([led._a.size, "rounded_full" in led._a, led._a.bg], [6, true, green], name + " dot");
+      assert.deepEqual([label._a.text_color, "font_medium" in label._a, label.kids[0]], [green, true, "Live"], name + " text");
+      assert.notEqual(label._a.text_color, INK.muted, name + " is not grey");
+      const idle = badge("STALE"), blocked = badge("BLOCKED:needs_input");
+      assert.deepEqual([idle._a.text_color, idle.kids], [INK.dim, ["Stalled"]], name + " idle stays calm, no dot");
+      assert.deepEqual([blocked._a.text_color, blocked.kids], [INK.blocked, ["Blocked"]], name + " blocked");
+      assert.equal(badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" }).kids[0]._a.bg, "#e5484d", name + " stuck terminal stays red");
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("verified/retired rows drop their dead @terminal (row meta and Quote) for a ✓; live, blocked and open rows keep theirs", () => {
   const worker = ev("w1", "worker", "evidence", { terminal: "t2db" });
   const verified = snap("V", "VERIFIED:abc1234", { title: "交付页", terminal: "t2db" });

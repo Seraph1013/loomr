@@ -15,6 +15,9 @@ const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
 const BAR_H = 56;
 // A worker stuck on a terminal prompt must be loud on every skin, monochrome ones included: a fixed alert red.
 const TERM_ALERT = "#e5484d";
+// Live stays green on every clean skin, monochrome ones included: the web's --green (web/src/index.css), light and dark.
+const LIVE_GREEN = "#16865a", LIVE_GREEN_DARK = "#3fb37f";
+const liveGreen = () => (parseInt(INK.foreground.slice(3, 5), 16) > 127 ? LIVE_GREEN_DARK : LIVE_GREEN);
 const subtleRule = () => alpha(INK.hair, "70");
 const tinted = () => INK.blocked !== INK.foreground;
 const softFill = () => (INK.surfaceSubtle === INK.chrome ? INK.surface : INK.surfaceSubtle);
@@ -352,9 +355,15 @@ export default class Spec01Panel extends View {
         .child(div().size(6).flex_none().rounded_full().bg(TERM_ALERT)).child(div().text_size(11).font_semibold().text_color(TERM_ALERT).child(label));
     }
     if (!INK.clean) return this.meta(label, tone === "blocked" ? INK.blocked : tone === "working" ? INK.working : INK.dim);
-    const bg = tone === "blocked" ? (tinted() ? alpha(INK.blocked, "18") : INK.well) : tone === "working" ? (tinted() ? alpha(INK.working, "16") : fill) : fill;
-    const fg = tone === "blocked" ? (tinted() ? INK.blocked : INK.foreground) : tone === "working" ? (tinted() ? INK.working : INK.muted) : INK.dim;
-    return div().flex_none().h(20).px(7).rounded(10).flex().items_center().bg(bg).text_size(11).text_color(fg).when(tone === "blocked" || tone === "working", (el) => el.font_medium()).child(label);
+    if (tone === "working") {
+      const green = liveGreen();
+      return h_flex().flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(green, "16"))
+        .child(div().size(6).flex_none().rounded_full().bg(green)).child(div().text_size(11).font_medium().text_color(green).child(label));
+    }
+    const blocked = tone === "blocked";
+    const bg = blocked ? (tinted() ? alpha(INK.blocked, "18") : INK.well) : fill;
+    const fg = blocked ? (tinted() ? INK.blocked : INK.foreground) : INK.dim;
+    return div().flex_none().h(20).px(7).rounded(10).flex().items_center().bg(bg).text_size(11).text_color(fg).when(blocked, (el) => el.font_medium()).child(label);
   }
 
   timeline(t, events, now) {
