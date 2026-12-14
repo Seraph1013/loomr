@@ -49,6 +49,30 @@ There is no "Done" button. A worker hands in evidence: the command, its exit cod
 
 ## Three-minute Quickstart
 
+### Option A: Let your AI agent install it
+
+Paste this into Claude Code, Codex, AGY or Pi:
+
+```text
+Install Loomr on this machine, step by step. If a step fails or prints "refuse:", stop and show me the output.
+
+1. Check that `hc --version` and `bun --version` both work.
+   - No hc: run `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`
+   - No bun: install it from https://bun.sh
+   - Remind me to get the Herdr desktop app from https://herdr.dev if I want the desktop layout.
+2. Clone https://github.com/victorGPT/loomr.git into ~/loomr. If that is already a Loomr checkout,
+   run `git pull --ff-only` in it instead. Then run ./install.sh there.
+3. Make sure ~/.local/bin is on my PATH, then run `loomr config`. Tell me which agent and model
+   the Lead and the workers will use. If it says the worker model is unset, ask me which model
+   I want and save it with `loomr config set worker.model <model>`.
+4. Do not start the Lead yourself. Give me the exact command to run in a Herdr terminal:
+   `cd <my repo> && loomr lead`, with --agent only if I want a different agent from the default.
+```
+
+When it is done, run the command it gives you, then open your screen as in step 4 of [Option B](#option-b-install-by-hand).
+
+### Option B: Install by hand
+
 **Install Herdr and `herdr-core` (`hc`) first, then Loomr and its Herdr mod.** Loomr does not bundle either one: `hc` keeps the agent terminals live and persistent, and the Herdr desktop app hosts the `loomr` mod.
 
 You also need macOS or Linux, and at least one agent CLI: Claude Code (`claude`), AGY (`agy`), Codex (`codex`) or Pi (`pi`). Any of them can lead or work.

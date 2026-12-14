@@ -49,6 +49,30 @@ worker 需要你决定时，不会卡在某个没人看的终端里。问题会�
 
 ## 三分钟上手
 
+### 方式一：直接让你的 AI Agent 帮你装
+
+把下面这段贴给 Claude Code、Codex、AGY 或 Pi：
+
+```text
+帮我在这台机器上安装 Loomr，按顺序一步步来。任何一步失败，或输出里出现 "refuse:"，就停下来把输出给我看。
+
+1. 检查 `hc --version` 和 `bun --version` 能不能用。
+   - 没有 hc：运行 `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`
+   - 没有 bun：按 https://bun.sh 的说明安装
+   - 提醒我：想用桌面布局的话，还要从 https://herdr.dev 安装 Herdr 桌面应用。
+2. 把 https://github.com/victorGPT/loomr.git 克隆到 ~/loomr；如果那里已经是 Loomr 仓库，
+   就改为在里面运行 `git pull --ff-only`。然后在 ~/loomr 里运行 ./install.sh。
+3. 确认 ~/.local/bin 在我的 PATH 里，再运行 `loomr config`，告诉我 Lead 和 worker 分别会用哪个
+   agent 和模型。如果显示 worker 的 model 是 unset，先问我想用哪个模型，再用
+   `loomr config set worker.model <模型>` 保存。
+4. 不要自己启动 Lead。把我要在 Herdr 终端里运行的完整命令给我：
+   `cd <我的仓库> && loomr lead`；只有我想换掉默认 agent 时才加 --agent。
+```
+
+装好后，运行它给你的命令，再按下面[手动安装](#方式二手动安装)的第 4 步打开屏幕。
+
+### 方式二：手动安装
+
 **必须先装 Herdr 和 `herdr-core`（`hc`），再装 Loomr 和它的 Herdr mod。** 这两样 Loomr 都不自带：`hc` 让 agent 终端持续在线，Herdr 桌面应用承载 `loomr` mod。
 
 另外需要 macOS 或 Linux，以及至少一个 agent CLI：Claude Code（`claude`）、AGY（`agy`）、Codex（`codex`）或 Pi（`pi`），都可以当 Lead 或 worker。
