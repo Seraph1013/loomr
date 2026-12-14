@@ -20,7 +20,7 @@ Own boundaries, decisions and acceptance. Workers own the rest. `--launch` sends
 
 ## Commands
 ```sh
-loomr lead [--agent agy|claude|pi] [--model <m>] [--dir <path>]   # starts a session, guard on; already in one: loomr guard on
+loomr lead [--agent agy|claude|codex|pi] [--model <m>] [--dir <path>]   # starts a session, guard on; already in one: loomr guard on
 loomr brief; loomr okr; loomr ls --ready|--stale; loomr prune --dry-run
 loomr post --repo <r> --title "<title>" [--okr|--parent <O>] [--needs <t1,t2>] --launch [--agent <a>] --model <m> --repo-dir <path> --body -
 loomr dispatch <T> --launch [--agent <a>] --model <m> --repo-dir <path>; loomr reparent <T> --parent <O|none> "<reason>"

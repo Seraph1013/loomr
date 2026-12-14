@@ -1,4 +1,4 @@
-// loomr lead: start an interactive lead (agy by default, or claude, or pi) in a repo, warm with its L0 brief, guard on.
+// loomr lead: start an interactive lead (agy by default, or claude, codex or pi) in a repo, warm with its L0 brief, guard on.
 import { basename } from "node:path";
 import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
@@ -7,6 +7,7 @@ export const ORCH_ROLE = (repo) => `You are the Loomr lead for repo ${repo}, gua
 export const ORCH_AGENTS = {
   claude: ({ model, prompt, session }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...(session ? ["--session-id", session] : []), "--append-system-prompt", prompt],
   agy: ({ model, prompt }) => ["agy", ...(model ? ["--model", model] : []), "-i", prompt],
+  codex: ({ model, prompt }) => ["codex", ...(model ? ["-m", model] : []), prompt],
   pi: ({ model, prompt }) => ["pi", ...(model ? ["--model", model] : []), prompt],
 };
 

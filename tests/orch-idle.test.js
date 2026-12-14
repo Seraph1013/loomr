@@ -6,7 +6,7 @@ import { run } from "../cli/feed.js";
 import { nudgeIdle, nudgeText, serve, DAY_MS } from "../cli/serve.js";
 import { customNames, nameTerminal, setRole, markerOf } from "../cli/guard.js";
 import { AGENTS as LAUNCH_AGENTS } from "../cli/launch.js";
-import { ORCH_AGENTS } from "../cli/orch.js";
+import { ORCH_AGENTS, orchPlan } from "../cli/orch.js";
 
 const HOUR = 3600e3, BASE = Date.parse("2026-12-01T12:00:00Z");
 const tmp = () => mkdtempSync(join(tmpdir(), "orch-idle-"));
@@ -33,7 +33,7 @@ async function lead(args, env = {}, deps = {}) {
 
 test("loomr --help lists lead", async () => {
   const { out } = await run(["--help"]);
-  expect(out).toContain("loomr lead [--dir <path>] [--agent agy|claude|pi] [--model <m>] [--repo <r>] [--print-cmd]");
+  expect(out).toContain("loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd]");
   expect(out).toContain("[--agent claude|agy|codex|pi]");
   expect(out).toContain("LOOMR_LEAD_AGENT");
   expect(out.split("\n").find((l) => l.startsWith("loomr lead "))).toContain("[--force]");
@@ -61,7 +61,7 @@ test("LOOMR_LEAD_AGENT picks the default agent; an explicit --agent still wins",
   expect(flag).toMatchObject({ agent: "agy", cmd: "agy" });
   const empty = JSON.parse((await lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "" })).r.out);
   expect(empty.agent).toBe("agy");
-  await expect(lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "codex" })).rejects.toThrow(/--agent for lead must be claude\|agy/);
+  await expect(lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "vim" })).rejects.toThrow(/--agent for lead must be claude\|agy\|codex\|pi/);
 });
 
 test("lead --agent claude --print-cmd: Edit,Write,NotebookEdit denied, role + L0 brief appended, no Bash allow-list, no state change", async () => {
@@ -107,6 +107,29 @@ test("lead --agent pi --print-cmd: pi is a first-class lead, prompt as its one p
   expect(JSON.parse((await lead(["--print-cmd"], { LOOMR_LEAD_AGENT: "pi" })).r.out).agent).toBe("pi");
 });
 
+test("orchPlan codex: the prompt is its one positional, --model becomes -m", () => {
+  const plan = (model) => { const { cmd, args } = orchPlan({ agent: "codex", model, repo: "alpha", cwd: "/u/alpha", brief: "L0 brief · alpha\n" }); return [cmd, ...args]; };
+  const prompt = plan(null)[1];
+  expect(prompt).toContain("Loomr lead for repo alpha");
+  expect(prompt).toContain("L0 brief · alpha");
+  expect(plan(null)).toEqual(["codex", prompt]);
+  expect(plan("gpt-x")).toEqual(["codex", "-m", "gpt-x", prompt]);
+});
+
+test("lead --agent codex --print-cmd: role + L0 brief as the prompt, --model as -m, LOOMR_LEAD_AGENT=codex the same", async () => {
+  const bare = JSON.parse((await lead(["--agent", "codex", "--print-cmd"])).r.out);
+  expect(bare).toMatchObject({ agent: "codex", cmd: "codex", repo: "alpha", guard: null });
+  expect(bare.args).toHaveLength(1);
+  expect(bare.args[0]).toContain("Loomr lead for repo alpha");
+  expect(bare.args[0]).toContain("L0 brief · alpha");
+  const { r } = await lead(["--model", "gpt-x", "--print-cmd"], { HC_TERMINAL_ID: "t42", LOOMR_LEAD_AGENT: "codex" });
+  const plan = JSON.parse(r.out);
+  expect(plan).toMatchObject({ agent: "codex", cmd: "codex", guard: { session: "t42", terminal: "t42" } });
+  expect(plan.args).toHaveLength(3);
+  expect(plan.args.slice(0, 2)).toEqual(["-m", "gpt-x"]);
+  expect(plan.args[2]).toContain("L0 brief · alpha");
+});
+
 test("dispatch --launch --agent pi: launch AGENTS builds pi [--model m] <prompt>", () => {
   expect(LAUNCH_AGENTS.pi("opus", "go")).toEqual(["pi", "--model", "opus", "go"]);
   expect(LAUNCH_AGENTS.pi(null, "go")).toEqual(["pi", "go"]);
@@ -124,7 +147,7 @@ test("lead --agent agy --model gemini-4-neon-xhigh --print-cmd builds a clean ag
 });
 
 test("lead refuses an unknown agent or a missing --dir", async () => {
-  await expect(lead(["--agent", "codex", "--print-cmd"])).rejects.toThrow(/--agent for lead must be claude\|agy/);
+  await expect(lead(["--agent", "vim", "--print-cmd"])).rejects.toThrow(/--agent for lead must be claude\|agy\|codex\|pi/);
   await expect(run(["lead", "--dir", "/nonexistent/x", "--print-cmd"], { env: { FEED_FILE: join(tmp(), "f.jsonl"), FEED_LIVE: "" } })).rejects.toThrow(/not a directory/);
 });
 
