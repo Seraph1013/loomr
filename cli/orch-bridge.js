@@ -1,13 +1,14 @@
 // loomr lead bridge: lets `loomr serve` (:4200) talk to the lead already live in Herdr instead of starting a second one.
 // list: hc ls --json → top-level non-shell agents (guarded first); feed: flockbook-modfeed's structured rows, folded like
 // the Flockbook Lead mode; send: hc send. Nothing here throws: every failure comes back as { ok: false, error }.
-import { basename, isAbsolute } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import { homedir } from "node:os";
-import { mkdirSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnExec, makeRuntime } from "./runtime.js";
 import { cleanName, customNames, guardedTerminals, nameTerminal } from "./guard.js";
 import { readEvents, foldThreads, DEFAULT_FILE } from "./feed.js";
+import { agyLost, recoverAgyLog } from "../mods/loomr/agylog.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 export const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell", "nu", "pwsh", "tmux"]);
@@ -18,6 +19,7 @@ const errOf = (e) => String(e?.message ?? e);
 const homeOf = (env) => env.HOME || homedir();
 export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || homeOf(env) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
 export const herdrHome = (env = process.env) => env.HERDR_HOME || homeOf(env) + "/.config/herdr-app";
+export const modfeedCache = (env = process.env) => herdrHome(env) + "/flockbook/cache.json";
 
 // hc ls --json → its terminal list; a missing or failing hc reads as no terminals.
 export async function hcTerminals(exec = spawnExec) {
@@ -78,9 +80,9 @@ export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = pr
 }
 
 // modfeed JSONL → its rows in order (a splice at N cuts the rows back to N before the next ones arrive), and the log it read
-// (the `log` line's path: `picture --log` needs it to read a row picture back).
+// (the `log` line's path: `picture --log` needs it to read a row picture back). `lost`: an AGY agent whose log it did not find.
 export function parseModfeed(text) {
-  let rows = [], error = null, log = null;
+  let rows = [], error = null, log = null, lost = false;
   for (const line of String(text ?? "").split("\n")) {
     if (!line.trim()) continue;
     let o;
@@ -89,8 +91,9 @@ export function parseModfeed(text) {
     else if (o?.type === "row" && o.k) { const { type, ...row } = o; rows.push(row); }
     else if (o?.type === "error") error = o.message || o.code || "modfeed error";
     else if (o?.type === "log" && typeof o.path === "string") log = o.path;
+    else if (agyLost([o])) lost = true;
   }
-  return { rows, error, log };
+  return { rows, error, log, lost };
 }
 
 // Lead mode: loomr/hc collaboration notes and tool rows collapse into one quiet chip per run; blank assistant rows drop.
@@ -131,18 +134,39 @@ const withTimeout = (p, ms) => new Promise((res, rej) => {
   p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
 });
 
+const readOr = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
+// Replaces a file in one step, for its owner only. Throws when its text is no longer `was`.
+function swapFile(path, text, was) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
+  try {
+    writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+    if (readOr(path) !== was) throw new Error("changed meanwhile: " + path);
+    renameSync(tmp, path);
+  } catch (e) { try { unlinkSync(tmp); } catch {} throw e; }
+}
+
 // The lead's structured conversation: modfeed rows, Orch-folded, newest `limit`. Degrades to { ok: false, rows: [] }.
 export async function readOrchFeed({ terminal, limit = FEED_LIMIT, env = process.env, exec = spawnExec, terminals = null, timeoutMs = MODFEED_TIMEOUT_MS, pictures = false } = {}) {
   const id = bare(terminal);
   if (!ORCH_TERMINAL_RE.test(id)) return { ok: false, terminal: id, error: "terminal must match " + ORCH_TERMINAL_RE.source, rows: [] };
   const n = Math.min(FEED_MAX, Math.max(1, Number.parseInt(limit, 10) || FEED_LIMIT));
+  const cache = modfeedCache(env);
+  const ask = (...more) => exec([modfeedBin(env), "feed", "--terminal", id, ...(pictures ? ["--pictures"] : []), ...more, "--home", herdrHome(env)]);
+  // The log modfeed did not find is looked up here (agylog.js) and put in its cache; asked once more, it reads that one.
+  const again = async () => ((await recoverAgyLog({ terminal: id, home: homeOf(env), exec, read: () => readOr(cache), write: (text, was) => swapFile(cache, text, was) })) ? ask("--cache", cache) : null);
   try {
-    const [r, list] = await Promise.all([
-      withTimeout(Promise.resolve().then(() => exec([modfeedBin(env), "feed", "--terminal", id, ...(pictures ? ["--pictures"] : []), "--home", herdrHome(env)])), timeoutMs),
+    const [first, list] = await Promise.all([
+      withTimeout(Promise.resolve().then(() => ask()), timeoutMs),
       terminals ? Promise.resolve(terminals) : hcTerminals(exec),
     ]);
     const live = list.find((t) => t?.state === "live" && (bare(t.address) === id || t.name === id));
-    const { rows, error, log } = parseModfeed(r?.stdout);
+    let r = first, got = parseModfeed(r?.stdout);
+    if (got.lost && !got.error) {
+      const r2 = await withTimeout(again(), timeoutMs).catch(() => null), got2 = parseModfeed(r2?.stdout);
+      if (got2.log && !got2.error) [r, got] = [r2, got2];
+    }
+    const { rows, error, log } = got;
     if (error || (r?.code !== 0 && !rows.length)) return { ok: false, terminal: id, error: error || String(r?.stderr ?? "").trim().split("\n")[0] || "flockbook-modfeed exited " + r?.code, rows: [] };
     const shown = foldOrch(rows);
     return { ok: true, terminal: id, status: live?.status ?? null, rows: shown.slice(-n), total: shown.length, log };

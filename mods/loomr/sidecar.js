@@ -1,5 +1,6 @@
 // Calls the sidecar (docs/protocol.md): one command per exec, JSON Lines back.
-import { exec, appHome, window } from "herdr";
+import { exec, hc, home, appHome, window, readTextFile, writeTextFile } from "herdr";
+import { agyLost, recoverAgyLog } from "./agylog.js";
 
 export const PROTOCOL = 1;
 export const sidecarPath = () => `${appHome()}/flockbook/bin/flockbook-modfeed`;
@@ -56,7 +57,17 @@ export const forgetCommands = () => { known = null; };
 
 // The commands, with the cache file the sidecar keeps.
 // `pictures`: rows with pictures say where they are (`pics`); only for a terminal on this machine, when the helper has `picture`.
-export const feed = (terminal, cursor, pictures = false) => call("feed", ["--terminal", terminal, "--cache", cachePath(), ...(cursor ? ["--cursor", cursor] : []), ...(pictures ? ["--pictures"] : [])]);
+// An AGY agent whose log the helper did not find: the log is looked up here (agylog.js), then the helper is asked once more.
+export async function feed(terminal, cursor, pictures = false) {
+  const ask = () => call("feed", ["--terminal", terminal, "--cache", cachePath(), ...(cursor ? ["--cursor", cursor] : []), ...(pictures ? ["--pictures"] : [])]);
+  const first = await ask();
+  if (first.error || !agyLost(first.lines)) return first;
+  const found = await recoverAgyLog({ terminal, home: home(), exec: ([cmd, ...args]) => (cmd === "hc" ? hc(args) : exec(cmd, args, { timeout: 5000 })),
+    read: () => readTextFile(cachePath()), write: (text, was) => writeTextFile(cachePath(), text, was) });
+  if (!found) return first;
+  const again = await ask();
+  return again.error || agyLost(again.lines) ? first : again;
+}
 // --cache: the log is found as `feed` found it (the cache's entry), so the same log answers; these reads do not change the cache.
 export const older = (terminal, before, path, pictures = false) => call("feed", ["--terminal", terminal, "--before", String(before), "--path", path, "--cache", cachePath(), ...(pictures ? ["--pictures"] : [])]);
 // The jump window's rows after a place (docs/protocol.md `newer`), up to `until` (the tail's start).

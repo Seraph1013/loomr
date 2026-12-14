@@ -2,15 +2,17 @@
 // one in xplat/flockbook-modfeed). Without it these tests are skipped. herdr-core is a fake on a Unix socket (no app, no network).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fake, reset } from "./stub/herdr.mjs";
 import { call, feed, card, approve, glance, search, older, newer, cachePath, PROTOCOL } from "../../mods/loomr/sidecar.js";
 import { emptyFeed, applyFeed, openWindow, newerFrom, applyNewer } from "../../mods/loomr/feedstate.js";
 import { newFind, searchFrom, applySearch } from "../../mods/loomr/find.js";
+import { agyLogPath } from "../../mods/loomr/agylog.js";
+import { readOrchFeed } from "../../cli/orch-bridge.js";
 
 const bin = process.env.FLOCKBOOK_MODFEED;
 const skip = !bin || process.platform === "win32" ? "set FLOCKBOOK_MODFEED to a sidecar binary (Unix)" : false;
@@ -134,4 +136,42 @@ test("real sidecar: search finds every match, a jump window opens at an old one 
   assert.equal(f.win, null, "the window joined the tail");
   assert.equal(new Set(f.rows.map((r) => r.id)).size, f.rows.length, "each row once");
   assert.ok(f.rows.some((r) => r.id.startsWith("u0")) && f.rows.some((r) => r.id.startsWith("a9")));
+});
+
+// An AGY process with its subagents' folders open: the helper alone answers path:null; with the patched cache it reads the log.
+test("real sidecar: an AGY log it cannot place is read once the cache names it, in the mod and on the web", { skip }, async () => {
+  useBinary();
+  const id = (n) => `${String(n).repeat(8)}-1111-4111-8111-${String(n).repeat(12)}`, agy = join(dir, ".gemini/antigravity-cli"), open = [];
+  const hold = (path) => open.push(openSync(path, "r"));
+  for (const n of [1, 2, 3]) {
+    const log = agyLogPath(dir, id(n));
+    mkdirSync(join(log, ".."), { recursive: true });
+    writeFileSync(log, JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-12-14T13:00:00Z", content: `<USER_REQUEST>\nhello ${n}\n</USER_REQUEST>` }) + "\n");
+    hold(join(agy, "brain", id(n)));
+  }
+  mkdirSync(join(agy, "conversations"));
+  writeFileSync(join(agy, "conversations", id(1) + ".db"), "");
+  hold(join(agy, "conversations", id(1) + ".db"));
+  const child = spawn("/bin/sleep", ["60"], { stdio: ["ignore", "ignore", "ignore", ...open] });
+  open.forEach((fd) => closeSync(fd));
+  const t2 = { address: "t2", argv: ["agy"], pid: child.pid, created_ms: 7, cwd: dir, state: "live", status: { state: "idle" }, foreground: { argv: ["agy"], name: "agy", pid: child.pid, cwd: dir } };
+  terminals.push(t2);
+  const was = fake.home, helper = fake.exec, run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, stdout, stderr })));
+  const exec = async (cmd, args) => (cmd === "hc" ? { code: 0, stdout: JSON.stringify(args[0] === "ls" ? { terminals } : t2), stderr: "" } : cmd === "ls" || cmd === "lsof" ? run(cmd, args) : helper(cmd, args));
+  try {
+    const alone = await call("feed", ["--terminal", "t2", "--cache", join(dir, "alone.json")]);
+    assert.equal(alone.lines.find((l) => l.type === "log").path, null);
+    assert.equal(alone.lines.filter((l) => l.type === "row").length, 0);
+
+    fake.home = dir; fake.exec = exec;
+    fake.readText = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } };
+    fake.writeText = (p, text) => { writeFileSync(p, text); return null; };
+    const a = await feed("t2");
+    assert.equal(a.lines.find((l) => l.type === "log").path, agyLogPath(dir, id(1)));
+    assert.deepEqual(a.lines.filter((l) => l.type === "row").map((r) => r.text), ["hello 1"]);
+
+    rmSync(cachePath());
+    const web = await readOrchFeed({ terminal: "t2", env: { HOME: dir, HERDR_HOME: dir, FLOCKBOOK_MODFEED: bin }, exec: ([cmd, ...args]) => exec(cmd, args) });
+    assert.deepEqual([web.ok, web.log, web.rows.map((r) => r.text)], [true, agyLogPath(dir, id(1)), ["hello 1"]]);
+  } finally { fake.home = was; child.kill(); terminals.pop(); }
 });
