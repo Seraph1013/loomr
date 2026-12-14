@@ -12,16 +12,23 @@ const ASKS = /\u7b49\u4f60[:\uff1a]|\u7b49\u4f60(\u6765)?(\u62cd\u677f|\u5b9a|\u
 export const markerOf = (feedFile, session) => dirname(feedFile) + "/orchestrators/" + session;
 const validSession = (s) => typeof s === "string" && /^[\w:-]{1,128}$/.test(s);
 const bare = (t) => String(t ?? "").replace(/^hc:/, "");
-// A marker's fields; one that exists but does not parse is {} (it still arms the guard), a missing one is null.
-function readMarker(path) {
-  let text;
+// `loomr lead` becomes its agent, so nobody is left to remove its marker: the marker carries that process's `pid` and ends with it.
+const ended = (m) => { if (!(Number.isInteger(m.pid) && m.pid > 0)) return false; try { process.kill(m.pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
+// A marker's fields; one that exists but does not parse is {} (it still arms the guard), a missing or an ended one is null.
+function readMarker(path, { sweep = false } = {}) {
+  let text, m;
   try { text = readFileSync(path, "utf8"); } catch { return null; }
-  try { const m = JSON.parse(text); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; } catch { return {}; }
+  try { m = JSON.parse(text); } catch { return {}; }
+  if (!m || typeof m !== "object" || Array.isArray(m)) return {};
+  if (!ended(m)) return m;
+  if (sweep) rmSync(path, { force: true });
+  return null;
 }
 const writeMarker = (path, m) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(m) + "\n"); };
+// Every marker in force; the files of ended ones go, as Herdr reads the folder itself and knows no pid.
 function markers(feedFile) {
   const dir = dirname(markerOf(feedFile, "x"));
-  return (existsSync(dir) ? readdirSync(dir) : []).map((key) => ({ key, path: dir + "/" + key, m: readMarker(dir + "/" + key) })).filter((x) => x.m);
+  return (existsSync(dir) ? readdirSync(dir) : []).map((key) => ({ key, path: dir + "/" + key, m: readMarker(dir + "/" + key, { sweep: true }) })).filter((x) => x.m);
 }
 // A marker file arms the guard, whatever it holds, except a name-only one: {guard: false, name}, the custom name of a
 // lead nobody guards. It carries no `terminal` (its file name is the terminal), so no marker reader counts it as guarded.
@@ -214,8 +221,8 @@ export function setRole(feedFile, session, on, meta = {}) {
     if (old?.name && old.terminal) nameTerminal(feedFile, old.terminal, old.name);
     return true;
   }
-  const name = meta.name || old?.name;
-  writeMarker(path, name ? { ...meta, name } : meta);
+  const name = meta.name || old?.name, pid = meta.pid ?? old?.pid;
+  writeMarker(path, { ...meta, ...(pid ? { pid } : {}), ...(name ? { name } : {}) });
   if (meta.name && meta.terminal) nameTerminal(feedFile, meta.terminal, meta.name);
   return true;
 }

@@ -1,11 +1,11 @@
 // Lead is the one name for what was ORCH / orchestrator: `loomr lead` and LOOMR_LEAD_AGENT lead, `loomr orch` and
 // LOOMR_ORCH_AGENT stay quiet aliases, and the feed, the markers and old logs keep the value they always had.
 import { test, expect } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run, parseEvents } from "../cli/feed.js";
-import { customNames, guardedTerminals, isOrchestrator, setRole } from "../cli/guard.js";
+import { customNames, guardedTerminals, isOrchestrator, markerOf, setRole } from "../cli/guard.js";
 
 const ROOT = join(import.meta.dir, ".."), tmp = () => mkdtempSync(join(tmpdir(), "lead-"));
 const TERMS = [
@@ -83,4 +83,67 @@ test("the skill is skills/lead, and it uses the new words only", () => {
   const skill = readFileSync(join(ROOT, "skills/lead/SKILL.md"), "utf8");
   expect(skill).toMatch(/^---\nname: lead\n/);
   for (const n of ["lead", "loomr"]) expect(readFileSync(join(ROOT, "skills", n, "SKILL.md"), "utf8")).not.toMatch(/orchestrator|loomr orch\b/i);
+});
+
+// The real process, from the source and as the compiled binary: what a terminal runs when somebody types `loomr lead`.
+const SRC = join(ROOT, "cli/feed.js");
+// A stub agent: says who it is, keeps the marker it found, checks SIGPIPE still kills, echoes a line of stdin, exits 7.
+const STUB = `#!/bin/sh
+{ echo "pid $$"; echo "ppid $PPID"; echo "cwd $(pwd -P)"; echo "argc $#"; } > "$OUT/who"
+cp "$FEED_DIR"/orchestrators/* "$OUT/marker" 2>/dev/null
+/bin/sh -c 'kill -PIPE $$; echo ignored > "$OUT/sigpipe"'
+read -r line; echo "agent got $line"
+exit 7
+`;
+function launch(cmd, agent, { env = {}, stub = STUB } = {}) {
+  const dir = tmp(), out = tmp(), bin = tmp(), repo = realpathSync(tmp()), file = join(dir, "feed-v2.jsonl");
+  if (stub) { writeFileSync(join(bin, agent), stub); chmodSync(join(bin, agent), 0o755); }
+  const p = Bun.spawn([...cmd, "lead", "--agent", agent, "--dir", repo, "--repo", "alpha"], { stdin: Buffer.from("hello\n"), stdout: "pipe", stderr: "pipe",
+    env: { PATH: bin + ":/usr/bin:/bin", HOME: dir, FEED_FILE: file, FEED_DIR: dir, FEED_LIVE: "t42,t43", OUT: out, ...env } });
+  const done = Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]).then(([code, stdout, stderr]) => ({ code, stdout, stderr }));
+  const who = () => Object.fromEntries(readFileSync(join(out, "who"), "utf8").trim().split("\n").map((l) => [l.slice(0, l.indexOf(" ")), l.slice(l.indexOf(" ") + 1)]));
+  const marks = () => (existsSync(join(dir, "orchestrators")) ? readdirSync(join(dir, "orchestrators")) : []);
+  return { pid: p.pid, done, who, marks, file, repo, out };
+}
+
+test("loomr lead becomes the agent: same pid, no loomr left above it, the marker written first and ending with it", async () => {
+  const bin = join(tmp(), "loomr");
+  expect(Bun.spawnSync(["bun", "build", "--compile", "--minify", "--bytecode", SRC, "--outfile", bin]).exitCode).toBe(0);
+  for (const [cmd, agent] of [[[process.execPath, SRC], "agy"], ...["agy", "claude", "codex", "pi"].map((a) => [[bin], a])]) {
+    const l = launch(cmd, agent, { env: { HC_TERMINAL_ID: "t42" } });
+    expect(await l.done).toEqual({ code: 7, stdout: "agent got hello\n", stderr: "" });
+    expect(l.who()).toMatchObject({ pid: String(l.pid), ppid: String(process.pid), cwd: l.repo });
+    expect(JSON.parse(readFileSync(join(l.out, "marker"), "utf8"))).toMatchObject({ terminal: "t42", agent, repo: "alpha", cwd: l.repo, pid: l.pid });
+    expect(existsSync(join(l.out, "sigpipe"))).toBe(false);
+    // the agent is gone while its terminal lives on as a shell: no guard, no lead, and the next reader drops the file
+    expect(l.marks()).toEqual(["t42"]);
+    expect(isOrchestrator(l.file, "t42")).toBe(false);
+    expect([[...guardedTerminals(l.file)], l.marks()]).toEqual([[], []]);
+  }
+  // claude outside a terminal keys its own session, and goes the same way
+  const own = launch([bin], "claude");
+  expect((await own.done).code).toBe(7);
+  expect(own.who().pid).toBe(String(own.pid));
+  expect(JSON.parse(readFileSync(join(own.out, "marker"), "utf8"))).toMatchObject({ terminal: null, pid: own.pid });
+  expect([[...guardedTerminals(own.file)], own.marks()]).toEqual([[], []]);
+  // no such agent, or one the kernel refuses: a clear line, 127, no marker
+  for (const [stub, why] of [[null, /not found on PATH/], ["#!/no/such/interpreter\n", /ENOENT/]]) {
+    const l = launch([bin], "agy", { stub, env: { HC_TERMINAL_ID: "t42" } }), r = await l.done;
+    expect([r.code, r.stdout, l.marks()]).toEqual([127, "", []]);
+    expect(r.stderr).toMatch(/^feed: cannot start agy: /);
+    expect(r.stderr).toMatch(why);
+  }
+}, 60000);
+
+test("a marker with a pid holds while that process lives, over guard on and a rename; one without a pid never ends", async () => {
+  const { file, loomr } = desk({ HC_TERMINAL_ID: "t10" }), p = Bun.spawn(["sleep", "60"]);
+  setRole(file, "t10", true, { terminal: "t10", agent: "agy", repo: "alpha", pid: p.pid });
+  setRole(file, "t11", true, { terminal: "t11", repo: "beta" });
+  await loomr("guard", "on", "--session", "t10");
+  await loomr("lead", "rename", "t10", "--name", "Atlas");
+  expect(JSON.parse(readFileSync(markerOf(file, "t10"), "utf8"))).toMatchObject({ pid: p.pid, name: "Atlas" });
+  expect([...guardedTerminals(file)].sort()).toEqual(["t10", "t11"]);
+  p.kill(); await p.exited;
+  expect([isOrchestrator(file, "t10"), isOrchestrator(file, "t11")]).toEqual([false, true]);
+  expect([[...guardedTerminals(file)], customNames(file).size, existsSync(markerOf(file, "t10"))]).toEqual([["t11"], 0, false]);
 });

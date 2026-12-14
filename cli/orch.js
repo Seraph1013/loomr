@@ -1,5 +1,6 @@
 // loomr lead: start an interactive lead (agy by default, or claude, codex or pi) in a repo, warm with its L0 brief, guard on.
 import { basename } from "node:path";
+import { Exit } from "./feed.js";
 import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
@@ -38,15 +39,28 @@ export function otherOrchs(file, { repo, env }) {
 }
 export const refusal = (repo, live) => `${repo} already has a live lead: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
 
+const ignore = () => {};
 const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
 
-// Arms the guard, runs the agent on this tty, and on exit drops only a marker it created itself, its name included.
-export async function startOrch(plan, { file, env, now = Date.now(), spawn = spawnTty }) {
+// Becomes the agent: same pid, no loomr process above it, so hc sees the agent itself in the foreground. Returns only by throwing.
+function execTty([cmd, ...args], { cwd, env }) {
+  process.chdir(cwd);
+  const path = Bun.which(cmd, { PATH: env.PATH });
+  if (!path) throw new Error("not found on PATH");
+  // Bun ignores these two, and an ignored signal stays ignored across exec; a handled one goes back to its default.
+  for (const s of ["SIGPIPE", "SIGXFSZ"]) process.on(s, ignore);
+  process.execve(path, [cmd, ...args], { ...env });
+}
+const startTty = process.platform !== "win32" && typeof process.execve === "function" ? execTty : spawnTty;   // an older Bun has no execve
+
+// Arms the guard and hands this tty to the agent. The marker it creates ends with this pid, which is the agent's after the exec;
+// when the agent could not start, or ran as a child, the marker is dropped here, its name included.
+export async function startOrch(plan, { file, env, now = Date.now(), spawn = startTty }) {
   const g = plan.guard, made = g && !isOrchestrator(file, g.session);
-  if (g) setRole(file, g.session, true, { ts: new Date(now).toISOString(), terminal: g.terminal, cwd: plan.cwd, agent: plan.agent, repo: plan.repo, ...(plan.name ? { name: plan.name } : {}) });
-  const ignore = () => {};
+  if (g) setRole(file, g.session, true, { ts: new Date(now).toISOString(), terminal: g.terminal, cwd: plan.cwd, agent: plan.agent, repo: plan.repo, ...(made ? { pid: process.pid } : {}), ...(plan.name ? { name: plan.name } : {}) });
   process.on("SIGINT", ignore);
   try { return await spawn([plan.cmd, ...plan.args], { cwd: plan.cwd, env }); }
+  catch (e) { throw new Exit(127, `cannot start ${plan.cmd}: ${e.message}`); }
   finally {
     process.off("SIGINT", ignore);
     if (made) { nameTerminal(file, g.terminal ?? g.session, ""); setRole(file, g.session, false); }
