@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/loomr-logo.svg" width="160" alt="Loomr"></p>
 
-<h3 align="center">One Lead, parallel AI coding workers, and an auditable ledger of every decision and proof.</h3>
+<h3 align="center">An AI agent orchestration system built on Herdr-Core — one Lead, parallel workers, and an auditable ledger of every decision and proof.</h3>
 
 <div align="center">
 
@@ -29,13 +29,19 @@ Tell one Lead what you want. It splits the work into threads and runs Claude Cod
 
 The left rail shows every workspace, its Lead and its workers as they run. A red `!` marks the one that is waiting for you; everything else can be left alone.
 
-### 2. One-click decisions, from desk or phone
+### 2. A Lead chat without the noise
+
+Orchestrate over raw `hc` (`herdr-core`) and everything lands in the Lead's window: worker updates, `<hc from="...">` notifications, tool calls. Your own conversation gets buried.
+
+**Quiet Lead chat** folds each run of that background traffic into one small chip, such as `2 notes · 4 quiet tool calls`. Click it when you want the details. What stays on screen is your 1:1 conversation with the Lead and the approval cards that need you. It is on by default, in both the Herdr desktop mod and the web workbench.
+
+### 3. One-click decisions, from desk or phone
 
 A worker that needs a ruling does not stall in a hidden terminal. Its question becomes a card in both Chat and Inbox, with the options spelled out and the recommended one marked. One tap sends your answer to the worker and records it on the thread. It works the same in Herdr on your desktop and in the web page on your phone.
 
 <p align="center"><img src="assets/readme-mobile.png" width="320" alt="Loomr on a phone: a decision card with two options, one recommended, above the message box"></p>
 
-### 3. Proof before "Done"
+### 4. Proof before "Done"
 
 There is no "Done" button. A worker hands in evidence: the command, its exit code and the commit it ran on. The thread becomes `VERIFIED` only when a passing check is recorded for that same commit. Open any thread to read the whole chain, from intent to proof.
 

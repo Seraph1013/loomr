@@ -2,7 +2,7 @@
 
 <p align="center"><img src="assets/loomr-logo.svg" width="160" alt="Loomr"></p>
 
-<h3 align="center">一个 Lead，多个并行的 AI 编码 worker，每个决定、每份证据都有账可查。</h3>
+<h3 align="center">一款基于 Herdr-Core 的 AI Agent 编排系统：一个 Lead，多个并行 worker，每个决定、每份证据都有账可查。</h3>
 
 <div align="center">
 
@@ -29,13 +29,19 @@
 
 左侧栏实时显示每个工作区、它的 Lead 和 worker。红色的 `!` 标出正在等你的那一个，其余的不用管。
 
-### 2. 一键拍板，桌面和手机都行
+### 2. 没有噪音的 Lead 对话
+
+直接用 `hc`（`herdr-core`）编排时，worker 的进度、`<hc from="...">` 通知和工具调用全都涌进 Lead 的窗口，你和 Lead 的对话被淹没。
+
+**Quiet Lead chat** 把每一段这样的后台消息折叠成一个小标签，例如 `2 notes · 4 quiet tool calls`，想看细节时点开就行。留在屏幕上的，只有你和 Lead 的一对一对话，以及需要你拍板的审批卡片。Herdr 桌面 mod 和 Web 工作台都默认开启。
+
+### 3. 一键拍板，桌面和手机都行
 
 worker 需要你决定时，不会卡在某个没人看的终端里。问题会变成一张卡片，同时出现在 Chat 和 Inbox：选项写清楚，推荐项标出来。点一下，答案就发给 worker，并记进线程。桌面上的 Herdr 和手机上的网页用法一致。
 
 <p align="center"><img src="assets/readme-mobile.png" width="320" alt="手机上的 Loomr：一张待决卡片，两个选项，其中一个标为推荐，下方是输入框"></p>
 
-### 3. 先有证据，才算完成
+### 4. 先有证据，才算完成
 
 这里没有「完成」按钮。worker 交的是证据：跑了什么命令、退出码是多少、在哪个 commit 上跑的。只有针对同一个 commit 记录了一次通过的验收，线程才会变成 `VERIFIED`。点开任意线程，都能从 intent 一路看到证据。
 
