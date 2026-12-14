@@ -1,9 +1,12 @@
 // The log of an AGY agent the Flockbook helper could not place: its `feed` answers { agent: "agy", path: null } when the
-// process holds several conversations open (its subagents' too). The conversation is named by the process itself
-// (`--conversation`) or by its open database; the helper then reads that log once its cache says so.
+// process holds several conversations open (its subagents' too). The conversation is named by the presence lock the process
+// holds, else by its open database, its command line (`--conversation`) or its open folders (findAgyLog); the helper then
+// reads that log once its cache says so. It looks again by itself after 30 s, and on every `send`, and loses it again.
 // Shared by sidecar.js (Herdr) and cli/orch-bridge.js (web), which bring `exec` and the cache file. No imports.
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ONLY_UUID = new RegExp(`^${UUID}$`, "i");
+const LOCK = new RegExp(`^n.*/\\.gemini/antigravity-cli/presence/(${UUID})\\.lock$`, "i");
+const BRAIN = new RegExp(`^n.*/\\.gemini/antigravity-cli/brain/(${UUID})(/|$)`, "i");
 const OPEN_DB = new RegExp(`^n.*/\\.gemini/antigravity-cli/conversations/(${UUID})\\.db(-wal|-shm)?$`, "i");
 
 export const agyLogPath = (home, id) => `${home}/.gemini/antigravity-cli/brain/${id}/.system_generated/logs/transcript_full.jsonl`;
@@ -20,6 +23,14 @@ export function conversationOf(argv) {
   }
   return null;
 }
+
+const idsOf = (lsof, re) => [...new Set(String(lsof ?? "").split("\n").map((line) => re.exec(line.trim())?.[1].toLowerCase()).filter(Boolean))];
+
+// The conversations whose presence lock is open in `lsof -Fn` output, each once. AGY holds the lock of the conversation it
+// shows, idle too (the database is closed then), and after `/new` the new one's, which the command line does not name.
+export const presentConversations = (lsof) => idsOf(lsof, LOCK);
+// The conversations whose `brain` folder is open, each once: subagents' too.
+export const openBrains = (lsof) => idsOf(lsof, BRAIN);
 
 // The conversations whose database is open in `lsof -Fn` output, each once. `brain/<uuid>` folders are not looked at:
 // subagents leave theirs open. A -wal or -shm file counts only when no .db is listed.
@@ -46,25 +57,55 @@ export function patchCache(text, terminal, info, path, now = Date.now()) {
   return JSON.stringify({ ...cache, entries: { ...cache.entries, [terminal]: { ...entry, path, checked: now / 1000 } }, feeds: cache.feeds ?? {} });
 }
 
-// Finds the log and writes it into the helper's cache. True: run `feed` again (once), it reads that log now. False, never
-// a throw: nothing found, or the cache could not be written. A terminal on another machine (`m/t7`) has its log there.
-// `exec(argv)` resolves { stdout }; `read()` the cache's text or null; `write(text, was)` replaces it in one step.
-export async function recoverAgyLog({ terminal, home, exec, read, write }) {
+// Where a program may be when PATH does not name it: an app started from Finder may have only /usr/bin:/bin.
+const PLACES = { hc: (home) => [`${home}/.local/bin/hc`, "/opt/homebrew/bin/hc", "/usr/local/bin/hc"], lsof: () => ["/usr/sbin/lsof", "/usr/bin/lsof"] };
+
+// The log of the conversation an AGY terminal shows, as { info, path } (`info`: its `hc get`), or null. Never a throw.
+// The first of these that has a log: the presence lock, the open database, the command line, and last the open `brain`
+// folders, of which only a person's conversation starts with a USER_EXPLICIT step (a subagent's starts with a SYSTEM one).
+// Of several, the log written last. A terminal on another machine (`m/t7`) has its log there: null.
+// `exec(argv)` resolves { code, stdout }.
+export async function findAgyLog({ terminal, home, exec }) {
   try {
-    if (terminal.includes("/")) return false;
-    const out = async (argv) => { try { return String((await exec(argv))?.stdout ?? ""); } catch { return ""; } };
+    if (terminal.includes("/")) return null;
+    // `ok`: whether an answer is one; else the program is tried where it may also be.
+    const out = async ([cmd, ...args], ok = () => true) => {
+      for (const bin of [cmd, ...(PLACES[cmd]?.(home) ?? [])]) {
+        try { const r = await exec([bin, ...args]), text = String(r?.stdout ?? ""); if (r?.code !== 127 && ok(text)) return text; } catch {}
+      }
+      return "";
+    };
+    const pidOf = (text) => { const i = JSON.parse(text); return i.foreground?.pid ?? i.pid; };
     // The logs there are, newest first: `ls` leaves out a missing one.
     const logs = async (ids) => (ids.length ? (await out(["ls", "-1t", ...ids.map((id) => agyLogPath(home, id))])).split("\n").filter((l) => l.startsWith("/")) : []);
-    const info = JSON.parse(await out(["hc", "get", terminal, "--json"])), pid = info.foreground?.pid ?? info.pid;
-    if (!Number.isInteger(pid)) return false;
+    // Of these logs, a person's. /dev/null: `head` names the files only when there are several.
+    const persons = async (paths) => {
+      if (!paths.length) return [];
+      const parts = (await out(["head", "-c", "400", ...paths, "/dev/null"])).split(/^==> (.*) <==$/m);
+      return paths.filter((p) => /"source":\s*"([A-Z_]*)"/.exec(parts[parts.indexOf(p) + 1] ?? "")?.[1] === "USER_EXPLICIT");
+    };
+    const got = await out(["hc", "get", terminal, "--json"], (text) => Number.isInteger(pidOf(text)));
+    if (!got) return null;
+    const info = JSON.parse(got), lsof = await out(["lsof", "-nP", "-Fn", "-p", String(pidOf(got))]);
     const named = conversationOf(info.foreground?.argv) ?? conversationOf(info.argv);
-    const path = (named && (await logs([named]))[0]) || (await logs(openConversations(await out(["lsof", "-nP", "-Fn", "-p", String(pid)]))))[0];
-    if (!path) return false;
-    // The helper writes this file too: when it did between our read and our write, once more from its text.
-    for (let n = 0; n < 2; n++) {
-      const was = await read();
-      try { await write(patchCache(was, terminal, info, path), was); return true; } catch {}
+    for (const ids of [presentConversations(lsof), openConversations(lsof), named ? [named] : []]) {
+      const [path] = await logs(ids);
+      if (path) return { info, path };
     }
-  } catch {}
+    const [path] = await persons(await logs(openBrains(lsof)));
+    return path ? { info, path } : null;
+  } catch { return null; }
+}
+
+// Finds the log and writes it into the helper's cache. True: run the helper again (once), it reads that log now. False,
+// never a throw: nothing found, or the cache could not be written.
+// `read()` the cache's text or null; `write(text, was)` replaces it in one step.
+export async function recoverAgyLog({ terminal, home, exec, read, write }) {
+  const found = await findAgyLog({ terminal, home, exec });
+  if (!found) return false;
+  // The helper writes this file too: when it did between our read and our write, once more from its text.
+  for (let n = 0; n < 2; n++) {
+    try { const was = await read(); await write(patchCache(was, terminal, found.info, found.path), was); return true; } catch {}
+  }
   return false;
 }

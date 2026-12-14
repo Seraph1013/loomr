@@ -344,7 +344,8 @@ export class ChatView {
       const answer = await sidecar.feed(f.address, f.cursor, this.hasPicture !== undefined && !machineOf(f.address) ? this.hasPicture : await this.picturesOn(f));
       const t1 = now();
       const path = f.path;
-      const at = applyFeed(f, answer);
+      // The log of the same AGY process was not found this once: what is shown stays, the next poll reads on.
+      const at = answer.held && path ? -1 : applyFeed(f, answer);
       if (f.path !== path) this.pictures.forget(f.path);
       if (!answer.error) f.readFor = way;   // read since the chat last came on screen (tick)
       record("feed.exec", t1 - t0);

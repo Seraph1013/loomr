@@ -8,7 +8,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, readFileSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fake, reset } from "./stub/herdr.mjs";
-import { call, feed, card, approve, glance, search, older, newer, cachePath, PROTOCOL } from "../../mods/loomr/sidecar.js";
+import { call, feed, card, approve, glance, search, older, newer, resources, send, status, commands, cachePath, PROTOCOL } from "../../mods/loomr/sidecar.js";
 import { emptyFeed, applyFeed, openWindow, newerFrom, applyNewer } from "../../mods/loomr/feedstate.js";
 import { newFind, searchFrom, applySearch } from "../../mods/loomr/find.js";
 import { agyLogPath } from "../../mods/loomr/agylog.js";
@@ -20,7 +20,7 @@ const skip = !bin || process.platform === "win32" ? "set FLOCKBOOK_MODFEED to a 
 const screen = "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. No";
 const terminals = [{ address: "t1", argv: ["claude"], pid: 4242, created_ms: 1, cwd: "/tmp/proj", state: "live",
   status: { state: "blocked", kind: "permission" }, foreground: null }];
-let dir, sock, server, keys = [], env = {};
+let dir, sock, server, keys = [], sent = [], env = {};
 
 before(async () => {
   if (skip) return;
@@ -36,6 +36,7 @@ before(async () => {
         const ok = (result) => c.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }) + "\n");
         if (req.method === "terminal.list") ok({ terminals });
         else if (req.method === "terminal.read") ok({ text: screen });
+        else if (req.method === "terminal.send") { sent.push(req.params); ok({}); }
         else if (req.method === "terminal.keys") { keys.push(req.params.keys); ok({}); }
         else c.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32601, message: "no" } }) + "\n");
       }
@@ -139,9 +140,14 @@ test("real sidecar: search finds every match, a jump window opens at an old one 
 });
 
 // An AGY process with its subagents' folders open: the helper alone answers path:null; with the patched cache it reads the log.
-test("real sidecar: an AGY log it cannot place is read once the cache names it, in the mod and on the web", { skip }, async () => {
+// Working, it has its database open; idle, only its presence lock, which also beats the conversation it was started with.
+for (const [name, file, flag] of [["working", "conversations/1.db", null], ["idle", "presence/1.lock", null], ["switched in place", "presence/1.lock", 2]])
+test(`real sidecar: an AGY log it cannot place is read once the cache names it, in the mod and on the web: ${name}`, { skip }, async () => {
   useBinary();
   const id = (n) => `${String(n).repeat(8)}-1111-4111-8111-${String(n).repeat(12)}`, agy = join(dir, ".gemini/antigravity-cli"), open = [];
+  const held = join(agy, file.replace("1", id(1))), argv = flag ? ["agy", "--conversation=" + id(flag)] : ["agy"];
+  rmSync(agy, { recursive: true, force: true });
+  rmSync(cachePath(), { force: true });
   const hold = (path) => open.push(openSync(path, "r"));
   for (const n of [1, 2, 3]) {
     const log = agyLogPath(dir, id(n));
@@ -149,12 +155,12 @@ test("real sidecar: an AGY log it cannot place is read once the cache names it, 
     writeFileSync(log, JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-12-14T13:00:00Z", content: `<USER_REQUEST>\nhello ${n}\n</USER_REQUEST>` }) + "\n");
     hold(join(agy, "brain", id(n)));
   }
-  mkdirSync(join(agy, "conversations"));
-  writeFileSync(join(agy, "conversations", id(1) + ".db"), "");
-  hold(join(agy, "conversations", id(1) + ".db"));
+  mkdirSync(join(held, ".."));
+  writeFileSync(held, "");
+  hold(held);
   const child = spawn("/bin/sleep", ["60"], { stdio: ["ignore", "ignore", "ignore", ...open] });
   open.forEach((fd) => closeSync(fd));
-  const t2 = { address: "t2", argv: ["agy"], pid: child.pid, created_ms: 7, cwd: dir, state: "live", status: { state: "idle" }, foreground: { argv: ["agy"], name: "agy", pid: child.pid, cwd: dir } };
+  const t2 = { address: "t2", argv, pid: child.pid, created_ms: 7, cwd: dir, state: "live", status: { state: "idle" }, foreground: { argv, name: "agy", pid: child.pid, cwd: dir } };
   terminals.push(t2);
   const was = fake.home, helper = fake.exec, run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, stdout, stderr })));
   const exec = async (cmd, args) => (cmd === "hc" ? { code: 0, stdout: JSON.stringify(args[0] === "ls" ? { terminals } : t2), stderr: "" } : cmd === "ls" || cmd === "lsof" ? run(cmd, args) : helper(cmd, args));
@@ -169,6 +175,28 @@ test("real sidecar: an AGY log it cannot place is read once the cache names it, 
     const a = await feed("t2");
     assert.equal(a.lines.find((l) => l.type === "log").path, agyLogPath(dir, id(1)));
     assert.deepEqual(a.lines.filter((l) => l.type === "row").map((r) => r.text), ["hello 1"]);
+
+    // The helper looks again 30 s after its last look, whatever it is asked, and loses the log. Every read finds it again.
+    const log1 = agyLogPath(dir, id(1)), entry = () => JSON.parse(readFileSync(cachePath(), "utf8")).entries.t2;
+    const age = () => { const c = JSON.parse(readFileSync(cachePath(), "utf8")); c.entries.t2.checked -= 31; writeFileSync(cachePath(), JSON.stringify(c)); };
+    for (const ask of [() => status("t2"), () => card("t2"), () => commands("t2"), () => glance()]) {
+      await feed("t2"); age(); await ask();
+      assert.ok(!entry().path, "the helper's own look lost the log");
+      assert.equal((await feed("t2")).lines.find((l) => l.type === "log").path, log1);
+    }
+    for (const [ask, good] of [
+      [() => older("t2", 10, log1), (a) => a.lines[0]?.type === "older"],
+      [() => newer("t2", 0, null, log1), (a) => a.lines[0]?.type === "newer"],
+      [() => search("t2", "hello"), (a) => a.end.path === log1 && a.end.hits === 1],
+      [() => resources("t2"), (a) => a.end.cursor !== null],
+    ]) { await feed("t2"); age(); const r = await ask(); assert.ok(!r.error && good(r), JSON.stringify(r)); }
+    // `send` looks every time.
+    sent = [];
+    const result = async (n) => (await send("t2", "hi", [], { agent: "agy", path: agyLogPath(dir, id(n)) })).lines.find((l) => l.type === "done")?.result;
+    assert.equal(await result(1), "sent");
+    assert.equal(sent.length, 1);
+    assert.equal(await result(3), "changed");
+    assert.equal(sent.length, 1);
 
     rmSync(cachePath());
     const web = await readOrchFeed({ terminal: "t2", env: { HOME: dir, HERDR_HOME: dir, FLOCKBOOK_MODFEED: bin }, exec: ([cmd, ...args]) => exec(cmd, args) });

@@ -1,9 +1,9 @@
 // loomr lead bridge: lets `loomr serve` (:4200) talk to the lead already live in Herdr instead of starting a second one.
 // list: hc ls --json → top-level non-shell agents (guarded first); feed: flockbook-modfeed's structured rows, folded like
 // the Flockbook Lead mode; send: hc send. Nothing here throws: every failure comes back as { ok: false, error }.
-import { basename, dirname, isAbsolute } from "node:path";
-import { homedir } from "node:os";
-import { mkdirSync, readFileSync, renameSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnExec, makeRuntime } from "./runtime.js";
 import { cleanName, customNames, guardedTerminals, nameTerminal } from "./guard.js";
@@ -19,7 +19,6 @@ const errOf = (e) => String(e?.message ?? e);
 const homeOf = (env) => env.HOME || homedir();
 export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || homeOf(env) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
 export const herdrHome = (env = process.env) => env.HERDR_HOME || homeOf(env) + "/.config/herdr-app";
-export const modfeedCache = (env = process.env) => herdrHome(env) + "/flockbook/cache.json";
 
 // hc ls --json → its terminal list; a missing or failing hc reads as no terminals.
 export async function hcTerminals(exec = spawnExec) {
@@ -134,27 +133,20 @@ const withTimeout = (p, ms) => new Promise((res, rej) => {
   p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
 });
 
-const readOr = (path) => { try { return readFileSync(path, "utf8"); } catch { return null; } };
-// Replaces a file in one step, for its owner only. Throws when its text is no longer `was`.
-function swapFile(path, text, was) {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
-  try {
-    writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
-    if (readOr(path) !== was) throw new Error("changed meanwhile: " + path);
-    renameSync(tmp, path);
-  } catch (e) { try { unlinkSync(tmp); } catch {} throw e; }
-}
-
 // The lead's structured conversation: modfeed rows, Orch-folded, newest `limit`. Degrades to { ok: false, rows: [] }.
 export async function readOrchFeed({ terminal, limit = FEED_LIMIT, env = process.env, exec = spawnExec, terminals = null, timeoutMs = MODFEED_TIMEOUT_MS, pictures = false } = {}) {
   const id = bare(terminal);
   if (!ORCH_TERMINAL_RE.test(id)) return { ok: false, terminal: id, error: "terminal must match " + ORCH_TERMINAL_RE.source, rows: [] };
   const n = Math.min(FEED_MAX, Math.max(1, Number.parseInt(limit, 10) || FEED_LIMIT));
-  const cache = modfeedCache(env);
   const ask = (...more) => exec([modfeedBin(env), "feed", "--terminal", id, ...(pictures ? ["--pictures"] : []), ...more, "--home", herdrHome(env)]);
-  // The log modfeed did not find is looked up here (agylog.js) and put in its cache; asked once more, it reads that one.
-  const again = async () => ((await recoverAgyLog({ terminal: id, home: homeOf(env), exec, read: () => readOr(cache), write: (text, was) => swapFile(cache, text, was) })) ? ask("--cache", cache) : null);
+  // The log modfeed did not find is looked up here (agylog.js) and named in a cache of its own, for this one ask: in Herdr's
+  // cache.json the helpers Herdr runs write over it.
+  const again = async () => {
+    const dir = mkdtempSync(join(tmpdir(), "loomr-agylog-")), cache = join(dir, "cache.json");
+    try {
+      return (await recoverAgyLog({ terminal: id, home: homeOf(env), exec, read: () => null, write: (text) => writeFileSync(cache, text, { mode: 0o600 }) })) ? await ask("--cache", cache) : null;
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
   try {
     const [first, list] = await Promise.all([
       withTimeout(Promise.resolve().then(() => ask()), timeoutMs),
