@@ -75,7 +75,7 @@ CLI 和 `loomr` mod 都在这一个仓库里。请克隆到 `~/loomr`：账本�
 
 ```sh
 cd ~/your-repo
-loomr lead --agent claude          # 也可以是 agy（默认）、codex 或 pi
+loomr lead          # 自动使用已安装的 agent CLI；也可以指定：--agent claude|agy|codex|pi
 ```
 
 **4. 打开你的屏幕**
@@ -103,6 +103,57 @@ loomr lead --agent claude          # 也可以是 agy（默认）、codex 或 pi
 可以重复运行；[卸载](#干净卸载零残留)会逐项撤销。
 
 </details>
+
+### 配置你的 Agent 与模型
+
+不做任何配置时，Loomr 会自动使用 `PATH` 上已安装的 agent CLI：Lead 依次找 `agy`、`claude`、`codex`、`pi`，worker 依次找 `claude`、`codex`、`agy`、`pi`，用找到的第一个。想自己指定，就把下面任意一段贴进 `~/.config/loomr/config.json`（没有就新建）：
+
+**只用 Claude Code**
+
+```json
+{
+  "lead":   { "agent": "claude", "model": "opus" },
+  "worker": { "agent": "claude", "model": "opus" }
+}
+```
+
+**只用 Codex**
+
+```json
+{
+  "lead":   { "agent": "codex" },
+  "worker": { "agent": "codex" }
+}
+```
+
+**只用 AGY**
+
+```json
+{
+  "lead":   { "agent": "agy" },
+  "worker": { "agent": "agy" }
+}
+```
+
+**混用：AGY 当 Lead，Claude Code 当 worker（也可以换成 `codex`）**
+
+```json
+{
+  "lead":   { "agent": "agy" },
+  "worker": { "agent": "claude", "model": "opus" }
+}
+```
+
+`model` 可以不写，不写就用该 CLI 自己的默认模型。只有 `claude` worker 例外：必须在这里或用 `--model` 指定模型。
+
+```sh
+loomr config                          # 查看 Lead 和 worker 实际会用什么，以及每个值来自哪里
+loomr config set worker.agent codex   # 不打开文件，直接改一个值
+```
+
+- **优先级从高到低：** `--agent` / `--model`；环境变量 `LOOMR_LEAD_AGENT`、`LOOMR_LEAD_MODEL`、`LOOMR_WORKER_AGENT`、`LOOMR_WORKER_MODEL`；配置文件（可用 `LOOMR_CONFIG` 换一个路径）；`PATH`。
+- **模型只跟着它的 agent 走。** 用上面的 Claude Code 配置时，`loomr lead --agent codex` 会用 Codex 自己的默认模型，不会带上 `opus`。
+- **拦截跨厂商混用。** `--agent agy --model claude-opus-5-5-high` 会直接报错，并告诉你该用哪个 agent；此时还没有创建任何线程或 worker。Pi 支持多家模型，不做检查。
 
 ## 方法论：Loomr 如何编排 Agent
 
@@ -163,7 +214,7 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 关于 `loomr lead`：
 
 - 一个仓库一个 Lead。已有 Lead 在线时，再次运行 `loomr lead` 会拒绝并指出是哪一个；需要交接时用 `--force` 再开一个。
-- 默认 agent 是 `agy`，用 `LOOMR_LEAD_AGENT` 修改。使用 `claude` 时还会禁用 `Edit`、`Write` 和 `NotebookEdit`。
+- 不带 `--agent` 时按[你的配置](#配置你的-agent-与模型)选择；没有配置时，装了 `agy` 就用 `agy`。使用 `claude` 时还会禁用 `Edit`、`Write` 和 `NotebookEdit`。
 - 给在线的 Lead 改名：`loomr lead rename <terminal> --name <label>`，或在网页侧栏、Herdr 侧栏里双击它。
 - 旧命令 `loomr orch` 和 `LOOMR_ORCH_AGENT` 仍可用，是兼容别名。
 
@@ -177,7 +228,7 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 ./uninstall.sh --purge-state   # 另外删除 .state、bin/ 以及 Herdr 里 Loomr mod 的数据
 ```
 
-它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。聊天辅助程序 `flockbook-modfeed` 只有是 Loomr 装的、且之后没再装过 Flockbook 本体时才会删除。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。
+它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。聊天辅助程序 `flockbook-modfeed` 只有是 Loomr 装的、且之后没再装过 Flockbook 本体时才会删除。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。如果你创建过 `~/.config/loomr/config.json`，它也会保留。
 
 ## 基于与致谢
 

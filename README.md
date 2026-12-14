@@ -75,7 +75,7 @@ This one clone holds both the CLI and the `loomr` mod. Keep it at `~/loomr`: the
 
 ```sh
 cd ~/your-repo
-loomr lead --agent claude          # or agy (the default), codex or pi
+loomr lead          # uses an agent CLI you have installed; or pick one: --agent claude|agy|codex|pi
 ```
 
 **4. Open your screen**
@@ -103,6 +103,57 @@ Then tell the Lead what you want to ship.
 It is safe to re-run, and [uninstall](#clean-zero-residue-uninstall) undoes it item by item.
 
 </details>
+
+### Configure your agents & models
+
+With no configuration, Loomr uses an agent CLI it finds on your `PATH`: the Lead takes the first of `agy`, `claude`, `codex`, `pi`; workers take the first of `claude`, `codex`, `agy`, `pi`. To choose for yourself, paste one of these into `~/.config/loomr/config.json` (create it if it is missing):
+
+**Claude Code only**
+
+```json
+{
+  "lead":   { "agent": "claude", "model": "opus" },
+  "worker": { "agent": "claude", "model": "opus" }
+}
+```
+
+**Codex only**
+
+```json
+{
+  "lead":   { "agent": "codex" },
+  "worker": { "agent": "codex" }
+}
+```
+
+**AGY only**
+
+```json
+{
+  "lead":   { "agent": "agy" },
+  "worker": { "agent": "agy" }
+}
+```
+
+**Mixed: AGY leads, Claude Code works (or put `codex` there)**
+
+```json
+{
+  "lead":   { "agent": "agy" },
+  "worker": { "agent": "claude", "model": "opus" }
+}
+```
+
+`model` is optional, and without it the CLI uses its own default. The exception is a `claude` worker, which needs a model here or as `--model`.
+
+```sh
+loomr config                          # what the Lead and workers will run, and where each value comes from
+loomr config set worker.agent codex   # change one value without opening the file
+```
+
+- **Order, highest first:** `--agent` / `--model`, then `LOOMR_LEAD_AGENT`, `LOOMR_LEAD_MODEL`, `LOOMR_WORKER_AGENT`, `LOOMR_WORKER_MODEL`, then the config file (`LOOMR_CONFIG` points to another one), then `PATH`.
+- **A model stays with its agent.** With the Claude Code setup above, `loomr lead --agent codex` runs Codex on its own default model, not on `opus`.
+- **Cross-vendor mix-ups are blocked.** `--agent agy --model claude-opus-5-5-high` stops with an error that names the right agent, before any thread or worker is created. Pi runs models from many vendors, so it is not checked.
 
 ## Methodology: how Loomr orchestrates agents
 
@@ -163,7 +214,7 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 Good to know about `loomr lead`:
 
 - A repo has one Lead. While one is live, a second `loomr lead` refuses and names it; `--force` starts another, for a handoff.
-- The default agent is `agy`; set `LOOMR_LEAD_AGENT` to change it. With `claude`, `Edit`, `Write` and `NotebookEdit` are denied as well.
+- Without `--agent` it follows [your configuration](#configure-your-agents--models), else `agy` when that is installed. With `claude`, `Edit`, `Write` and `NotebookEdit` are denied as well.
 - Rename a live Lead with `loomr lead rename <terminal> --name <label>`, or double-click it in the web rail or the Herdr sidebar.
 - The older `loomr orch` and `LOOMR_ORCH_AGENT` still work as aliases.
 
@@ -177,7 +228,7 @@ Good to know about `loomr lead`:
 ./uninstall.sh --purge-state   # also delete .state, bin/ and Herdr's data for Loomr's mods
 ```
 
-It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. It removes the `flockbook-modfeed` chat helper only if Loomr installed it and Flockbook itself has not been installed since. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone.
+It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. It removes the `flockbook-modfeed` chat helper only if Loomr installed it and Flockbook itself has not been installed since. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone. Your `~/.config/loomr/config.json`, if you made one, also stays.
 
 ## Built on & Credits
 
