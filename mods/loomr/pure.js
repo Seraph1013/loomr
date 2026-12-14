@@ -132,9 +132,10 @@ export function treeRows(nodes) {
 
 // The sidebar tree's geometry, stock Herdr `agents/main.js` tree lines: a top row (a Lead or a tab on its own)
 // keeps SIDE_ROW.top and draws no line at all; a row under a parent steps down to SIDE_ROW.kid and starts at
-// SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark.
+// SIDE_KID_PL, under its top row's status mark, with one SIDE_LINE slot per depth in front of its mark. Every row, top or
+// kid, keeps a SIDE_FOLD column at SIDE_PL for its fold chevron, empty when nothing is under it, so siblings line up.
 export const SIDE_ROW = { top: { h: 30, font: 13 }, kid: { h: 26, font: 12 } };
-export const SIDE_PL = 12, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
+export const SIDE_PL = 8, SIDE_FOLD = 18, SIDE_MARK_PL = SIDE_PL + SIDE_FOLD, SIDE_ICON = 22, SIDE_KID_ICON = 14, SIDE_GROUP_GAP = 7;
 // A line slot: 9 wide, 4 px before the next, 1.5 px lines, the bend (╰) rounded 6. `bridge`: the flex gap between
 // sidebar rows, which every line crosses upward so a line joins the row above (never reaching into it).
 export const SIDE_LINE = { w: 9, mr: 4, stroke: 1.5, r: 6, bridge: 1 };
@@ -149,7 +150,7 @@ export function lineSlot(l, h) {
   };
 }
 // The first slot's line sits on the axis of a top row's status mark (centred in its SIDE_ICON column).
-export const SIDE_KID_PL = SIDE_PL + SIDE_ICON / 2 - 1;
+export const SIDE_KID_PL = SIDE_MARK_PL + SIDE_ICON / 2 - 1;
 // For each row of `treeRows` (in order): its height, font size and left padding; `lines`, stock's tree prefix
 // ("├" a child with a later sibling, "└" the last child, "│" an ancestor level that goes on, "" one that ended;
 // [] for a top row); and `gap`, the space after the last row of a squad before the next top row.
@@ -166,20 +167,15 @@ export function sideLayout(rows) {
     for (let k = 0; k < d - 1; k++) lines.push(goesOn(k) ? "│" : "");
     if (kid) lines.push(goesOn(d - 1) ? "├" : "└");
     const gap = kid && i + 1 < rows.length && depth(rows[i + 1]) === 0 ? SIDE_GROUP_GAP : 0;
-    return { h, font, pl: kid ? SIDE_KID_PL : SIDE_PL, kid, lines, gap };
+    return { h, font, pl: kid ? SIDE_KID_PL : SIDE_MARK_PL, kid, lines, gap };
   });
 }
 
-// The active space's rows in two sections: `squads`, each Lead top row with everything under it; `sessions`, every
-// other top row (a regular tab) with what is under it. `count`: the sessions' top rows.
-export function sideSections(rows) {
-  const squads = [], sessions = [];
-  let into = squads;
-  for (const r of rows) {
-    if ((r.depth ?? 0) === 0) into = r.orch ? squads : sessions;
-    into.push(r);
-  }
-  return { squads, sessions, count: sessions.filter((r) => (r.depth ?? 0) === 0).length };
+// The squads in a space's rows: each Lead top row with everything under it. Every other top row (a regular session) goes,
+// with what is under it.
+export function squadRows(rows) {
+  let squad = false;
+  return rows.filter((r) => { if ((r.depth ?? 0) === 0) squad = Boolean(r.orch); return squad; });
 }
 // A workspace's fold in the sidebar: the person's own choice (`picks`: space id → open?), else open while it has a live tab.
 export const hasTabs = (space) => (space?.tabs ?? []).some((x) => !x.settled);
@@ -197,7 +193,6 @@ export function buriedNeeds(needs, shown) {
 }
 // A row that runs no agent (a shell, a plain program): Lead mode leaves it out, as the web rail does.
 export const shellLike = (agent, term) => { const app = term?.agent ?? agent?.program?.key; return app ? SHELLS.has(app) : !agent; };
-export const sessionsLabel = (n, collapsed = false) => `Sessions (${n}) ${collapsed ? "▸" : "▾"}`;
 
 // A terminal address's short form ("hc:t2qm" → "t2qm").
 export const shortAddr = (address) => bare(address).split(/[:/]/).filter(Boolean).pop() ?? "";
@@ -255,8 +250,8 @@ export function foldTree(rows, collapsed = new Set()) {
   });
   return out;
 }
-// The toggle on a row with rows under it: "▾ N" while they show, "▸ N" while collapsed.
-export const foldMark = (count, collapsed = false) => `${collapsed ? "▸" : "▾"} ${count}`;
+// The icon of every sidebar fold, a workspace's or a row's: one outline chevron, down while open, right while folded.
+export const foldIcon = (open) => (open ? "chevron-down" : "chevron-right");
 
 // Delivery receipts: a message sent from the composer shows at once as a bubble at the bottom of its agent's chat,
 // with how its send went, until the real user row arrives in the feed. A receipt:

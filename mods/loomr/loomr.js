@@ -7,7 +7,7 @@ import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { setting } from "./config.js";
-import { pureFor, orchestrators, readMarkers, repeatTags, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, sideSections, sessionsLabel, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldMark, mergeQuoteText, LEAD, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL } from "./pure.js";
+import { pureFor, orchestrators, readMarkers, repeatTags, bare, agentTitle, tabTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldIcon, mergeQuoteText, LEAD, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL } from "./pure.js";
 
 export const SIDE_HEAD_H = 56;
 const KEY_GUARDED = "loomr.guarded";
@@ -133,7 +133,7 @@ export function orchSpaces() {
   const { orch, agentBy } = frame(), at = new Set([...orch].map((id) => agentBy.get(id)?.tab)), out = new Map();
   for (const s of spaces()) {
     if (!(s.tabs ?? []).some((x) => !x.settled && at.has(x.id))) continue;
-    const { squads } = sideSections(sideRows(s, true));
+    const squads = squadRows(sideRows(s, true));
     if (squads.length) out.set(s.id, squads);
   }
   return out;
@@ -153,8 +153,7 @@ const rowBlocked = (r) => (r.agent?.status ?? r.term?.status) === "blocked"
 // The keys of the blocked rows in `rows`.
 export const blockedKeys = (rows) => new Set(rows.filter(rowBlocked).map((r) => r.key));
 
-// Subtrees hidden in the sidebar (row keys, and "sessions:<space id>" for a workspace's Sessions section), shared by the docked
-// sidebar and its peek window. Default: none.
+// Subtrees hidden in the sidebar (row keys), shared by the docked sidebar and its peek window. Default: none.
 export const KEY_FOLDED = "loomr.side.folded";
 const folded = () => new Set(shared(KEY_FOLDED) ?? []);
 export function toggleFold(key) {
@@ -162,7 +161,12 @@ export function toggleFold(key) {
   s.has(key) ? s.delete(key) : s.add(key);
   setShared(KEY_FOLDED, [...s]);
 }
-export const sessionsKey = (space) => `sessions:${space?.id}`;
+// The one fold button of the sidebar, at the left of a workspace row and of every row with rows under it. It only folds:
+// the row under it never gets the click.
+export const foldButton = (t, id, open, tip, toggle) => div().id(id).size(SIDE_FOLD).flex_none().flex().items_center().justify_center()
+  .rounded(SIDE_FOLD / 2).text_color(t.dim).tooltip(tip).hover((s) => s.bg(t.hover).text_color(t.foreground))
+  .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggle(); cx?.notify?.(); })
+  .child(svg(icon(foldIcon(open))).size(12));
 
 // An ext row's click: that agent in its own space and tab; a terminal with no agent opens its terminal window.
 function openLinked(r) {
@@ -170,14 +174,16 @@ function openLinked(r) {
   openTerminal({ address: r.term.address, name: agentTitle(null, r.term) });
 }
 
-// The rows under an open workspace: `rows`, its sideRows, or in Lead mode its squads alone (orchSpaces).
+// The rows under an open workspace, Leads with their workers first, then the plain sessions: `rows`, its sideRows, or in
+// Lead mode its squads alone (orchSpaces).
 // `names`: the sidebar's leadname.js, which writes a Lead's name in its row; a double click or the row's menu starts it.
 export function sideTabs(t, floating = false, space = activeSpace(), rows = sideRows(space), names = null) {
   const here = space?.active !== false, enter = () => { if (!here) run("space.select", { id: space.id }); };
   const all = rows, tabs = all.filter((r) => r.lead).map((r) => r.tab), cur = currentAgent();
   const split = new Set(all.filter((r) => !r.lead && !r.ext).map((r) => r.tab.id));
   const kidOn = Boolean(cur) && all.some((r) => !r.lead && !r.ext && r.agent.address === cur.address);
-  const { squads, sessions, count } = sideSections(all), fold = folded(), shut = fold.has(sessionsKey(space));
+  const shown = foldTree(all, folded()), layout = sideLayout(shown), blocked = descendantCounts(all, rowBlocked);
+  const under = new Map(all.map((r, i) => [r.key, blocked[i]]));   // the blocked rows a fold of that row hides
   // A child's tree prefix, inline before its mark: one slot per level, as tall as the row. A "│" or "├" slot's rail
   // runs the whole row and on into the next, so consecutive children join with no gap; the bend of "├" / "└" ends at
   // the mark in a rounded ╰. Lines only reach up across the gap between rows: a top row draws none, and none enters it.
@@ -193,24 +199,19 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
     ? h_flex().id(`${id}-tree`).h_full().flex_none().items_center().children(g.lines.map((l, k) => slot(id, l, k, g.h)))
       .child(h_flex().w(SIDE_KID_ICON).flex_none().justify_center().child(mark))
     : h_flex().w(SIDE_ICON).flex_none().justify_center().child(mark);
-  // `under`: the blocked rows a fold of this row hides.
-  const row = (r, g, session, under) => {
+  const row = (r, g) => {
     const { tab, agent: a, lead, ext } = r;
     const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
-    const alert = alertMark(id, (rowBlocked(r) ? 1 : 0) + (r.collapsed ? under : 0), t);
+    const alert = alertMark(id, (rowBlocked(r) ? 1 : 0) + (r.collapsed ? under.get(r.key) : 0), t);
     const on = here && !ext && tab.active && (lead ? !kidOn : cur?.address === a.address);
     const orch = isOrch(a);
     // An ext row is named against this space: its worktree folder may be its own space's name, and tells it apart here.
-    const label = lead && session && !orch && !r.depth ? sessionTitle(tab, a, termOf(a?.address)) : lead ? tabBase(tab, a) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: space?.name ?? "" }) : agentBase(a);
+    const label = lead && !orch && !r.depth ? sessionTitle(tab, a, termOf(a?.address)) : lead ? tabBase(tab, a) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: space?.name ?? "" }) : agentBase(a);
     const engine = orch ? engineOf(a, termOf(a.address)) : null, tag = leadTag(a), writing = orch && names?.id === r.key;
     const rename = (cx) => names?.open(r.key, leadById(r.key), cx);
     const open = lead ? () => { enter(); showTab(tab, kids ? a.address : null); } : ext ? () => openLinked(r) : () => { enter(); showAgent(a.address, here ? tab : { ...tab, active: false }); };
     const address = a?.address ?? r.term?.address;
     const menu = lead ? () => tabItems(tab, { lead: orch && names ? r.key : null, agent: tabAgents(tab.id)[0] ?? null, spaceId: here ? null : space.id, list: tabs }) : () => [orch && names ? renameItem(r.key) : null, { label: "Open terminal", act: "terminal", args: { address } }];
-    const toggle = div().id(`${id}-fold`).flex_none().h(18).px(6).flex().items_center().rounded(9).text_size(11).text_color(t.dim)
-      .tooltip(r.collapsed ? "Show workers" : "Hide workers").hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleFold(r.key); cx?.notify?.(); })
-      .child(foldMark(r.count, r.collapsed));
     return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(12).gap(9).items_center().rounded(Math.floor(g.h / 2)).text_size(g.font)
       .when(g.gap > 0, (el) => el.mb(g.gap))
       .text_color(on ? t.foreground : g.kid ? t.dim : t.muted).when(on, (el) => el.bg(t.selected).font_weight(600))
@@ -218,30 +219,18 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .on_mouse_down("left", stop).on_click((e, cx) => { if (writing) return; if (orch && names && e?.click_count === 2) rename(cx); else open(); })
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(menu(), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
       .child(markCol(id, g, statusMark(lead ? tab.status : a?.status ?? r.term?.status ?? null, t)))
+      .when(r.count > 0, (el) => el.child(div().absolute().left(SIDE_PL).top((g.h - SIDE_FOLD) / 2)
+        .child(foldButton(t, `${id}-fold`, !r.collapsed, r.collapsed ? "Show workers" : "Hide workers", () => toggleFold(r.key)))))
       .child(writing ? names.field(t) : h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === LEAD ? t.accent : t.foreground)).child(label))
         .when(orch && label !== LEAD, (el) => el.child(div().id(`side-orch-${lead ? tab.id : r.key}`).flex_none().h(16).px(6).flex().items_center().rounded(8).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child(LEAD)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(engine)))
         .when(Boolean(tag), (el) => el.child(div().id(`side-tag-${r.key}`).flex_none().text_size(11).text_color(t.muted).child(tag))))
       .when(Boolean(alert), (el) => el.child(alert))
-      .when(r.count > 0, (el) => el.child(toggle));
+      .when(r.count > 0, (el) => el.child(div().id(`${id}-count`).flex_none().text_size(11).text_color(t.dim).child(String(r.count))));
   };
-  const list = (part, session) => {
-    const shown = foldTree(part, fold), layout = sideLayout(shown), n = descendantCounts(part, rowBlocked), under = new Map(part.map((r, i) => [r.key, n[i]]));
-    return shown.map((r, i) => row(r, layout[i], session, under.get(r.key)));
-  };
-  const hidden = shut ? alertMark(`sessions-${space.id}`, blockedKeys(sessions).size, t) : null;
-  // The Sessions header: click folds the regular tabs away and back ("Sessions (N) ▾" / "▸").
-  const head = h_flex().id(here ? "side-sessions" : `side-sessions-${space.id}`).h(28).pl(SIDE_PL).pr(12).gap(9).items_center().rounded(14)
-    .when(squads.length > 0, (el) => el.mt(8))
-    .text_size(11.5).font_semibold().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .tooltip(shut ? "Show sessions" : "Hide sessions")
-    .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggleFold(sessionsKey(space)); cx?.notify?.(); })
-    .child(div().flex_1().min_w(0).truncate().child(sessionsLabel(count, shut)))
-    .when(Boolean(hidden), (el) => el.child(hidden));
-  const kids = [...list(squads, false), ...(count ? [head, ...(shut ? [] : list(sessions, true))] : [])];
-  return v_flex().id(here ? "side-tabs" : `side-tabs-${space.id}`).pl(12).pt(2).pb(6).gap(SIDE_LINE.bridge)
-    .children(all.length ? kids : [div().px(SIDE_PL).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
+  return v_flex().id(here ? "side-tabs" : `side-tabs-${space.id}`).pl(8).pt(2).pb(6).gap(SIDE_LINE.bridge)
+    .children(all.length ? shown.map((r, i) => row(r, layout[i])) : [div().pl(SIDE_MARK_PL).pr(12).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
 }
 
 export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "Sidebar (⌘B)")

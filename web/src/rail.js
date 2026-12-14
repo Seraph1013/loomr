@@ -85,14 +85,14 @@ export function countNeeds(needs, shown = []) {
 }
 
 // Where a terminal sits in that directory: { repo, group } with group the fold it hides under (foldKey), or null.
-export const foldKey = { orch: (id) => "orch:" + id, sessions: (repo) => "sessions:" + repo };
+export const foldKey = { orch: (id) => "orch:" + id };
 export function placeOf(spaces, address) {
   for (const s of spaces.values()) {
     for (const o of s.orchs) {
       if (o.id === address) return { repo: s.repo, group: null };
       if (o.workers.some((r) => r.t.address === address)) return { repo: s.repo, group: foldKey.orch(o.id) };
     }
-    if (s.sessions.some((r) => r.t.address === address)) return { repo: s.repo, group: foldKey.sessions(s.repo) };
+    if (s.sessions.some((r) => r.t.address === address)) return { repo: s.repo, group: null };
   }
   return null;
 }

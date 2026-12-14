@@ -33,27 +33,12 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
 });
 
-test("no Lead here: every tab sits under Sessions (N), expanded by default; a click folds it and back", () => {
-  const render = () => new SideView(fakeCx()).render(fakeCx());
-  let el = render();
-  const ids = () => byId(el, "side-tabs").kids.map((k) => k._a.id);
-  assert.deepEqual(ids(), ["side-sessions", "side-tab-tb-t1", "side-tab-tb-t2", "side-tab-tb-t3", "side-tab-tb-sh"]);
-  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▾");
+test("no Lead here: every tab sits right under its workspace, no Sessions header", () => {
+  const el = new SideView(fakeCx()).render(fakeCx());
+  assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), ["side-tab-tb-t1", "side-tab-tb-t2", "side-tab-tb-t3", "side-tab-tb-sh"]);
   assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header: the top New tab row stays");
   assert.ok(byId(el, "side-new"));
-  assert.doesNotMatch(textOf(byId(el, "side-tabs")), /\bTabs\b/);
-  let stopped = 0;
-  const cx = fakeCx(); cx.stop_propagation = () => { stopped++; };
-  byId(el, "side-sessions")._h.on_click({}, cx);
-  assert.equal(stopped, 1);
-  assert.deepEqual(log.run, [], "folding switches no tab");
-  el = render();
-  assert.deepEqual(ids(), ["side-sessions"]);
-  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▸ !", "the blocked row it hides");
-  byId(el, "side-sessions")._h.on_click({}, cx);
-  el = render();
-  assert.equal(ids().length, 5);
-  assert.equal(textOf(byId(el, "side-sessions")), "Sessions (4) ▾");
+  assert.doesNotMatch(textOf(el), /\bTabs\b|Sessions/);
 });
 
 test("status marks in sidebar tabs: spinner while working, check when done, dot when blocked, ring when idle", () => {
@@ -110,14 +95,13 @@ test("sidebar defaults to visible and reads saved loomr layout state", async () 
   fake.readText = null;
 });
 
-test("no tabs: folded until opened, then a plain note, no Sessions header, and the top New tab row stays", () => {
+test("no tabs: folded until opened, then a plain note, and the top New tab row stays", () => {
   fake.agents = []; fake.spaces[0].tabs = [];
   let el = new SideView(fakeCx()).render(fakeCx());
   assert.equal(byId(el, "side-tabs"), null);
   byId(el, "space-sp1-fold")._h.on_click({}, fakeCx());
   el = new SideView(fakeCx()).render(fakeCx());
   assert.match(textOf(el), /No tabs in this space/);
-  assert.equal(byId(el, "side-sessions"), null);
   assert.ok(byId(el, "side-new"));
 });
 

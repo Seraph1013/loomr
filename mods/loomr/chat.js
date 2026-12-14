@@ -629,7 +629,7 @@ export class ChatView {
   problem(t, err) {
     if (isRemoteProblem(err)) return this.helper.problem(t, err, machineOf(this.address), this.refresh);
     // Helper on other machines: Never. One plain line: it is off, and where to turn it on.
-    if (err.code === "remote-off") return this.center(t, err.message || "Flockbook does not run its helper on other machines. To change it: Flockbook settings.");
+    if (err.code === "remote-off") return this.center(t, err.message || "Loomr does not run its helper on other machines. To change it: Loomr settings.");
     const say = {
       "not-agent": "This terminal runs no agent.",
       "no-terminal": "This agent's terminal is gone.",
@@ -722,7 +722,7 @@ export class ChatView {
     if (!f) main = this.center(t, "No agent to show. Start one with +.");
     else if (f.error && !f.rows.length) main = this.problem(t, f.error);
     else if (!f.loaded) main = this.center(t, "Loading…");
-    else if (!f.rows.length) main = this.center(t, f.path ? "No messages yet." : "Flockbook has not found this agent's log yet. A new agent writes one after its first message.");
+    else if (!f.rows.length) main = this.center(t, f.path ? "No messages yet." : "Loomr has not found this agent's log yet. A new agent writes one after its first message.");
     else main = this.list(t, f);
     // Rows guessed roughly (items): the next frame counts more of them, and keeps the newest on screen.
     if (this.rough && !this.settling) {

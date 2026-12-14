@@ -92,10 +92,12 @@ export function Sidebar(props) {
   const Row = (p) => {
     const r = () => rowLabel(p.x.t, { threads: byId(), orchs: orchIds() }), id = () => p.x.t.address;
     const bare = () => r().label === "Session"; // a nameless session shows its engine
+    // A top-level session keeps the fold column its Lead siblings have, empty; a worker sits in its Lead's branch.
+    const left = () => (p.base ? "12px" : "var(--row-x)"), deep = () => Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px";
     return (
       <button type="button" data-terminal={id()} data-depth={p.x.depth} data-role={r().role} title={r().tip} aria-current={here(id())}
         onClick={() => { tree.pickAgent(p.repo, id()); props.onPicked?.(); }}
-        class={cn("srow h-7 text-[12.5px] max-lg:h-10", on(id()) && "on")} style={{ "padding-left": 12 + Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px" }}>
+        class={cn("srow h-7 text-[12.5px] max-lg:h-10", on(id()) && "on")} style={{ "padding-left": `calc(${left()} + ${deep()})` }}>
         <Dot led={termLed(p.x.t, byId())} />
         <span data-row-label class={cn("min-w-0 truncate", !bare() && "flex-1")}>{r().label}</span>
         <span data-row-meta class={bare() ? "m min-w-0 flex-1 truncate" : "sr-only"}>{r().meta}</span>
@@ -107,13 +109,15 @@ export function Sidebar(props) {
   // A fold's badge only shows while it hides the blocked rows themselves.
   const Inside = (p) => <Bang n={p.shut ? waiting(p.rows) : 0} title="Blocked inside" />;
 
-  // The Lead row: its name opens the Chat, its count folds its workers. A double click, or the pencil that only a pointer, the
+  // The Lead row: the chevron on its left folds its workers, the rest of it opens the Chat; their count ends it. A double click, or the pencil that only a pointer, the
   // keyboard or (on a touch screen) the row in use brings out, turns the name into a NameField.
   const Orch = (p) => {
     const id = () => p.o.id, active = () => tree.orchRow() === id(), key = () => foldKey.orch(id()), shut = () => tree.isShut(key());
     const led = () => (active() ? chatLed() : termLed(p.o.t, byId()));
     const engine = () => (p.o.local ? props.chat.agent : orchAgent(p.o.t.agent));
     const [edit, setEdit] = createSignal(null); // { text, error } while the name is being written
+    const open = () => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); };
+    const main = () => cn("srow-main", !p.o.workers.length && "bare");
     let row;
     const rename = (text = p.o.name ?? "", error = "") => { if (!p.o.local) { setEdit({ text, error }); flush(); } };
     const save = async (text, byKey) => {
@@ -126,18 +130,24 @@ export function Sidebar(props) {
     return (
       <div class="flex min-w-0 flex-col gap-px">
         <div ref={(el) => (row = el)} data-orch-row={id()} class={cn("srow srow-split group/orch", on(id()) && "on")}>
+          <Show when={p.o.workers.length}>
+            <button type="button" class="srow-chev" data-fold={key()} aria-expanded={shut() ? "false" : "true"} title={shut() ? "Show workers" : "Hide workers"} onClick={() => tree.toggleFold(key())}
+              aria-label={(shut() ? "Show " : "Hide ") + p.o.workers.length + " workers" + (shut() && waiting(p.o.workers) ? ", " + waiting(p.o.workers) + " blocked inside" : "")}>
+              <ChevronRight class={cn("chev", !shut() && "open")} />
+            </button>
+          </Show>
           <Show when={!edit()} fallback={
-            <div class="srow-main cursor-text">
+            <div class={cn(main(), "cursor-text")}>
               <Dot led={led()} />
               <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
               <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"Default (" + engine() + ")"} onEnd={save} />
             </div>
           }>
-            <button type="button" class="srow-main" aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
+            <button type="button" class={main()} aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
               onDblClick={() => rename()}
               data-orchestrator={active() ? "" : undefined} data-orch-terminal={active() && !p.o.local ? id() : undefined}
               data-terminal={active() ? undefined : id()} data-depth={active() ? undefined : "0"} data-role={active() ? undefined : "Lead"}
-              onClick={() => { tree.pickOrch(p.repo, p.o.local ? null : id()); props.onPicked?.(); }}>
+              onClick={open}>
               <Dot led={led()} />
               <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
               <Show when={p.o.name} fallback={<span data-row-meta class="m min-w-0 flex-1 truncate">{engine()}{p.o.tag ? " " + p.o.tag : ""}</span>}>
@@ -155,10 +165,7 @@ export function Sidebar(props) {
             </Show>
           </Show>
           <Show when={p.o.workers.length}>
-            <button type="button" class="srow-fold" data-fold={key()} aria-expanded={shut() ? "false" : "true"} onClick={() => tree.toggleFold(key())}
-              aria-label={(shut() ? "Show " : "Hide ") + p.o.workers.length + " workers" + (shut() && waiting(p.o.workers) ? ", " + waiting(p.o.workers) + " blocked inside" : "")}>
-              <Inside shut={shut()} rows={p.o.workers} /><span class="tabular-nums">{p.o.workers.length}</span><ChevronRight class={cn("chev", !shut() && "open")} />
-            </button>
+            <span class="srow-count" data-count={key()} onClick={open}><Inside shut={shut()} rows={p.o.workers} /><span>{p.o.workers.length}</span></span>
           </Show>
         </div>
         <Show when={p.o.workers.length && !shut()}><div class="branch"><Rows rows={p.o.workers} repo={p.repo} base={1} /></div></Show>
@@ -168,22 +175,13 @@ export function Sidebar(props) {
 
   const Folder = (p) => {
     const leads = () => (p.s.orchs.length || props.chat.repo !== p.r || chatMode(props.orch) !== "local" ? p.s.orchs : [{ id: LOCAL + p.r, local: true, workers: [] }]);
-    const key = () => foldKey.sessions(p.r), titled = () => leads().length > 0, shut = () => titled() && tree.isShut(key());
     const away = () => [...new Set(p.s.away.map((x) => x.repo))];
     return (
       <div data-folder={p.r} class="branch mb-1.5">
         <For each={leads()} keyed={(o) => o.id}>{(o) => <Orch o={o()} repo={p.r} />}</For>
-        <Show when={p.s.sessions.length}>
-          <Show when={titled()}>
-            <button type="button" data-sessions data-fold={key()} aria-expanded={shut() ? "false" : "true"} onClick={() => tree.toggleFold(key())} class="srow h-7 text-[12px] text-ink-3 max-lg:h-10">
-              <span class="min-w-0 flex-1 truncate">Sessions ({p.s.sessions.length})</span>
-              <Inside shut={shut()} rows={p.s.sessions} /><ChevronRight class={cn("chev", !shut() && "open")} />
-            </button>
-          </Show>
-          <Show when={!shut()}><Rows rows={p.s.sessions} repo={p.r} base={0} /></Show>
-        </Show>
-        <Show when={away().length}><p data-away class="px-3 py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
-        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="px-3 py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
+        <Rows rows={p.s.sessions} repo={p.r} base={0} />
+        <Show when={away().length}><p data-away class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
+        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
       </div>
     );
   };

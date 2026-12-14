@@ -182,9 +182,9 @@ const treeBits = (row) => {
 test("sideLayout: row sizes, stock tree-line prefixes (├ └ │ and empty), top rows draw none, squad gap", () => {
   // Lead ├ a ├ b │ └ b1 └ c   then a lone top tab, then a top tab with one child (last rows: no gap after).
   const L = sideLayout([0, 1, 1, 2, 1, 0, 0, 1].map((depth) => ({ depth })));
-  assert.deepEqual(L.map((r) => [r.h, r.font, r.pl]), [[30, 13, 12], [26, 12, 22], [26, 12, 22], [26, 12, 22], [26, 12, 22], [30, 13, 12], [30, 13, 12], [26, 12, 22]]);
+  assert.deepEqual(L.map((r) => [r.h, r.font, r.pl]), [[30, 13, 26], [26, 12, 36], [26, 12, 36], [26, 12, 36], [26, 12, 36], [30, 13, 26], [30, 13, 26], [26, 12, 36]]);
   assert.deepEqual([SIDE_ROW.top.h, SIDE_ROW.kid.h], [30, 26]);
-  assert.equal(SIDE_KID_PL, 22, "the first line slot sits on the axis of a top row's status mark (x 23)");
+  assert.equal(SIDE_KID_PL, 36, "the first line slot sits on the axis of a top row's status mark (x 37)");
   assert.deepEqual(L.map((r) => r.lines), [[], ["├"], ["├"], ["│", "└"], ["└"], [], [], ["└"]]);
   // A level that has ended leaves an empty slot, as stock's tree() does.
   assert.deepEqual(sideLayout([0, 1, 2, 2, 0].map((depth) => ({ depth }))).map((r) => r.lines), [[], ["└"], ["", "├"], ["", "└"], []]);
@@ -296,7 +296,7 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   assert.deepEqual(tabIds, ["side-tab-tb-orch", "side-tab-tb-work"]);
   assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*LEAD.*agy/);
   assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
-  assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 12);
+  assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 26, "after the fold column");
   assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, SIDE_KID_PL);
   const tree = byId(sideEl, "side-tab-tb-work-tree");
   assert.equal(textOf(tree), "", "a line, not a ↳ glyph");
@@ -364,8 +364,8 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   const render = () => new SideView(fakeCx()).render(fakeCx());
   let el = render();
   const order = ["side-tab-tb-orch", "side-agent-t-kid", "side-tab-tb-w2", "side-tab-tb-g", "side-tab-tb-a"];
-  assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), [...order.slice(0, 4), "side-sessions", order[4]], "Lead squad first, then Sessions");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [12, 22, 22, 22, 12]);
+  assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), order, "Lead squad first, then the plain session, nothing between");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [26, 36, 36, 36, 26]);
   assert.deepEqual(order.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 30], "workers step down to 26px");
   assert.deepEqual(order.map((id) => byId(el, id)._a.text_size), [13, 12, 12, 12, 13]);
   assert.deepEqual(order.map((id) => slots(el, id)), [[], ["├"], ["╰"], ["", "╰"], []]);
@@ -375,8 +375,7 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-orch")), [], "the Lead parent row draws no line");
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-a")), [], "a lone top row draws no line");
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-w2")), ["side-tab-tb-w2-tree", "side-tab-tb-w2-line-0", "side-tab-tb-w2-bend-0"], "a parent kid: its own ╰ only, no stub down");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 0, 0], "the last squad's last row ends the squads");
-  assert.equal(byId(el, "side-sessions")._a.mt, 8, "a gap after the Lead squads, before the Sessions header");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 7, 0], "a gap after the Lead squad, before the plain session");
   assert.equal(byId(el, "side-agent-t-kid")._a.text_color, "#dim", "an unselected worker is softer");
   assert.equal(byId(el, "side-tab-tb-a")._a.text_color, "#muted");
   assert.match(textOf(byId(el, "side-tab-tb-orch")), /^LEAD agy/, "a nameless Lead is titled LEAD");

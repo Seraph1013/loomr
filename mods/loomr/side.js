@@ -8,7 +8,7 @@ import { openMenu, spaceItems } from "./menu.js";
 import { showSettings, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING } from "./state.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
-import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys } from "./loomr.js";
+import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, foldButton } from "./loomr.js";
 import { buriedNeeds } from "./pure.js";
 import { LeadNames } from "./leadname.js";
 
@@ -61,10 +61,7 @@ export class SideView {
     const space = (s) => {
       const { shown, more } = tabMarks(squads ? squads.get(s.id).filter((r) => r.lead).map((r) => r.tab) : s.tabs ?? []);
       const line = lineOn?.id === s.id ? lineOn : null, open = isSpaceOpen(s), alert = alertMark(`space-${s.id}`, needs.get(s.id).size, t);
-      const fold = div().id(`space-${s.id}-fold`).size(18).flex_none().flex().items_center().justify_center().rounded(9).text_color(t.dim)
-        .tooltip(open ? "Fold workspace" : "Unfold workspace").hover((x) => x.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); setSpaceOpen(s, !open); cx?.notify?.(); })
-        .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(12));
+      const fold = foldButton(t, `space-${s.id}-fold`, open, open ? "Fold workspace" : "Unfold workspace", () => setSpaceOpen(s, !open));
       return h_flex().id(`space-${s.id}`).relative().h(34).pl(8).pr(12).gap(5).items_center().rounded(17)
         .bg(s.active ? t.selected : t.chrome).when(!dragging, (el) => el.hover((x) => x.bg(s.active ? t.selected : t.hover)))
         .when(dragging?.id === s.id, (el) => el.opacity(0.45))

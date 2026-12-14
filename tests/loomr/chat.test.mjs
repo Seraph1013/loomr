@@ -218,7 +218,8 @@ test("messages for a missing sidecar, a wrong protocol and a non-agent terminal"
   assert.match(await show(() => jl(header, { type: "error", code: "not-agent", message: "t1 runs no agent" }, { type: "end", ok: false })), /runs no agent/);
   // Issue #17: no log found is not an empty conversation; say the log was not found.
   const nolog = await show(() => jl(header, logLine("c1", null), { type: "splice", at: 0, count: 0 }, end));
-  assert.match(nolog, /has not found this agent's log/);
+  assert.match(nolog, /^Loomr has not found this agent's log yet\./);
+  assert.doesNotMatch(nolog, /Flockbook/);
   assert.doesNotMatch(nolog, /No conversation yet|Send the first message/);
 });
 

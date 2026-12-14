@@ -28,7 +28,7 @@ test("leadsOf: Lead only when guarded or running a live worker; a lone or busy p
   expect(leadsOf()).toEqual([]);
 });
 
-test("spacesOf: guarded:false without a worker sits in Sessions, even alone in its workspace; guarded:true or with a worker is a Lead", () => {
+test("spacesOf: guarded:false without a worker is a plain session, even alone in its workspace; guarded:true or with a worker is a Lead", () => {
   const terms = [
     { address: "t2rb", agent: "antigravity", repo: "roubao" }, { address: "t2qk", agent: "antigravity", repo: "roubao" },
     { address: "t2vy", name: "nightly-1211", agent: "claude-code", repo: "roubao-nightly-1211" },
@@ -103,11 +103,11 @@ test("spacesOf: no terminal is ever lost or shown twice, whatever the parents (e
   expect(seen.sort()).toEqual([...odd.map((t) => t.address), "late"].sort());
 });
 
-test("placeOf: the workspace and the fold a terminal hides under", () => {
+test("placeOf: the workspace a terminal sits in, and its Lead's fold when it is a worker; a session hides under none", () => {
   const s = spacesOf(R, [{ terminal: "t237", repo: "alpha" }]);
   expect(placeOf(s, "t237")).toEqual({ repo: "alpha", group: null });
   expect(placeOf(s, "t8")).toEqual({ repo: "alpha", group: "orch:t237" });
-  expect(placeOf(s, "t4")).toEqual({ repo: "alpha", group: "sessions:alpha" });
+  expect(placeOf(s, "t4")).toEqual({ repo: "alpha", group: null });
   expect(placeOf(s, "t999")).toBeNull();
 });
 
@@ -221,4 +221,14 @@ test("a workspace row is two targets: the chevron only folds, the name only scop
   expect(row).toContain('scoped() && "scoped font-[640] text-ink"');
   expect(row).not.toContain('open() && "font');
   expect(css).toContain(".srow-space.scoped::before");
+});
+
+test("one fold style: every fold button is the same left chevron class, the worker count is no button, and no Sessions header is left", async () => {
+  const [herd, css] = await Promise.all(["herd.jsx", "index.css"].map((p) => Bun.file(new URL("../web/src/" + p, import.meta.url)).text()));
+  const folds = [...herd.matchAll(/<button type="button"[^\n]*data-(?:space-)?fold=[^\n]*/g)].map((m) => m[0]);
+  expect(folds).toHaveLength(2);
+  for (const f of folds) expect(f).toContain('class="srow-chev"');
+  expect(herd.match(/<ChevronRight /g)).toHaveLength(2);
+  expect(herd).toMatch(/<span class="srow-count"/);
+  expect(herd + css).not.toMatch(/data-sessions|Sessions \(|srow-fold|[▸▾]/);
 });
