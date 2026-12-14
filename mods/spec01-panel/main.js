@@ -21,7 +21,6 @@ const liveGreen = () => (parseInt(INK.foreground.slice(3, 5), 16) > 127 ? LIVE_G
 const subtleRule = () => alpha(INK.hair, "70");
 const tinted = () => INK.blocked !== INK.foreground;
 const softFill = () => (INK.surfaceSubtle === INK.chrome ? INK.surface : INK.surfaceSubtle);
-const recHover = () => (tinted() ? alpha(INK.accent, "24") : alpha(INK.foreground, "2b"));
 const stop = (fn) => (_e, cx) => { cx.stop_propagation(); fn(cx); };
 const stopOnly = (_e, cx) => cx.stop_propagation();
 const txt = (t, sz = 11.5, c = INK.dim) => div().flex_none().text_size(sz).text_color(c).child(t);
@@ -37,7 +36,7 @@ export default class Spec01Panel extends View {
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
     this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Set();
     this.loaded = false; this.loading = false; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
-    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map();
+    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map();
     this.search = InputState.new({ placeholder: "Search threads…" });
     this.search.on("change", (_e, cx) => cx.notify());
     if (checking()) return;
@@ -164,6 +163,7 @@ export default class Spec01Panel extends View {
   syncInputs() {
     const now = Date.now();
     const want = new Set(pendingOf(this.threads).filter((t) => !(this.snoozed[t.thread] > now)).map((t) => t.thread));
+    for (const id of this.picks.keys()) if (!want.has(id)) this.picks.delete(id);
     if (this.reply) want.add(this.reply);
     for (const [id, input] of this.inputs) if (!want.has(id)) { input.release(); this.inputs.delete(id); }
     for (const id of want) this.input(id);
@@ -254,22 +254,51 @@ export default class Spec01Panel extends View {
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label).when(count > 0, (el) => el.child(txt(String(count), 11.5, cColor).font_medium()));
   }
 
+  // A decision is two steps: pick an option, then Confirm sends it. Nothing is picked for the reader, the recommended one included.
+  // The pick belongs to one question (blocked_at): a new question on the same thread, or an option that is gone, starts unpicked.
+  pickedOf(t) {
+    const p = this.picks.get(t.thread);
+    return p && p.at === t.blocked_at && choicesOf(t).some((c) => c.label === p.label) ? p.label : null;
+  }
+  pick(t, label, cx) { this.picks.set(t.thread, { at: t.blocked_at, label }); cx.notify(); }
+  confirmPick(t, cx) {
+    const label = this.pickedOf(t);
+    if (label == null) return;
+    this.picks.delete(t.thread);
+    this.answer(t.thread, label, cx);
+  }
+
+  radio(on) {
+    return flexCenter().size(14).mt(2).rounded_full().border(1).border_color(on ? INK.foreground : INK.dim)
+      .when(on, (el) => el.child(div().size(8).flex_none().rounded_full().bg(INK.foreground)));
+  }
+
   choices(t, list) {
-    if (!INK.clean) return v_flex().id("choices-" + t.thread).gap(6).w_full().children(list.map((c, i) => {
-      const rec = c.recommended;
-      return h_flex().id(`opt-${t.thread}-${i}`).items_start().gap(8).w_full().min_h(28).px(10).py(5).rounded(4).cursor_pointer()
-        .bg(rec ? INK.solid : INK.well).border(1).border_color(rec ? INK.solid : INK.edge).hover((s) => s.bg(rec ? INK.solidHover : INK.hover)).on_click((_e, cx) => this.answer(t.thread, c.label, cx))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(rec ? INK.solidForeground : INK.foreground).child(c.label))
-        .when(rec, (el) => el.child(div().flex_none().h(16).px(5).flex().items_center().rounded(4).bg("#ffffff26").text_size(9.5).font_bold().text_color(INK.solidForeground).child("Recommended")));
+    const picked = this.pickedOf(t), group = v_flex().id("choices-" + t.thread).role("radio_group").w_full();
+    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · Recommended" : ""))
+      .items_start().w_full().cursor_pointer().on_click((_e, cx) => this.pick(t, c.label, cx)).child(this.radio(on));
+    if (!INK.clean) return group.gap(6).children(list.map((c, i) => {
+      const on = c.label === picked;
+      return option(c, i, on).gap(8).min_h(28).px(10).py(5).rounded(4).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(c.label))
+        .when(c.recommended, (el) => el.child(txt("Recommended", 10.5, INK.muted)));
     }));
-    const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome, recBg = tinted() ? alpha(INK.accent, "16") : INK.well;
-    return v_flex().id("choices-" + t.thread).gap(8).w_full().children(list.map((c, i) => {
-      const rec = c.recommended;
-      return h_flex().id(`opt-${t.thread}-${i}`).items_start().gap(10).w_full().min_h(38).px(14).py(10).rounded(12).cursor_pointer()
-        .bg(rec ? recBg : fill).when(!rec && needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(rec ? recHover() : INK.hover)).on_click((_e, cx) => this.answer(t.thread, c.label, cx))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").when(rec, (el) => el.font_medium()).text_color(INK.foreground).child(c.label))
-        .when(rec, (el) => el.child(div().flex_none().mt(1).h(18).px(7).rounded(9).flex().items_center().bg(tinted() ? INK.surface : INK.chrome).text_size(10.5).font_medium().text_color(tinted() ? INK.accent : INK.foreground).child("Recommended")));
+    const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome;
+    return group.gap(8).children(list.map((c, i) => {
+      const on = c.label === picked;
+      return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(12)
+        .bg(on ? INK.well : fill).when(needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(INK.hover))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(c.label))
+        .when(c.recommended, (el) => el.child(txt("Recommended", 11.5, INK.dim).line_height("19px")));
     }));
+  }
+
+  confirmKey(t) {
+    const ready = this.pickedOf(t) != null, clean = INK.clean;
+    return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label("Confirm")
+      .h(clean ? 30 : 26).px(clean ? 16 : 12).rounded(clean ? 15 : 4).text_size(12.5).font_medium()
+      .when(ready, (el) => el.cursor_pointer().bg(clean ? INK.foreground : INK.solid).text_color(clean ? INK.chrome : INK.solidForeground).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.confirmPick(t, cx)))
+      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child("Confirm"));
   }
 
   cleanReplyBox(sendId, threadId, input) {
@@ -307,7 +336,7 @@ export default class Spec01Panel extends View {
         .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? "(untitled)")).child(this.meta(age(t.updated, now))))
         .child(h_flex().items_center().gap(6).w_full().child(this.meta(blockedTag(t.blocked_kind), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(MONO).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
         .child(div().w_full().whitespace_normal().text_size(13).line_height("20px").text_color(INK.foreground).child(t.blocked_reason ?? ""));
-    return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)))
+    return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)).child(this.confirmKey(t)))
       .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
       .child(footer);
   }

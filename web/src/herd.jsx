@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush
 import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, Pencil, LoomrMark, LoomrWordmark, SquareTerminal } from "./icons.jsx";
 import { plain, clip, statusLed, age, handleOf } from "../../mods/spec01-panel/panel.js";
 import { ScrollArea, cn } from "./ui.jsx";
-import { Bang, Body, DecisionOptions, Dot } from "./bits.jsx";
+import { Bang, Body, ConfirmPick, DecisionOptions, Dot, createPick } from "./bits.jsx";
 import { Composer } from "./chat.jsx";
 import { renameOrch } from "./data.js";
 import { chatMode, orchAgent, roleName } from "./orch.js";
@@ -259,6 +259,8 @@ const Top = (props) => (
 function Step(props) {
   const e = () => props.e;
   const role = () => roleName(e().role);
+  const options = () => e().options ?? [];
+  const pick = createPick(() => e().id, options, (label) => props.act.send(props.th.thread, label));
   return (
     <li data-kind={e().kind}>
       <span class={cn("tl-dot", e().kind === "blocked" && !props.open ? "" : TL_DOT[e().kind])} />
@@ -282,7 +284,10 @@ function Step(props) {
         <Match when={e().kind === "blocked"}>
           <Top e={e()} act={props.act} action={props.open ? "Waiting on you · " + (ASK[e().blocked_kind] ?? "Needs input") : "Answered"} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
-          <Show when={props.open}><DecisionOptions choices={e().options ?? []} disabled={props.act.busy} onPick={(label) => props.act.send(props.th.thread, label)} class="mt-1" /></Show>
+          <Show when={props.open && options().length}>
+            <DecisionOptions choices={options()} disabled={props.act.busy} pick={pick} class="mt-1" />
+            <div class="own-row"><ConfirmPick pick={pick} disabled={props.act.busy} /></div>
+          </Show>
         </Match>
         <Match when={e().kind === "decision" || e().kind === "reply"}>
           <Top e={e()} act={props.act} action={e().kind === "reply" ? "Reply" : e().role === "orchestrator" ? "Lead decision" : "Decision"} />

@@ -43,7 +43,7 @@ export const Scrollbar = { vertical: () => mk("sb") };
 export const Textarea = { new: () => mk("ta") };
 export const Input = { new: (state) => { const e = mk("input"); e._a.state = state; return e; } };
 export const InputState = {
-  new: (o = {}) => { let v = ""; const h = {}; return { placeholder: o.placeholder, value: () => v, set_value: (x) => { v = x; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, _h: h }; },
+  new: (o = {}) => { let v = ""; const h = {}; return { placeholder: o.placeholder, value: () => v, set_value: (x) => { v = x; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, release() {}, _h: h }; },
 };
 export const made = { textarea: 0 };
 export const TextareaState = {

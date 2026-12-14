@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, omit, onSettled } fr
 import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Copy, Inbox, Link2, ListTree, Pencil, Quote, RotateCcw, RotateCw, SquareTerminal, X } from "./icons.jsx";
 import { pendingOf, deliverableGroups, GROUP_ROWS, sliceGroup, SNOOZE_1D_MS, SNOOZE_3D_MS, cardStatus, isCompactGroup, compactRow, rowTerminal, verifiedMark, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, summaryOf, SUMMARY_CHARS, plain, ACTION, choicesOf, age, clip, hrefOf } from "../../mods/spec01-panel/panel.js";
 import { Button, buttonVariants, ScrollArea, Sheet, Skeleton, cn } from "./ui.jsx";
-import { Body, DecisionOptions, Empty, ExpandToggle, Markdown, Mono, ReplyBox, TermBadge } from "./bits.jsx";
+import { Body, ConfirmPick, DecisionOptions, Empty, ExpandToggle, Markdown, Mono, ReplyBox, TermBadge, createPick } from "./bits.jsx";
 import { createTerminal } from "./data.js";
 import { byline } from "./orch.js";
 
@@ -140,6 +140,7 @@ function PendingCard(props) {
   const ask = () => props.events.findLast((e) => e.kind === "blocked");
   const answer = (text) => props.act.answer(props.t.thread, text);
   const choices = () => choicesOf(props.t);
+  const pick = createPick(() => props.t.blocked_at, choices, answer);
   const [allOpts, setAllOpts] = createSignal(false);
   const [own, setOwn] = createSignal(Boolean(props.act.drafts[props.t.thread]));
   const [more, setMore] = createSignal(false);
@@ -166,14 +167,16 @@ function PendingCard(props) {
         </Show>
         <Show when={canMore()}><button type="button" class="more-link" aria-expanded={more() ? "true" : "false"} onClick={toggleMore}>{more() ? "Show less" : "Show more"}</button></Show>
       </div>
-      <DecisionOptions choices={shownOpts()} disabled={props.act.busy} onPick={answer} />
+      <DecisionOptions choices={shownOpts()} disabled={props.act.busy} pick={pick} />
       <div data-pending-reply class="flex min-w-0 flex-col">
-        <Show when={own()} fallback={
+        <Show when={!own() || choices().length}>
           <div class="own-row">
             <Show when={hidden() > 0}><button type="button" class="own" onClick={() => setAllOpts(true)}>+{hidden()} more options</button></Show>
-            <button type="button" class="own" data-reply-open={props.t.thread} onClick={() => setOwn("now")}><Pencil />Write your own…</button>
+            <Show when={!own()}><button type="button" class="own" data-reply-open={props.t.thread} onClick={() => setOwn("now")}><Pencil />Write your own…</button></Show>
+            <Show when={choices().length}><ConfirmPick pick={pick} disabled={props.act.busy} /></Show>
           </div>
-        }>
+        </Show>
+        <Show when={own()}>
           <ReplyBox thread={props.t.thread} act={props.act} onSend={answer} autofocus={!props.chat || own() === "now"} />
         </Show>
       </div>

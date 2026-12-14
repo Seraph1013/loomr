@@ -16,6 +16,9 @@ import {
   cardStatus, isCompactGroup, compactRow, COMPACT_GROUPS, terminalBlocked, rowTerminal, verifiedMark,
 } from "../mods/spec01-panel/panel.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
+import { fake, reset } from "./loomr/stub/herdr.mjs";
+import { byId, textOf } from "./loomr/stub/ui.mjs";
+import { fakeCx } from "./loomr/fake-cx.mjs";
 
 const snap = (thread, status, extra = {}) => ({ thread, status, repo: "r", title: thread + " title", updated: "2026-12-07T00:00:00Z", events: 1, terminal: null, needs: [], needs_open: [], ...extra });
 const ev = (id, role, kind, extra = {}) => ({ id, ts: "2026-12-07T00:00:00Z", role, kind, terminal: null, body: id + " body", evidence: null, assignee: null, ...extra });
@@ -507,6 +510,60 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
   assert.ok(block("scopeDrawer").includes(".bg(INK.chrome)"), "scopeDrawer uses INK.chrome");
 });
 
+test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "spec01-panel-pick-"));
+  try {
+    const root = new URL("../", import.meta.url).pathname;
+    cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
+    cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
+    const { default: Panel } = await import(join(dir, "main.js"));
+    const { INK } = await import(join(dir, "kit/tokens.js"));
+    for (const name of Object.keys(SKINS)) {
+      reset();
+      const sent = [];
+      fake.exec = (_c, args) => { if (args[0] === "reply") sent.push(args.at(-1)); return { code: 0, stdout: args[0] === "ls" ? "[]" : "", stderr: "" }; };
+      Object.assign(INK, SKINS[name]);
+      const cx = { ...fakeCx(), stop_propagation() {} }, panel = new Panel();
+      panel.init({}, cx);
+      await cx.settle();
+      const t = snap("T", "BLOCKED:awaiting_approval", { blocked_kind: "awaiting_approval", blocked_at: "1", blocked_options: [{ label: "A", recommended: false }, { label: "B", recommended: true }] });
+      panel.threads = [t]; panel.syncInputs();
+      const at = (id) => byId(panel.pendingCard(t, Date.now()), id), click = (id) => at(id)._h.on_click({}, cx);
+      const state = () => [at("opt-T-0")._a.aria_selected, at("opt-T-1")._a.aria_selected, Boolean(at("confirm-T")._h.on_click)];
+      assert.equal(at("choices-T")._a.role, "radio_group");
+      assert.equal(at("opt-T-1")._a.role, "radio_button");
+      assert.match(textOf(at("opt-T-1")), /B.*Recommended/);
+      assert.equal(textOf(at("confirm-T")), "Confirm");
+      assert.deepEqual(state(), [false, false, false], name + ": the recommended option is not picked for the reader");
+      const muted = at("confirm-T")._a.bg;
+      click("opt-T-1");
+      assert.deepEqual(state(), [false, true, true]);
+      assert.notEqual(at("confirm-T")._a.bg, muted, name + ": Confirm looks different once it is open");
+      assert.notEqual(at("confirm-T")._a.bg, at("confirm-T")._a.text_color);
+      click("opt-T-1");
+      assert.deepEqual(state(), [false, true, true], "a second click keeps the pick");
+      click("opt-T-0");
+      assert.deepEqual(state(), [true, false, true], "another option takes the pick");
+      await cx.settle();
+      assert.deepEqual(sent, [], name + ": a pick alone sends nothing");
+      click("confirm-T");
+      assert.deepEqual(state(), [false, false, false], "Confirm clears the pick");
+      await cx.settle();
+      assert.deepEqual(sent, ["A"]);
+      // The same labels asked again are another question; a thread that left the Inbox keeps no pick.
+      panel.threads = [t];
+      click("opt-T-1");
+      t.blocked_at = "2";
+      assert.deepEqual(state(), [false, false, false], "a new question starts unpicked");
+      click("opt-T-1");
+      panel.threads = []; panel.syncInputs();
+      assert.equal(panel.picks.size, 0);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 const herdrApp = Bun.which("herdr-app");
 test("herdr-app check materializes spec01-panel across clean/dark/light/spec01 skins and pending, okr, stream tabs", { skip: !herdrApp && "no herdr-app", timeout: 60_000 }, async () => {
   const root = new URL("../", import.meta.url).pathname;
@@ -582,6 +639,7 @@ export default class Harness extends View {
     this.panel.fullBodies.add("s:K2:e3");
     this.panel.reply = "K2";
     this.panel.syncInputs();
+    this.panel.picks.set("P1", { at: undefined, label: threads[0].blocked_options[0].label });
   }
   render() {
     const out = v_flex();

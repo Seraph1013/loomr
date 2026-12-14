@@ -385,10 +385,32 @@ async function assertLongDecisionGeometry(page, threadId, attr = "data-pending-c
         if (intersects(rects[i], rects[j])) issues.push(`option ${i} overlaps option ${j}`);
       }
     }
+    const confirm = root.querySelector("[data-decision-confirm]"), own = root.querySelector("[data-reply-open]");
+    if (!confirm) return [...issues, "no Confirm under the options"];
+    const kr = confirm.getBoundingClientRect(), cr = root.getBoundingClientRect();
+    if (kr.top < Math.max(...rects.map((r) => r.bottom)) - 1) issues.push("Confirm is not under the options");
+    if (kr.left < cr.left || kr.right > cr.right + 1) issues.push("Confirm leaves its card");
+    if (kr.height < (innerWidth < 1024 ? 40 : 30)) issues.push(`Confirm is a small target (${Math.round(kr.height)}px)`);
+    if (parseFloat(getComputedStyle(confirm).borderRadius) < kr.height / 2) issues.push("Confirm is not a full pill");
+    if (own && intersects(kr, own.getBoundingClientRect())) issues.push("Confirm overlaps Write your own");
     return issues;
   });
   if (bad.length) throw new Error(bad.join("; "));
 }
+
+// What a decision card says: its radios (label → picked), and whether Confirm is open.
+const picksOf = (card) => card.evaluate((root) => {
+  const all = [...root.querySelectorAll('[role="radiogroup"] [role="radio"]')], confirm = root.querySelector("[data-decision-confirm]");
+  return { options: all.length, picked: all.filter((o) => o.getAttribute("aria-checked") === "true").map((o) => o.querySelector(".opt-lbl").textContent), confirm: !confirm.disabled, name: confirm.textContent };
+});
+const picksAre = async (card, picked, when) => {
+  const s = await picksOf(card);
+  if (s.options < 2 || s.name !== "Confirm" || s.picked.join("|") !== (picked ?? "") || s.confirm !== (picked != null)) throw new Error(when + ": " + JSON.stringify(s));
+};
+const pickThenConfirm = async (card, name) => {
+  await card.getByRole("radio", { name }).click();
+  await card.getByRole("button", { name: "Confirm", exact: true }).click();
+};
 
 // Ink only: every rendered colour is a grey step (paper, ink, hairlines); the hues allowed are a tiny red / green status dot and the
 // red "!" badge of what waits for the human (.bang: at most 16px tall and 34px wide).
@@ -934,15 +956,26 @@ try {
     await page.getByLabel("Ask Lead").waitFor();
     await page.getByText("收到：截图前最后确认一下？").waitFor();
   });
-  await step("desktop terminal badge focuses the BLOCKED worker: an open question with one-click options, no drawer", async () => {
+  await step("desktop terminal badge focuses the BLOCKED worker: an open question answered in two steps (pick, Confirm), no drawer", async () => {
     await page.getByTitle("Peek terminal").first().click();
     const w = page.locator('section[data-worker="t7"]');
     const ask = w.locator('[data-kind="blocked"]');
     await ask.getByText("构建产物要不要入库？").waitFor();
-    const rec = ask.getByRole("button", { name: /提交 web\/dist\/index.html/ });
+    const rec = ask.getByRole("radio", { name: /提交 web\/dist\/index.html/ });
     await rec.getByText("Recommended").waitFor();
     if (await rec.isDisabled()) throw new Error("open option disabled");
-    await ask.getByRole("button", { name: /install.sh 现场构建/ }).waitFor();
+    await picksAre(ask, null, "a worker's open question");
+    const posted = [];
+    await page.route("**/api/reply", (route) => { posted.push(route.request().postDataJSON().text); return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false,"step":"send","error":"held by the test"}' }); });
+    await rec.click();
+    await picksAre(ask, "提交 web/dist/index.html", "after a pick in the worker view");
+    await page.waitForTimeout(300);
+    if (posted.length) throw new Error("a pick alone sent " + posted.join("|"));
+    await pickThenConfirm(ask, /install.sh 现场构建/);
+    await page.getByText(/Failed send → /).waitFor();
+    if (posted.join("|") !== "install.sh 现场构建") throw new Error("Confirm sent " + posted.join("|"));
+    await picksAre(ask, null, "after Confirm in the worker view");
+    await page.unroute("**/api/reply");
     if (await page.getByRole("dialog").count()) throw new Error("sheet opened on desktop");
     await noTui(w);
     await page.mouse.move(0, 0);
@@ -1798,9 +1831,12 @@ try {
     await phone.getByRole("dialog").getByText("158 pass").waitFor();
     await phone.keyboard.press("Escape");
     await phone.getByText("158 pass").waitFor({ state: "detached" });
-    await phone.getByRole("button", { name: /提交 web\/dist\/index.html/ }).click();
+    await phone.locator('[data-pending-card="WEB-GPU"]').getByRole("radio", { name: /先不上常驻 GPU/ }).click();
+    await phone.waitForTimeout(300);
+    await phone.screenshot({ path: join(out, "phone-picked.png") });
+    await pickThenConfirm(phone.locator('[data-pending-card="WEB-DIST"]'), /提交 web\/dist\/index.html/);
     await phone.getByText(/Delivered → t7/).waitFor();
-    await phone.getByRole("button", { name: /先不上常驻 GPU/ }).click();
+    await pickThenConfirm(phone.locator('[data-pending-card="WEB-GPU"]'), /先不上常驻 GPU/);
     await phone.getByText(/Delivered → WEB-GPU/).waitFor();
     await phone.getByText("No pending decisions").waitFor();
   });
@@ -2096,7 +2132,7 @@ try {
     await laneIs(deck, { ids: "WEB-DIST WEB-GPU", page: "1 / 2" }, "after a typed reply");
     if ((await deckInbox(deck)) !== "WEB-DIST WEB-GPU") throw new Error("the Inbox after a typed reply lists " + (await deckInbox(deck)));
   });
-  await step("Chat pending cards: an option leaves Chat and Inbox before the reply returns, also when the Inbox is scoped elsewhere; a failed send brings it back; the last one settled by the orchestrator leaves no trace", async () => {
+  await step("Chat pending cards: nothing is picked at first, a pick sends nothing, Confirm sends the last pick; a confirmed card leaves Chat and Inbox before the reply returns, also when the Inbox is scoped elsewhere; a failed send brings it back; the last one settled by the orchestrator leaves no trace", async () => {
     // The Chat stays on alpha while the Inbox is scoped to beta: the optimistic hold must still know alpha's threads.
     await deck.evaluate(() => { localStorage.setItem("loomr.repo", "beta"); localStorage.setItem("loomr.chat.repo", "alpha"); });
     await deck.reload();
@@ -2104,12 +2140,37 @@ try {
     if ((await deckInbox(deck)) !== "BETA-ASK") throw new Error("the Inbox should be scoped to beta, lists " + (await deckInbox(deck)));
     let letGo, reply = "fail";
     const held = new Promise((r) => (letGo = r));
-    await deck.route("**/api/reply", async (route) => { if (reply === "fail") return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false,"step":"send","error":"herdr-core is not running"}' }); await held; return route.continue(); });
-    await card("WEB-DIST").locator('[data-recommended="true"]').click();
+    const posted = [], A = "提交 web/dist/index.html", B = "install.sh 现场构建";
+    await deck.route("**/api/reply", async (route) => { posted.push(route.request().postDataJSON().text); if (reply === "fail") return route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":false,"step":"send","error":"herdr-core is not running"}' }); await held; return route.continue(); });
+    const dist = card("WEB-DIST"), confirm = dist.getByRole("button", { name: "Confirm", exact: true });
+    const fill = () => confirm.evaluate((el) => { const c = getComputedStyle(el); return [c.backgroundColor, c.color].join(" on "); });
+    await picksAre(dist, null, "a fresh card, its Recommended option included");
+    await settle(deck);
+    const muted = await fill();
+    await dist.locator('[data-recommended="true"]').click();
+    await picksAre(dist, A, "after a pick");
+    await deck.mouse.move(0, 0);
+    await deck.waitForTimeout(300); // the pill's colour transition
+    if ((await fill()) === muted) throw new Error("Confirm looks the same open and closed: " + muted);
+    await deck.screenshot({ path: join(out, "deck-picked.png") });
+    await dist.locator('[data-recommended="true"]').click();
+    await picksAre(dist, A, "a second click on the picked option keeps it");
+    await deck.keyboard.press("ArrowDown");
+    await picksAre(dist, B, "an arrow key moves the pick");
+    await deck.keyboard.press("ArrowUp");
+    await dist.getByRole("radio", { name: B }).click();
+    await picksAre(dist, B, "after switching the pick");
+    await deck.waitForTimeout(400);
+    if (posted.length) throw new Error("a pick alone sent " + posted.join("|"));
+    await laneIs(deck, { ids: "WEB-DIST WEB-GPU" }, "picked, not confirmed");
+    await confirm.click();
     await deck.getByText(/Failed send → WEB-DIST/).waitFor();
+    if (posted.join("|") !== B) throw new Error("Confirm sent " + posted.join("|") + ", the last pick was " + B);
     await laneIs(deck, { ids: "WEB-DIST WEB-GPU" }, "after a failed send");
+    await picksAre(dist, null, "a card back from a failed send");
     reply = "hold";
-    await card("WEB-DIST").locator('[data-recommended="true"]').click();
+    await dist.locator('[data-recommended="true"]').click();
+    await confirm.click();
     await laneIs(deck, { ids: "WEB-GPU", page: null }, "while the reply is on its way");
     await deck.waitForTimeout(600);
     await laneIs(deck, { ids: "WEB-GPU" }, "still gone while the reply is on its way");
@@ -2121,6 +2182,17 @@ try {
     await deck.reload();
     await laneIs(deck, { ids: "WEB-GPU" }, "after a reload");
     if ((await deckInbox(deck)) !== "BETA-ASK WEB-GPU") throw new Error("the Inbox after the answer lists " + (await deckInbox(deck)));
+    // A pick outlives a poll, but never the question it was made for: the same options asked again start unpicked.
+    const polled = () => deck.waitForResponse((r) => r.url().includes("/api/state") && r.status() === 200);
+    await card("WEB-GPU").locator('[data-recommended="true"]').click();
+    let next = polled();
+    await feed(["reply", "WEB-GPU", "--kind", "progress", "-"], "still waiting", deckEnv, execDeck);
+    await next; await deck.waitForTimeout(200);
+    await picksAre(card("WEB-GPU"), LONG_OPT_B, "a pick after a poll");
+    next = polled();
+    await feed(["reply", "WEB-GPU", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", LONG_OPT_A, "--option", LONG_OPT_B, "--recommend", LONG_OPT_B, "-"], "asked again", deckEnv, execDeck);
+    await next; await deck.waitForTimeout(200);
+    await picksAre(card("WEB-GPU"), null, "the question asked again");
     await feed(["reply", "WEB-GPU", "--kind", "decision", "--role", "orchestrator", "先不上"], "", deckEnv, execDeck);
     await card("WEB-GPU").waitFor({ state: "detached", timeout: 8000 });
     if (await deck.locator("[data-chat-pending]").count()) throw new Error("an empty lane is left in the chat");

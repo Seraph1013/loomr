@@ -42,22 +42,48 @@ export const TermBadge = (props) => (
   </Show>
 );
 
+// A decision is two steps: pick an option, then Confirm sends it. Nothing is picked for the reader, the recommended one included.
+// The pick belongs to one question (ask): a new question on the same thread, or an option that is gone, starts unpicked.
+export function createPick(ask, choices, send) {
+  const [picked, setPicked] = createSignal(null);
+  const label = () => { const p = picked(); return p && p.ask === ask() && choices().some((c) => c.label === p.label) ? p.label : null; };
+  return {
+    label,
+    pick: (l) => setPicked({ ask: ask(), label: l }),
+    confirm: () => { const l = label(); if (l == null) return; setPicked(null); send(l); },
+  };
+}
+
+// ARIA radio group: one Tab stop, the arrows move the pick (it sends nothing).
+const moveRadio = (e) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+  const all = [...e.currentTarget.querySelectorAll('[role="radio"]')], i = all.indexOf(document.activeElement);
+  if (!step || i < 0) return;
+  e.preventDefault();
+  const next = all[(i + step + all.length) % all.length];
+  next.focus(); next.click();
+};
+
 // A radio per option, the label always whole: "Recommended" sits at the line end when the label is short and wraps under it when long.
 export function DecisionOptions(props) {
+  const tabStop = () => props.choices.find((c) => c.label === props.pick.label())?.label ?? props.choices[0].label;
   return (
     <Show when={props.choices?.length}>
-      <div data-decision-options class={cn("opts", props.class)}>
-        <For each={props.choices}>{(c) => (
-          <button type="button" data-decision-option data-recommended={c.recommended ? "true" : undefined} disabled={props.disabled} onClick={() => props.onPick(c.label)}
-            class={cn("opt", c.recommended && "rec")}>
+      <div data-decision-options role="radiogroup" aria-label="Options" onKeyDown={moveRadio} class={cn("opts", props.class)}>
+        <For each={props.choices} keyed={(c) => c.label}>{(c) => (
+          <button type="button" role="radio" aria-checked={props.pick.label() === c().label ? "true" : "false"} tabindex={tabStop() === c().label ? 0 : -1}
+            data-decision-option data-recommended={c().recommended ? "true" : undefined} disabled={props.disabled} onClick={() => props.pick.pick(c().label)} class="opt">
             <span class="radio" aria-hidden="true" />
-            <span class="opt-text"><span class="opt-lbl">{c.label}</span>{c.recommended && <span class="opt-tag">Recommended</span>}</span>
+            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">Recommended</span></Show></span>
           </button>
         )}</For>
       </div>
     </Show>
   );
 }
+export const ConfirmPick = (props) => (
+  <button type="button" data-decision-confirm class="confirm" disabled={props.disabled || props.pick.label() == null} onClick={() => props.pick.confirm()}>Confirm</button>
+);
 
 // Show more / Show less for a folded body (one shape everywhere).
 export const ExpandToggle = (props) => (

@@ -134,7 +134,7 @@
   .btn-soft:focus-visible { box-shadow: 0 0 0 2px var(--hair-2); }
   .btn-soft svg { width: 13px; height: 13px; flex: none; color: var(--ink-3); }
 
-  /* Decision options: a ring, the label in full (never clipped), "Recommended" at the line end or wrapped under a long label. */
+  /* Decision options: a ring (filled once picked), the label in full (never clipped), "Recommended" at the line end or wrapped under a long label. */
   .opts { display: flex; flex-direction: column; margin-top: 12px; min-width: 0; }
   .opt { display: flex; align-items: flex-start; gap: 9px; width: 100%; min-width: 0; min-height: 40px; padding: 9px 0; border-radius: 10px; text-align: left; font-size: 13px; line-height: 1.45; color: var(--ink-2); font-weight: 450; cursor: pointer; transition: color .14s, background .14s; outline: none; }
   .opt:hover, .opt:focus-visible { color: var(--ink); }
@@ -142,12 +142,18 @@
   .opt:disabled { pointer-events: none; opacity: .5; }
   .opt .radio { flex: none; width: 14px; height: 14px; margin-top: 2.5px; border-radius: 50%; box-shadow: inset 0 0 0 1.25px var(--ink-4); transition: box-shadow .14s; }
   .opt:hover .radio { box-shadow: inset 0 0 0 1.25px var(--ink-2); }
-  .opt.rec { color: var(--ink); font-weight: 580; }
-  .opt.rec .radio { box-shadow: inset 0 0 0 1.25px var(--ink), inset 0 0 0 3.5px var(--sheet), inset 0 0 0 7px var(--ink-2); }
+  .opt[aria-checked="true"] { color: var(--ink); }
+  .opt[aria-checked="true"] .radio { box-shadow: inset 0 0 0 1.25px var(--ink), inset 0 0 0 3.5px var(--sheet), inset 0 0 0 7px var(--ink); }
+  .opt[aria-checked="true"]:focus-visible .radio { box-shadow: inset 0 0 0 1.25px var(--ink), inset 0 0 0 3.5px var(--sheet), inset 0 0 0 7px var(--ink), 0 0 0 3px var(--soft-2); }
   .opt-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 1px; flex: 1; min-width: 0; }
   .opt-lbl { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .opt-tag { flex: none; margin-left: auto; font-size: 12px; font-weight: 450; color: var(--ink-3); white-space: nowrap; }
-  .own-row { display: flex; align-items: center; gap: 18px; min-width: 0; min-height: 36px; }
+  /* Confirm: a muted pill until an option is picked, then solid ink. */
+  .confirm { display: inline-flex; flex: none; align-items: center; justify-content: center; height: 32px; margin-left: auto; padding: 0 16px; border-radius: 99px; font-size: 13px; font-weight: 560; color: var(--sheet); background: var(--ink); white-space: nowrap; cursor: pointer; transition: background .14s, color .14s, opacity .14s; outline: none; }
+  .confirm:hover { opacity: .88; }
+  .confirm:focus-visible { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink-4); }
+  .confirm:disabled { pointer-events: none; color: var(--ink-4); background: var(--fill); }
+  .own-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 18px; min-width: 0; min-height: 36px; }
   .own { display: inline-flex; align-items: center; gap: 9px; min-height: 34px; font-size: 13px; color: var(--ink-3); cursor: pointer; white-space: nowrap; transition: color .14s; }
   .own:hover { color: var(--ink); }
   .own svg { width: 14px; height: 14px; flex: none; }
@@ -235,6 +241,7 @@
   .btn-soft { height: 40px; padding: 0 12px; }
   .opt { min-height: 40px; }
   .own { min-height: 40px; }
+  .confirm { height: 40px; padding: 0 20px; font-size: 14px; }
   .seg-btn { height: 34px; padding: 0 10px; font-size: 13px; }
   .srow { height: 40px; }
   .srow-fold { min-width: 44px; }
