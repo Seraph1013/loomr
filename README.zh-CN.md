@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#三分钟上手"><b>快速上手</b></a> ·
-  <a href="#为什么用-loomr它怎么运转"><b>工作原理</b></a> ·
+  <a href="#方法论loomr-如何编排-agent"><b>方法论</b></a> ·
   <a href="#常用命令"><b>常用命令</b></a> ·
   <a href="#干净卸载零残留"><b>卸载</b></a>
 </p>
@@ -104,11 +104,9 @@ loomr lead --agent claude          # 也可以是 agy（默认）、codex 或 pi
 
 </details>
 
-## 为什么用 Loomr，它怎么运转
+## 方法论：Loomr 如何编排 Agent
 
-跑一个编码 agent 很简单。跑五个，就要盯五个终端，问题晾了一小时才看到，「测试全过」背后却什么都没有。Loomr 让你只和一个对象说话，只信一份记录。
-
-它跑两个循环：外环是你通过对话指挥 Lead；内环是 Lead 把线程派给 worker，并检查交回来的东西。
+跑一个编码 agent 很简单。跑五个，就要盯五个终端，问题晾了一小时才看到，「测试全过」背后却什么都没有。Loomr 把工作放进两个循环：外环是你通过对话指挥 Lead；内环是 Lead 把线程派给 worker，并检查交回来的东西。
 
 ```
   You ──── Chat ────▶ Lead ── loomr post --launch ──▶ Worker（独立 worktree）
@@ -121,24 +119,22 @@ loomr lead --agent claude          # 也可以是 agy（默认）、codex 或 pi
                                      loomr verify ──▶ VERIFIED
 ```
 
-**Chat 是对讲机，Thread 是账本。** Chat 用来指挥，说过可以忘。线程是一条只追加、从不修改的事实链（intent、dispatch、progress、evidence、blocked、decision）。状态由这些事实推导出来，谁也不能手动改。放弃或被取代的工作以 `WITHDRAWN` 或 `SUPERSEDED` 收尾，记录仍然保留。
+两个循环都遵循六条原则。代码能检查的，由 CLI、guard 钩子和 harness 强制执行；其余的由两份简短的 skill 规定：[`skills/lead`](skills/lead/SKILL.md) 和 [`skills/loomr`](skills/loomr/SKILL.md)。
 
-**一个全能 Lead，skill 可插拔。** 不需要配置一整套 agent 角色。Lead 的工作规则是一个 skill（[`skills/lead`](skills/lead/SKILL.md)），worker 遵循另一个（[`skills/loomr`](skills/loomr/SKILL.md)）。想让它们更专精，给你已经在用的 agent 加 skill 就行。`loomr guard` 让 Lead 专心拆票、派活，而不是自己改业务代码。
+1. **任务式指挥（Mission Command），不做微观管理。** Lead 只交代起始状态、机器可检查的验收标准，以及互不重叠的 `OWNS` / `MUST NOT TOUCH` 边界；「怎么做」由 worker 在独立的 git worktree 里决定。`loomr guard` 会拦住 Lead 亲自改业务代码。
+2. **例外管理（Management by Exception）。** 可逆的决定归 worker。只有不可逆的操作（生产部署、密钥、对外承诺）和产品、品味上的取舍，才会变成 `blocked` 卡片，等你一键拍板。
+3. **一个全能 Lead，skill 可插拔。** 把前沿模型拆成产品、前端、后端几个角色来扮演，只会割裂上下文。每个仓库只有一个全能 Lead（`loomr lead` 会拒绝启动第二个），领域规则通过 skill 和仓库自己的 harness 接入。
+4. **Chat 是对讲机，Thread 是账本。** 原始对话留在会话里作冷存档，被否掉的想法不会污染下游 agent。事实（`intent`、`decision`、`evidence`、`verify`）写进只追加的账本，agent 按渐进式披露（Progressive Disclosure）读取，需要多深就读多深：L0 `brief` → L1 `show --since` → L2 `body`。
+5. **证明绑定 `HEAD`。** 线程状态由事实推导，谁也不能手动改：证据写的是哪个 commit，就要在那个 commit 上有一次通过的 `loomr verify`，才会变成 `VERIFIED`。验收另有 2 轮熔断，防止无休止地重试：两轮不过，Lead 必须修正验收标准或边界，或者发起 `blocked`。
+6. **Golden Path 与契约棘轮（Contract Ratcheting）。** 验收和发布都是可执行的契约，与它验收的代码一起做版本管理。契约漂移时立即停线（Drift & Stop-the-line），把契约和它的测试一起修好，绝不绕过。每个坑都变成一条由测试锁住的规则，只能通过 Contract Pruning 移除。
 
-**Golden Path：验收靠脚本，不靠感觉。** 在本仓库，`scripts/harness.sh` 是验收和收尾的唯一默认路径，与它验收的代码一起做版本管理。任何仓库都可以采用同一份契约：
+本仓库的 Golden Path 是 `scripts/harness.sh`，任何仓库都可以采用同一份契约：
 
 | 契约 | 规则 |
 | --- | --- |
 | `check` | 只读验收，任何检出或 worktree 都能跑；worker 交的证据就是它 |
-| `ship` | 在主检出里收尾：`check`、安装、重启、线上探测；合并、回收、推送需显式开启 |
+| `ship` | 在主检出里收尾：`check`、安装、重启、线上探测；`--merge <branch>`、`--retire`、`--push` 需显式开启 |
 | `GREEN` / `RED` | `GREEN` 写明对哪个 commit 成立；`RED` 停在第一处违约，给出阶段和日志 |
-| Drift & Stop-the-line（漂移即停线） | 仓库超出契约时先停下，修好契约和它的测试再重跑，绝不绕过 |
-| Contract Ratcheting（契约棘轮） | 每个坑都变成一条由测试锁住的规则；过时规则只能通过 Contract Pruning 移除，契约和测试在同一个 commit 里改 |
-
-```sh
-scripts/harness.sh check
-scripts/harness.sh ship --merge <branch> --retire [--push]
-```
 
 ## 常用命令
 

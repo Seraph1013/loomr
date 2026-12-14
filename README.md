@@ -12,7 +12,7 @@ Built on [Herdr](https://herdr.dev) ([herdr-core / hc](https://github.com/herdrd
 
 <p align="center">
   <a href="#three-minute-quickstart"><b>Quickstart</b></a> ·
-  <a href="#why-loomr-and-how-it-works"><b>How it works</b></a> ·
+  <a href="#methodology-how-loomr-orchestrates-agents"><b>Methodology</b></a> ·
   <a href="#everyday-commands"><b>Commands</b></a> ·
   <a href="#clean-zero-residue-uninstall"><b>Uninstall</b></a>
 </p>
@@ -104,11 +104,9 @@ It is safe to re-run, and [uninstall](#clean-zero-residue-uninstall) undoes it i
 
 </details>
 
-## Why Loomr, and how it works
+## Methodology: how Loomr orchestrates agents
 
-Running one coding agent is easy. Running five means five terminals to watch, questions you find an hour late, and "all tests pass" with nothing behind it. Loomr gives that work one person to talk to and one record to trust.
-
-It runs two loops. In the outer loop you steer the Lead by chat. In the inner loop the Lead hands threads to workers and checks what comes back.
+Running one coding agent is easy. Running five means five terminals to watch, questions you find an hour late, and "all tests pass" with nothing behind it. Loomr runs the work in two loops: in the outer loop you steer the Lead by chat; in the inner loop the Lead hands threads to workers and checks what comes back.
 
 ```
   You ──── Chat ────▶ Lead ── loomr post --launch ──▶ Worker (own worktree)
@@ -121,24 +119,22 @@ It runs two loops. In the outer loop you steer the Lead by chat. In the inner lo
                                      loomr verify ──▶ VERIFIED
 ```
 
-**Chat is the walkie-talkie, the Thread is the ledger.** Chat is for steering and can be forgotten. A thread is an append-only chain of facts (intent, dispatch, progress, evidence, blocked, decision) that is never edited. Its status is derived from those facts, so nobody can set it by hand. Work that is dropped or replaced ends as `WITHDRAWN` or `SUPERSEDED`, and stays on the record.
+Six principles shape both loops. The CLI, its guard hooks and the harness enforce what code can check; two short skills, [`skills/lead`](skills/lead/SKILL.md) and [`skills/loomr`](skills/loomr/SKILL.md), set the rules for the rest.
 
-**One all-purpose Lead, pluggable skills.** There is no cast of agent roles to configure. The Lead's working rules are a skill ([`skills/lead`](skills/lead/SKILL.md)), and workers follow another ([`skills/loomr`](skills/loomr/SKILL.md)). To specialise either, add skills to the agent you already use. `loomr guard` keeps the Lead splitting and dispatching work instead of editing business code itself.
+1. **Mission Command, not micromanagement.** The Lead hands off the starting state, machine-checkable acceptance and disjoint `OWNS` / `MUST NOT TOUCH` boundaries; the worker owns the "how" in an isolated git worktree. `loomr guard` stops the Lead from editing business code itself.
+2. **Management by Exception.** Reversible decisions belong to the worker. Only irreversible actions (production deploys, secrets, external commitments) and product or taste calls reach you, as `blocked` cards you settle in one click.
+3. **One generalist Lead, pluggable skills.** Splitting a frontier model into PM, frontend and backend role-play agents only fractures its context. Each repo gets one all-purpose Lead (`loomr lead` refuses a second), and domain rules plug in as skills and repo harnesses.
+4. **Chat is the walkie-talkie, the Thread is the ledger.** Raw chat stays in the session as a cold archive, so rejected ideas never pollute downstream agents. Facts (`intent`, `decision`, `evidence`, `verify`) go into an append-only ledger that agents read by Progressive Disclosure, only as deep as they need: L0 `brief` → L1 `show --since` → L2 `body`.
+5. **`HEAD`-bound attestation.** A thread's status is derived from its facts, never set by hand: `VERIFIED` takes a passing `loomr verify` on the very commit the evidence names. A 2-round circuit breaker ends retry loops: after two failed rounds the Lead must fix the criteria or boundaries, or raise `blocked`.
+6. **Golden Path & Contract Ratcheting.** Acceptance and release are executable contracts, versioned with the code they accept. On contract drift, Drift & Stop-the-line: fix the contract and its test together, never bypass it. Every pitfall ratchets into a test-locked rule, which leaves only by Contract Pruning.
 
-**Golden Path: acceptance is a script, not an opinion.** In this repo, `scripts/harness.sh` is the one default way to accept and close out work, versioned with the code it accepts. Any repo can adopt the same contract:
+In this repo the Golden Path is `scripts/harness.sh`, and any repo can adopt the same contract:
 
 | Contract | Rule |
 | --- | --- |
 | `check` | read-only acceptance in any checkout or worktree; this is what a worker hands in as evidence |
-| `ship` | close-out from the main checkout: `check`, install, restart, live probe; merge, retire and push are opt-in |
+| `ship` | close-out from the main checkout: `check`, install, restart, live probe; `--merge <branch>`, `--retire` and `--push` are opt-in |
 | `GREEN` / `RED` | `GREEN` names the commit it holds for; `RED` stops at the first breach and names the stage and the log |
-| Drift & Stop-the-line | when the repo outgrows the contract, stop, fix the contract and its test, then rerun; never bypass it |
-| Contract Ratcheting | every pitfall becomes a rule locked by a test; an outdated rule leaves only by Contract Pruning, contract and test in one commit |
-
-```sh
-scripts/harness.sh check
-scripts/harness.sh ship --merge <branch> --retire [--push]
-```
 
 ## Everyday commands
 
