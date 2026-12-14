@@ -90,6 +90,7 @@ Then tell the Lead what you want to ship.
 
 - Builds `bin/loomr` and links it to `~/.local/bin/loomr`, plus the aliases `loom` and `feed`.
 - Links Loomr's layouts, themes and mods into `~/.config/herdr-app`. The native `loomr` Herdr mod ships in this repo at `mods/loomr`, so there is nothing else to clone; `LOOMR_MOD_SRC=<dir> ./install.sh` links another copy instead.
+- Installs the `flockbook-modfeed` chat helper (SHA256-verified, from the [Flockbook release](https://github.com/minchenlee/flockbook/releases/latest)) into `~/.config/herdr-app/flockbook/bin` if it is missing. Only that binary: no Flockbook mod, layout or theme. Offline, run `LOOMR_SKIP_MODFEED=1 ./install.sh`; Chat cannot read agent sessions until you run `./install.sh` again without it.
 - Adds the `loomr guard` hooks to `~/.claude/settings.json`.
 - Links the `loomr` and `lead` skills into `~/.claude/skills` and `~/.agents/skills` when those folders exist.
 
@@ -174,12 +175,12 @@ Good to know about `loomr lead`:
 ./uninstall.sh --purge-state   # also delete .state, bin/ and Herdr's data for Loomr's mods
 ```
 
-It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone.
+It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. It removes the `flockbook-modfeed` chat helper only if Loomr installed it and Flockbook itself has not been installed since. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone.
 
 ## Built on & Credits
 
 - **[Herdr](https://herdr.dev) & [`herdr-core` (`hc`)](https://github.com/herdrdev/herdr-core)**: the persistent terminal runtime and desktop host that runs Loomr's live agent sessions and its native `loomr` mod.
-- **[Flockbook](https://github.com/minchenlee/flockbook)** by Minchen Lee (MIT, see [`mods/loomr/LICENSE`](mods/loomr/LICENSE)): the upstream project Loomr's native Herdr mod (`mods/loomr`) is forked from. `mods/loomr-flockbook` is a patch that builds a Loomr variant of the Flockbook you have installed. Chat also reads agent sessions through Flockbook's `flockbook-modfeed` helper, which comes with Flockbook's own installer, not with Loomr's.
+- **[Flockbook](https://github.com/minchenlee/flockbook)** by Minchen Lee (MIT, see [`mods/loomr/LICENSE`](mods/loomr/LICENSE)): the upstream project Loomr's native Herdr mod (`mods/loomr`) is forked from. `mods/loomr-flockbook` is a patch that builds a Loomr variant of the Flockbook you have installed. Chat also reads agent sessions through Flockbook's `flockbook-modfeed` helper, which `install.sh` downloads from Flockbook's release when it is missing.
 - **Loomr** adds the append-only thread ledger (`feed-v2.jsonl`), the Lead/Worker orchestration protocol and CLI, the single-Lead guard, the mobile and web workbench, and the `scripts/harness.sh` Golden Path contract.
 
 ---

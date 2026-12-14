@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uninstall } from "../cli/guard.js";
 import { cleanHerdr } from "../cli/uninstall.js";
+import { fakeRelease } from "./modfeed-fixture.js";
 
 const REPO = join(import.meta.dir, "..");
 const j2 = (v) => JSON.stringify(v, null, 2) + "\n";
@@ -35,7 +36,7 @@ function sandbox() {
   write(stub, "#!/bin/sh\necho \"$*\" >> " + JSON.stringify(log) + "\n");
   Bun.spawnSync(["chmod", "+x", stub]);
   // No LOOMR_MOD_SRC and no ~/loomr-flockbook: install.sh must find the mod in its own checkout (mods/loomr).
-  const env = { HOME: home, PATH: process.env.PATH, LOOMR_LAUNCHCTL: stub };
+  const env = { HOME: home, PATH: process.env.PATH, LOOMR_LAUNCHCTL: stub, FLOCKBOOK_RELEASE_URL: fakeRelease(join(root, "release")) };
   const sh = (script, ...args) => { const r = Bun.spawnSync(["sh", join(src, script), ...args], { env, cwd: root }); return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() }; };
   return { root, src, home, herdr, mod, log, sh };
 }
@@ -94,6 +95,7 @@ test("install.sh in the sandbox put every artifact in place (the fixture uninsta
   expect(existsSync(join(b.home, "loomr-flockbook"))).toBe(false);
   expect(outs.install1.out).toContain("linked " + b.herdr + "/mods/loomr -> " + b.src + "/mods/loomr");
   expect(outs.install1.out).not.toContain("skip   loomr");
+  expect(installed[".config/herdr-app/flockbook/bin/flockbook-modfeed"]).toStartWith("F:");
   expect(installed[".config/herdr-app/layouts/loomr.json"]).toBe("L:" + join(b.src, "layouts/loomr.json"));
   expect(loomrHooks(b.home).map((h) => h.command)).toEqual(["guard", "guard stop", "guard brief"].map((s) => b.home + "/.local/bin/loomr " + s));
   expect(Object.keys(JSON.parse(readFileSync(join(b.herdr, "keys.json"), "utf8")))).toEqual(["global", "layout:flockbook", "layout:loomr-flockbook", "layout:loomr"]);
@@ -133,6 +135,7 @@ test("uninstall removes every loomr artifact and guard hook; user hooks, mods/fl
   const now = snapshot(b.home);
   for (const l of LINKS) expect([l, now[l]]).toEqual([l, undefined]);
   expect(now[".config/herdr-app/mods/loomr-flockbook"]).toBeUndefined();
+  expect(now[".config/herdr-app/flockbook"]).toBeUndefined();
   expect(now["Library/LaunchAgents/com.local.loomr-serve.plist"]).toBeUndefined();
   expect(readFileSync(b.log, "utf8")).toMatch(/^bootout gui\/\d+\/com\.local\.loomr-serve\n$/);
   // settings.json, keys.json: back to the user's bytes; every other user entry untouched.

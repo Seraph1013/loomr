@@ -1,7 +1,8 @@
 #!/bin/sh
 # Undoes install.sh, item by item, and nothing else: only symlinks that point into a loomr checkout (or the loomr mod
-# install.sh linked), the loomr-flockbook copy patch.js marked as its own, the three loomr guard hooks and the two
-# keys.json entries install.sh added. Flockbook's own mods/flockbook and every other user file are never touched.
+# install.sh linked), the loomr-flockbook copy patch.js marked as its own, the flockbook-modfeed helper install.sh marked
+# as its own, the three loomr guard hooks and the two keys.json entries install.sh added. Flockbook's own mods/flockbook,
+# its own helper and every other user file are never touched.
 #   --dry-run      print every item it would remove or restore, change nothing
 #   --purge-state  also delete <repo>/.state (threads, history), <repo>/bin and the Herdr data/ + shared.json state of
 #                  loomr's mods. Without it .state is kept.
@@ -17,7 +18,7 @@ for a in "$@"; do
   case "$a" in
     --dry-run|-n) dry=1 ;;
     --purge-state) purge=1 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "uninstall.sh: unknown option $a (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -89,6 +90,19 @@ lf="$dst/mods/loomr-flockbook"
 if [ -L "$lf" ]; then unlink_ours "$lf" || true
 elif [ -d "$lf" ]; then
   if [ -f "$lf/.loomr-flockbook" ]; then remove_dir "$lf"; else say keep "$lf (no .loomr-flockbook mark: not built by loomr)"; fi
+fi
+# The chat helper, only with install.sh's mark. flockbook/install.json is the record of Flockbook's own installer: it puts
+# its helper at the same path, so from then on the binary is Flockbook's and only the mark goes.
+hb="$dst/flockbook/bin"
+helper="$hb/flockbook-modfeed"
+if [ -f "$hb/.loomr-installed" ]; then
+  if [ -f "$dst/flockbook/install.json" ]; then say keep "$helper (Flockbook is installed and uses it)"; helper=""; fi
+  for p in "$helper" "$hb/.loomr-installed"; do
+    [ -n "$p" ] && [ -e "$p" ] || continue
+    if [ "$dry" = 1 ]; then say would "remove $p"; else rm -f "$p"; say remove "$p"; fi
+  done
+  [ "$dry" = 1 ] || rmdir "$hb" "$dst/flockbook" 2>/dev/null || true
+elif [ -e "$helper" ] || [ -L "$helper" ]; then say keep "$helper (no .loomr-installed mark: not installed by loomr)"
 fi
 # The names install.sh links (this checkout's files) plus the ones it has linked over time.
 names() { for f in "$src/$1"/*.json; do [ -f "$f" ] && basename "$f" .json; done; echo "$2" | tr ' ' '\n'; }

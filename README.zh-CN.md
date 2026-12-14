@@ -90,6 +90,7 @@ loomr lead --agent claude          # 也可以是 agy（默认）或 pi
 
 - 编译 `bin/loomr`，链接到 `~/.local/bin/loomr`，另有别名 `loom` 和 `feed`。
 - 把 Loomr 的 layout、theme、mod 链接进 `~/.config/herdr-app`。原生 `loomr` Herdr mod 就在本仓库的 `mods/loomr`，无需再克隆别的仓库；想用别处的副本，运行 `LOOMR_MOD_SRC=<目录> ./install.sh`。
+- 缺少聊天辅助程序 `flockbook-modfeed` 时，从 [Flockbook release](https://github.com/minchenlee/flockbook/releases/latest) 下载，校验 SHA256 后装进 `~/.config/herdr-app/flockbook/bin`。只装这一个二进制，不装 Flockbook 的 mod、layout 或 theme。离线时运行 `LOOMR_SKIP_MODFEED=1 ./install.sh`；之后不带它重跑 `./install.sh`，Chat 才能读取 agent 会话。
 - 往 `~/.claude/settings.json` 添加 `loomr guard` 钩子。
 - `~/.claude/skills` 和 `~/.agents/skills` 存在时，把 `loomr` 与 `lead` 两个 skill 链接进去。
 
@@ -174,12 +175,12 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 ./uninstall.sh --purge-state   # 另外删除 .state、bin/ 以及 Herdr 里 Loomr mod 的数据
 ```
 
-它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。
+它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。聊天辅助程序 `flockbook-modfeed` 只有是 Loomr 装的、且之后没再装过 Flockbook 本体时才会删除。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。
 
 ## 基于与致谢
 
 - **[Herdr](https://herdr.dev) 与 [`herdr-core`（`hc`）](https://github.com/herdrdev/herdr-core)**：持久终端运行时和桌面宿主，Loomr 的实时 agent 会话和原生 `loomr` mod 都跑在上面。
-- **[Flockbook](https://github.com/minchenlee/flockbook)**，作者 Minchen Lee（MIT，见 [`mods/loomr/LICENSE`](mods/loomr/LICENSE)）：Loomr 原生 Herdr mod（`mods/loomr`）fork 自这个上游项目。`mods/loomr-flockbook` 是一份补丁，用你已安装的 Flockbook 构建出 Loomr 变体。Chat 还通过 Flockbook 的 `flockbook-modfeed` 辅助程序读取 agent 会话；它由 Flockbook 自己的安装脚本提供，Loomr 的安装脚本不包含它。
+- **[Flockbook](https://github.com/minchenlee/flockbook)**，作者 Minchen Lee（MIT，见 [`mods/loomr/LICENSE`](mods/loomr/LICENSE)）：Loomr 原生 Herdr mod（`mods/loomr`）fork 自这个上游项目。`mods/loomr-flockbook` 是一份补丁，用你已安装的 Flockbook 构建出 Loomr 变体。Chat 还通过 Flockbook 的 `flockbook-modfeed` 辅助程序读取 agent 会话；缺少时由 `install.sh` 从 Flockbook 的 release 下载。
 - **Loomr** 在此之上提供：只追加的线程账本（`feed-v2.jsonl`）、Lead/Worker 编排协议与 CLI、单 Lead 守卫、手机与 Web 工作台，以及 `scripts/harness.sh` 的 Golden Path 契约。
 
 ---

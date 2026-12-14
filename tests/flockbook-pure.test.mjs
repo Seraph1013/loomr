@@ -298,7 +298,7 @@ test("install.sh twice in a throwaway HOME: same build, Flockbook's own files un
     mkdirSync(join(app, "mods"), { recursive: true });
     cpSync(fb, join(app, "mods/flockbook"), { recursive: true, dereference: true });
     writeFileSync(join(app, "keys.json"), JSON.stringify({ global: { "cmd-t": "tab.new" }, "layout:flockbook": { "cmd-b": "flockbook.sidebar", "cmd-w": "tab.close" } }));
-    const env = { ...process.env, HOME: join(tmp, "home"), HERDR_APP_HOME: app };
+    const env = { ...process.env, HOME: join(tmp, "home"), HERDR_APP_HOME: app, LOOMR_SKIP_MODFEED: "1" }; // no network
     mkdirSync(env.HOME);
     const fbBefore = tree(join(app, "mods/flockbook"));
     const run = () => { const p = Bun.spawnSync(["sh", join(src, "install.sh")], { env, stdout: "pipe", stderr: "pipe" }); return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }; };
