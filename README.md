@@ -51,7 +51,7 @@ There is no "Done" button. A worker hands in evidence: the command, its exit cod
 
 **Install Herdr and `herdr-core` (`hc`) first, then Loomr and its Herdr mod.** Loomr does not bundle either one: `hc` keeps the agent terminals live and persistent, and the Herdr desktop app hosts the `loomr` mod.
 
-You also need macOS or Linux, and at least one agent CLI: Claude Code (`claude`), AGY (`agy`) or Pi (`pi`) to lead; those or Codex (`codex`) as workers.
+You also need macOS or Linux, and at least one agent CLI: Claude Code (`claude`), AGY (`agy`), Codex (`codex`) or Pi (`pi`). Any of them can lead or work.
 
 **1. Install Herdr & `hc` first**
 
@@ -75,7 +75,7 @@ This one clone holds both the CLI and the `loomr` mod. Keep it at `~/loomr`: the
 
 ```sh
 cd ~/your-repo
-loomr lead --agent claude          # or agy (the default), or pi
+loomr lead --agent claude          # or agy (the default), codex or pi
 ```
 
 **4. Open your screen**
@@ -146,7 +146,7 @@ The Lead and its workers run most of these for you. They are plain CLI commands,
 
 | Command | What it does |
 | --- | --- |
-| `loomr lead` | start the repo's Lead here (`--agent agy\|claude\|pi`, `--model <m>`, `--name <label>`) |
+| `loomr lead` | start the repo's Lead here (`--agent agy\|claude\|codex\|pi`, `--model <m>`, `--name <label>`) |
 | `loomr ls` | list threads, blocked first; `--all` adds retired ones |
 | `loomr show <T>` | a thread's status and event chain; `--since <cursor>` for only what is new |
 | `loomr post --repo <r> --title "..." --launch --model <m>` | post a thread and start a worker in its own worktree |

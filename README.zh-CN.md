@@ -51,7 +51,7 @@ worker 需要你决定时，不会卡在某个没人看的终端里。问题会�
 
 **必须先装 Herdr 和 `herdr-core`（`hc`），再装 Loomr 和它的 Herdr mod。** 这两样 Loomr 都不自带：`hc` 让 agent 终端持续在线，Herdr 桌面应用承载 `loomr` mod。
 
-另外需要 macOS 或 Linux，以及至少一个 agent CLI：Lead 用 Claude Code（`claude`）、AGY（`agy`）或 Pi（`pi`）；worker 还可以用 Codex（`codex`）。
+另外需要 macOS 或 Linux，以及至少一个 agent CLI：Claude Code（`claude`）、AGY（`agy`）、Codex（`codex`）或 Pi（`pi`），都可以当 Lead 或 worker。
 
 **1. 先安装 Herdr 和 `hc`**
 
@@ -75,7 +75,7 @@ CLI 和 `loomr` mod 都在这一个仓库里。请克隆到 `~/loomr`：账本�
 
 ```sh
 cd ~/your-repo
-loomr lead --agent claude          # 也可以是 agy（默认）或 pi
+loomr lead --agent claude          # 也可以是 agy（默认）、codex 或 pi
 ```
 
 **4. 打开你的屏幕**
@@ -146,7 +146,7 @@ scripts/harness.sh ship --merge <branch> --retire [--push]
 
 | 命令 | 作用 |
 | --- | --- |
-| `loomr lead` | 在当前目录启动仓库的 Lead（`--agent agy\|claude\|pi`、`--model <m>`、`--name <label>`） |
+| `loomr lead` | 在当前目录启动仓库的 Lead（`--agent agy\|claude\|codex\|pi`、`--model <m>`、`--name <label>`） |
 | `loomr ls` | 列出线程，blocked 优先；`--all` 连已退役的一起列 |
 | `loomr show <T>` | 线程状态与事件链；`--since <cursor>` 只看新增 |
 | `loomr post --repo <r> --title "..." --launch --model <m>` | 发一条线程，并在独立 worktree 里启动 worker |
