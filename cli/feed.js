@@ -535,14 +535,14 @@ const USAGE = [
   "loomr ls [--repo <r>] [--filter current|open|ready|stale|blocked|live|all] [--ready|--stale|--all] [--json]",
   "loomr show <thread> [--since <id>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--json] | okr [--repo <r>] [--all] [--json]",
-  "loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>]   start the repo's lead here (agent: $LOOMR_LEAD_AGENT or agy; --model passed through; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude also denies Edit/Write; refused while the repo has another live lead, unless --force",
+  "loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>]   start the repo's lead here (agent: $LOOMR_LEAD_AGENT or agy; --model passed through; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude and agy also deny file edits, codex by its hook; refused while the repo has another live lead, unless --force",
   "loomr lead rename <terminal> --name <label>   name a live lead, --name \"\" for its default again",
   "loomr post --repo <r> --title <t> [--thread <id>] [--okr [--force] | --parent <t>] [--needs <a,b>] [--body <t>|-] [--launch --model <m> ...]",
   "loomr dispatch <t> (--worker <w> --terminal <id> --accept <t>|- | --launch --model <m> [--repo-dir <d>] [--agent claude|agy|codex|pi] [--cmd <c>]) [--runtime auto|hc|rex] [--force]",
   "loomr reply <t> --kind progress|evidence|decision|blocked|reply [--role worker|lead|human] [--blocked-kind needs_input|awaiting_approval] [--option <a> ... [--recommend <a>]] [--cmd <c> --exit <n> --head <h> | --file <p>] [--summary <s>] [--url <u>] <text>|-",
   "loomr verify --repo <r> --head <h> (--cmd <c> --exit <n> | --file <p>) [--summary <s>] [--retire]",
   "loomr withdraw|supersede|reparent <t> [--by <t>|--parent <t>|none] [<reason>|-] | retire [<t>|--all] [--dry-run] [--force] | prune [--repo <r>] [--older-than 48h] [--dry-run]",
-  "loomr send <terminal> [--runtime auto|hc|rex] [--raw] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|stop|brief]",
+  "loomr send <terminal> [--runtime auto|hc|rex] [--raw] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|check [--agent agy|codex]|stop|brief]",
   "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT (lead default agent, agy)",
 ].join("\n");
 
@@ -612,15 +612,18 @@ export async function liveTerminals(snapshots, env, exec) {
 let guardMod;
 async function runGuard(rest, { env, stdin, now, exec }) {
   const file = env.FEED_FILE || DEFAULT_FILE, home = env.HOME ?? "";
-  if (((!rest.length && !env.HC_TERMINAL_ID) || (rest.length === 1 && (rest[0] === "stop" || rest[0] === "brief"))) && !existsSync(dirname(file) + "/orchestrators")) return { code: 0, out: "" };
+  if (((!rest.length && !env.HC_TERMINAL_ID) || rest[0] === "--agent" || (rest.length === 1 && (rest[0] === "stop" || rest[0] === "brief"))) && !existsSync(dirname(file) + "/orchestrators")) return { code: 0, out: "" };
   guardMod ??= await import("./guard.js");
   const parsed = rest.length ? parseArgv(rest) : { values: {}, positionals: [] };
   if (parsed.values.help) return { code: 0, out: USAGE + "\n" };
   const sub = parsed.positionals[0], v = parsed.values;
-  if (!sub || sub === "stop") {
-    const reason = sub
-      ? await guardMod.stopHook(await stdin(), file, env, now, async () => { const events = await readEvents(file); return { events, threads: foldThreads(events) }; })
-      : guardMod.hook(await stdin(), file, home, env);
+  if (!sub || sub === "check") {   // check: the bare hook by name
+    const no = guardMod.preToolUse(await stdin(), file, home, env, v.agent);
+    if (no && !no.agy) throw new Exit(2, no.reason);
+    return { code: 0, out: no ? JSON.stringify({ decision: "deny", reason: no.reason }) + "\n" : "" };
+  }
+  if (sub === "stop") {
+    const reason = await guardMod.stopHook(await stdin(), file, env, now, async () => { const events = await readEvents(file); return { events, threads: foldThreads(events) }; });
     if (reason) throw new Exit(2, reason);
     return { code: 0, out: "" };
   }
@@ -632,18 +635,28 @@ async function runGuard(rest, { env, stdin, now, exec }) {
     });
     return { code: 0, out: out ? out + "\n" : "" };
   }
-  if (sub === "install") {
-    const settings = v.settings ?? home + "/.claude/settings.json";
-    return { code: 0, out: (guardMod.install(settings, home + "/.local/bin/loomr") ? "installed " : "ok     ") + "PreToolUse+Stop+SessionStart loomr guard in " + settings + "\n" };
+  if (sub === "install" || sub === "uninstall") {
+    const settings = v.settings ?? home + "/.claude/settings.json", bin = home + "/.local/bin/loomr", dry = Boolean(v["dry-run"]), bad = [];
+    // --settings names one Claude file; without it AGY's and Codex's hooks go along. A file that does not parse is left
+    // alone and reported after the others are done.
+    let out = "";
+    for (const { agent, path } of [{ agent: "claude", path: settings }, ...(v.settings ? [] : guardMod.agentHookFiles(home, env))]) {
+      try {
+        if (sub === "uninstall") {
+          const removed = guardMod.uninstall(path, { dryRun: dry, ...(agent === "claude" ? {} : { key: guardMod.AGENT_HOOKS[agent].key, drop: true }) });
+          out += removed.map((r) => (dry ? "would  unhook " : "unhook ") + r + " in " + path + "\n").join("") || "ok     no loomr guard hook in " + path + "\n";
+        } else if (agent === "claude") out += (guardMod.install(path, bin) ? "installed " : "ok     ") + "PreToolUse+Stop+SessionStart loomr guard in " + path + "\n";
+        else {
+          const fresh = guardMod.installAgent(path, bin, agent);
+          out += (fresh ? "installed " : "ok     ") + "PreToolUse loomr guard in " + path + "\n";
+          if (fresh && agent === "codex") out += "note   Codex runs a new hook only after you trust it: start codex once and accept the review, or open /hooks\n";
+        }
+      } catch (e) { bad.push("refuse: " + path + " is not valid JSON, left untouched (" + e.message + ")"); }
+    }
+    if (bad.length) throw new Exit(1, out + bad.join("\n"));
+    return { code: 0, out };
   }
-  if (sub === "uninstall") {
-    const settings = v.settings ?? home + "/.claude/settings.json", dry = Boolean(v["dry-run"]);
-    let removed;
-    try { removed = guardMod.uninstall(settings, { dryRun: dry }); } catch (e) { throw new Exit(1, "refuse: " + settings + " is not valid JSON, left untouched (" + e.message + ")"); }
-    if (!removed.length) return { code: 0, out: "ok     no loomr guard hook in " + settings + "\n" };
-    return { code: 0, out: removed.map((r) => (dry ? "would  unhook " : "unhook ") + r + " in " + settings + "\n").join("") };
-  }
-  if (!["on", "off", "status"].includes(sub)) usage("guard takes on|off|status|install|uninstall|stop|brief, or hook input on stdin");
+  if (!["on", "off", "status"].includes(sub)) usage("guard takes on|off|status|install|uninstall|check|stop|brief, or hook input on stdin");
   const session = v.session ?? env.CLAUDE_CODE_SESSION_ID ?? env.HC_TERMINAL_ID ?? env.REX_BLOCK;
   if (!session) usage(`guard ${sub} needs --session <id> (or run it inside Claude Code, hc or rex)`);
   const terminal = env.FEED_TERMINAL || env.HC_TERMINAL_ID || env.REX_BLOCK || null;
@@ -740,14 +753,14 @@ export async function run(argv, deps = {}) {
       if (!r.ok) throw new Exit(r.code === 400 ? 2 : 1, r.error);
       return emit(r, `named ${r.terminal} ${r.name ?? "(default)"}\n`);
     }
-    const [{ ORCH_AGENTS, orchPlan, guardKey, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }] = await Promise.all([import("./orch.js"), import("./guard.js"), import("node:path")]);
+    const [{ ORCH_AGENTS, orchPlan, codexInstructions, guardKey, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }] = await Promise.all([import("./orch.js"), import("./guard.js"), import("node:path")]);
     const agent = v.agent ?? (env.LOOMR_LEAD_AGENT || env.LOOMR_ORCH_AGENT || "agy"), cwd = resolve(v.dir ?? process.cwd());
     if (!ORCH_AGENTS[agent]) usage("--agent for lead must be " + Object.keys(ORCH_AGENTS).join("|"));
     if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) usage("--dir is not a directory: " + cwd);
     let name = null;
     if (v.name !== undefined) try { name = cleanName(v.name) || null; } catch (e) { usage("--name: " + e.message); }
     const repo = v.repo ?? basename(cwd), { events, snapshots } = await load();
-    const plan = orchPlan({ agent, model: v.model ?? null, repo, cwd, brief: formatBrief(briefView(events, snapshots, { repo, now }), now), guard: guardKey(agent, env), name });
+    const plan = orchPlan({ agent, model: v.model ?? null, repo, cwd, brief: formatBrief(briefView(events, snapshots, { repo, now }), now), guard: guardKey(agent, env), name, instructions: agent === "codex" ? codexInstructions(env) : "" });
     if (v["print-cmd"]) return { code: 0, out: JSON.stringify(plan) + "\n" };
     const others = v.force ? [] : otherOrchs(file, { repo, env });
     if (others.length) {

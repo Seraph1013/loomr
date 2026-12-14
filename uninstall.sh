@@ -1,7 +1,7 @@
 #!/bin/sh
 # Undoes install.sh, item by item, and nothing else: only symlinks that point into a loomr checkout (or the loomr mod
 # install.sh linked), the loomr-flockbook copy patch.js marked as its own, the flockbook-modfeed helper install.sh marked
-# as its own, the three loomr guard hooks and the two keys.json entries install.sh added. Flockbook's own mods/flockbook,
+# as its own, the loomr guard hooks (Claude Code, AGY, Codex) and the two keys.json entries install.sh added. Flockbook's own mods/flockbook,
 # its own helper and every other user file are never touched.
 #   --dry-run      print every item it would remove or restore, change nothing
 #   --purge-state  also delete <repo>/.state (threads, history), <repo>/bin and the Herdr data/ + shared.json state of
@@ -64,8 +64,9 @@ if [ -f "$plist" ]; then
   fi
 fi
 
-# e) the loomr guard hooks in Claude Code settings (pure JS, every other hook kept).
-loomr_cli guard uninstall --settings "$HOME/.claude/settings.json" $flag
+# e) the loomr guard hooks in Claude Code's settings.json and AGY's and Codex's hooks.json (pure JS, every other hook kept).
+# shellcheck disable=SC2086
+loomr_cli guard uninstall $flag
 
 # d) skill links.
 for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do

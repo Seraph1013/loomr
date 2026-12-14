@@ -147,3 +147,27 @@ test("a marker with a pid holds while that process lives, over guard on and a re
   expect([isOrchestrator(file, "t10"), isOrchestrator(file, "t11")]).toEqual([false, true]);
   expect([[...guardedTerminals(file)], customNames(file).size, existsSync(markerOf(file, "t10"))]).toEqual([["t11"], 0, false]);
 });
+
+test("agy and codex leads start disarmed for this session only: source and compiled binary print the same flags", async () => {
+  const dir = tmp(), home = tmp(), bin = join(tmp(), "loomr");
+  expect(Bun.spawnSync(["bun", "build", "--compile", "--minify", "--bytecode", SRC, "--outfile", bin]).exitCode).toBe(0);
+  const env = { PATH: process.env.PATH, HOME: home, FEED_FILE: join(dir, "feed-v2.jsonl"), FEED_LIVE: "", HC_TERMINAL_ID: "t42" };
+  const plans = (agent, extra = {}) => [[process.execPath, SRC], [bin]].map((cmd) => JSON.parse(Bun.spawnSync([...cmd, "lead", "--agent", agent, "--dir", dir, "--repo", "alpha", "--print-cmd"], { env: { ...env, ...extra } }).stdout.toString()));
+  for (const { cmd, args } of plans("agy")) {
+    expect([cmd, args[0], JSON.parse(args[1]), args[2]]).toEqual(["agy", "--settings", { permissions: { deny: ["write_file(*)"] } }, "-i"]);
+    expect(args).toHaveLength(4);
+  }
+  const said = ({ args }) => Bun.TOML.parse(args[2]).developer_instructions;
+  for (const plan of plans("codex")) {
+    expect([plan.cmd, ...plan.args.slice(0, 2)]).toEqual(["codex", "--no-daemon", "-c"]);
+    expect(said(plan)).toStartWith("You are the Loomr lead for repo alpha, guard on.");
+    expect(plan.args[3]).toContain("L0 brief");
+    expect(plan.args).toHaveLength(4);
+  }
+  // the user's own developer_instructions stay in front of the role; a broken config.toml is as good as none
+  const codex = tmp();
+  writeFileSync(join(codex, "config.toml"), 'developer_instructions = """\nSay "hi".\n"""\n');
+  for (const plan of plans("codex", { CODEX_HOME: codex })) expect(said(plan)).toStartWith('Say "hi".\n\nYou are the Loomr lead');
+  writeFileSync(join(codex, "config.toml"), "= broken");
+  for (const plan of plans("codex", { CODEX_HOME: codex })) expect(said(plan)).toStartWith("You are the Loomr lead");
+}, 60000);

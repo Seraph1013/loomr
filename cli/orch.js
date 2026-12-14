@@ -1,28 +1,40 @@
 // loomr lead: start an interactive lead (agy by default, or claude, codex or pi) in a repo, warm with its L0 brief, guard on.
+import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { Exit } from "./feed.js";
 import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
+// AGY: the one rule that stops both edit_file and write_file (edit_file(*) and bare names match nothing); it is added to
+// the user's own permissions for this session only, and run_command stays as it was.
+export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });
 export const ORCH_ROLE = (repo) => `You are the Loomr lead for repo ${repo}, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The lead skill is the protocol. The L0 brief below is a map, not a task: wait for the user, then answer in their language.`;
 export const ORCH_AGENTS = {
   claude: ({ model, prompt, session }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...(session ? ["--session-id", session] : []), "--append-system-prompt", prompt],
-  agy: ({ model, prompt }) => ["agy", ...(model ? ["--model", model] : []), "-i", prompt],
-  codex: ({ model, prompt }) => ["codex", ...(model ? ["-m", model] : []), prompt],
+  agy: ({ model, prompt }) => ["agy", "--settings", AGY_SETTINGS, ...(model ? ["--model", model] : []), "-i", prompt],
+  // Codex has no flag that takes apply_patch away, and -s read-only stops loomr, hc and git too: its PreToolUse hook blocks
+  // the edits, and the role sits in developer_instructions, which compaction keeps. A JSON string is a TOML one.
+  // --no-daemon: in the shared background server the hook could not tell this terminal from another.
+  codex: ({ model, prompt, role }) => ["codex", "--no-daemon", "-c", "developer_instructions=" + JSON.stringify(role), ...(model ? ["-m", model] : []), prompt],
   pi: ({ model, prompt }) => ["pi", ...(model ? ["--model", model] : []), prompt],
 };
 
 // Guard key: the terminal the lead runs in (hc or rex, which Herdr pins by the marker's terminal);
-// outside a terminal claude gets a fresh --session-id to key the marker; agy there has no hook to arm.
+// outside a terminal claude gets a fresh --session-id to key the marker; agy and codex take no id, so nothing arms their hook there.
 export function guardKey(agent, env, uuid = () => crypto.randomUUID()) {
   const terminal = env.HC_TERMINAL_ID || env.REX_BLOCK || null;
   if (terminal) return { session: terminal, terminal, own: false };
   return agent === "claude" ? { session: uuid(), terminal: null, own: true } : null;
 }
 
-export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard = null, name = null }) {
-  const prompt = ORCH_ROLE(repo) + "\n\n" + brief.trim();
-  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, prompt, session: guard?.own ? guard.session : null });
+// The user's own developer_instructions: -c replaces the key, so the role is put after them.
+export function codexInstructions(env) {
+  try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || env.HOME + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
+}
+
+export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard = null, name = null, instructions = "" }) {
+  const role = ORCH_ROLE(repo), prompt = role + "\n\n" + brief.trim();
+  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null });
   return { agent, cwd, repo, cmd, args, briefChars: brief.length, guard: guard && { session: guard.session, terminal: guard.terminal }, ...(name ? { name } : {}) };
 }
 

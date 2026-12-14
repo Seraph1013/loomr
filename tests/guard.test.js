@@ -1,9 +1,9 @@
 import { test, expect } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
-import { hook, verdict, bashTargets, bareHcSend, install, asksHuman, isOrchestrator, customNames, guardedTerminals, markerOf, nameTerminal, HOOK_MATCHER, BRIEF_MATCHER } from "../cli/guard.js";
+import { hook, verdict, bashTargets, bareHcSend, install, asksHuman, isOrchestrator, preToolUse, installAgent, uninstall, AGENT_HOOKS, customNames, guardedTerminals, markerOf, nameTerminal, HOOK_MATCHER, BRIEF_MATCHER } from "../cli/guard.js";
 
 const box = () => {
   const home = mkdtempSync(join(tmpdir(), "guard-home-"));
@@ -252,6 +252,12 @@ test("compiled binary: non-lead pass path median < 15ms", async () => {
   const blocked = Bun.spawnSync([bin, "guard"], { stdin: input, env });
   expect(blocked.exitCode).toBe(2);
   expect(blocked.stderr.toString()).toContain("loomr post");
+  const as = (agent, input, e = hcEnv) => { const r = Bun.spawnSync([bin, "guard", "check", "--agent", agent], { stdin: Buffer.from(input), env: e }); return [r.exitCode, r.stdout.toString(), r.stderr.toString()]; };
+  const inputs = { agy: agy(b, ...agyEdits(b)[0]), codex: codex(b, ...codexEdits[0]) };
+  for (const a of ["agy", "codex"]) expect(as(a, inputs[a])).toEqual([0, "", ""]);
+  await cli(b, ["guard", "on"], "", { HC_TERMINAL_ID: "t7" });
+  expect(as("agy", inputs.agy)).toEqual([0, expect.stringContaining('{"decision":"deny","reason":"A lead session does not edit repo code'), ""]);
+  expect(as("codex", inputs.codex)).toEqual([2, "", expect.stringContaining("loomr post")]);
 }, 60000);
 
 const start = (b, extra = {}) => JSON.stringify({ session_id: "S1", cwd: b.repo, hook_event_name: "SessionStart", source: "compact", ...extra });
@@ -319,4 +325,122 @@ test("a custom name outlives guard on, /clear and guard off, and never arms or d
   writeFileSync(markerOf(b.feed, "t5"), "junk");
   nameTerminal(b.feed, "t5", "Odd");
   expect([isOrchestrator(b.feed, "t5"), names()]).toEqual([true, { t5: "Odd" }]);
+});
+
+// AGY and Codex payloads as agy 1.5.30 and codex-cli 0.172.0 send them.
+const agy = (b, name, args, extra = {}) => JSON.stringify({ toolCall: { id: "c1", name, args }, conversationId: "A1", rootConversationId: "A1", cwd: b.repo, hookEventName: "PreToolUse", workspacePaths: [b.repo], ...extra });
+const codex = (b, tool_name, command, extra = {}) => JSON.stringify({ session_id: "X1", turn_id: "u1", cwd: b.repo, hook_event_name: "PreToolUse", model: "m", permission_mode: "default", tool_name, tool_input: { command }, tool_use_id: "c1", ...extra });
+const patch = (...lines) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+const agyEdits = (b) => [["edit_file", { Path: join(b.repo, "cli/a.js"), Target: "a", Replacement: "b" }], ["write_file", { Path: join(b.repo, "src/x.ts"), Content: "x" }], ...writes.map((CommandLine) => ["run_command", { CommandLine, WaitMsBeforeAsync: 500 }])];
+const codexEdits = [
+  ["apply_patch", patch("*** Update File: src/a.js", "@@", "-a", "+b")], ["apply_patch", patch("*** Add File: src/b.js", "+x")], ["apply_patch", patch("*** Delete File: src/a.js")],
+  ["apply_patch", patch("*** Update File: notes.md", "*** Move to: src/c.js", "@@", "-a", "+b")], ["apply_patch", patch("*** Update File: notes.md", "@@", "-a", "+b", "*** Update File: src/a.js", "@@", "-a", "+b")],
+  ["Bash", "apply_patch <<'EOF'\n" + patch("*** Add File: src/b.js", "+x") + "\nEOF"], ...writes.map((c) => ["Bash", c]),
+];
+const CHECKS = [["guard", "check"], ["guard", "check", "--agent"], ["guard", "--agent"]];
+
+test("AGY: an armed lead's edit_file, write_file and shell writes are denied by JSON on stdout, exit 0; nobody else gets a byte", async () => {
+  const b = box(), at = { HC_TERMINAL_ID: "t42" };
+  const check = (input, env = at, args = ["guard", "check", "--agent", "agy"]) => cli(b, args, input, env);
+  for (const [n, a] of agyEdits(b)) expect(await check(agy(b, n, a))).toEqual({ code: 0, out: "", err: "" });
+  await cli(b, ["guard", "on"], "", at);
+  for (const [n, a] of agyEdits(b)) for (const c of CHECKS) {
+    const r = await check(agy(b, n, a), at, c.at(-1) === "--agent" ? [...c, "agy"] : c), said = JSON.parse(r.out);
+    expect([n, r.code, said.decision]).toEqual([n, 0, "deny"]);
+    expect(said.reason).toContain("loomr post");
+  }
+  // an AGY subagent shares the terminal and is held too; another terminal, or none, is not
+  expect((await check(agy(b, ...agyEdits(b)[0], { conversationId: "A2" }))).out).toContain("deny");
+  for (const env of [{ HC_TERMINAL_ID: "t43" }, {}]) expect((await check(agy(b, ...agyEdits(b)[0]), env)).out).toBe("");
+  const ok = [...duties, "hc send t1 rebase onto main"].map((CommandLine) => ["run_command", { CommandLine }]);
+  for (const [n, a] of [...ok, ["write_file", { Path: join(b.repo, "PLAN.md") }], ["write_file", { Path: "/tmp/elsewhere/a.js" }], ["read_file", { Path: join(b.repo, "cli/a.js") }], ["edit_file", {}], ["edit_file", undefined]]) expect([a, await check(agy(b, n, a))]).toEqual([a, { code: 0, out: "", err: "" }]);
+  for (const junk of ["", "{", "null", "[]", "{}"]) expect(await check(junk)).toEqual({ code: 0, out: "", err: "" });
+  await cli(b, ["guard", "off"], "", at);
+  expect((await check(agy(b, ...agyEdits(b)[0]))).out).toBe("");
+});
+
+test("Codex: an armed lead's apply_patch and shell writes exit 2 with the reason; nobody else is stopped", async () => {
+  const b = box(), at = { HC_TERMINAL_ID: "t42" };
+  const check = (input, env = at, args = ["guard", "check", "--agent", "codex"]) => cli(b, args, input, env);
+  for (const [n, c] of codexEdits) expect(await check(codex(b, n, c))).toEqual({ code: 0, out: "", err: "" });
+  await cli(b, ["guard", "on"], "", at);
+  for (const [n, c] of codexEdits) for (const args of CHECKS) {
+    const r = await check(codex(b, n, c), at, args.at(-1) === "--agent" ? [...args, "codex"] : args);
+    expect([c, r.code, r.out]).toEqual([c, 2, ""]);
+    expect(r.err).toContain("loomr post");
+  }
+  expect((await check(codex(b, ...codexEdits[0]), { HC_TERMINAL_ID: "t43" })).code).toBe(0);
+  // patch text is data: a doc whose content names a patch header, or a command that only quotes one, edits no code
+  for (const [n, c] of [...duties.map((d) => ["Bash", d]), ["Bash", "hc send t1 rebase onto main"], ["apply_patch", patch("*** Update File: PLAN.md", "@@", "+*** Add File: src/b.js")], ["Bash", "loomr post --body - <<'EOF'\n" + patch("*** Add File: src/b.js", "+x") + "\nEOF"], ["apply_patch", undefined]])
+    expect([c, (await check(codex(b, n, c))).code]).toEqual([c, 0]);
+});
+
+test("Codex's shared background server: its env names another terminal, so only the session's own id arms the hook there", async () => {
+  const b = box(), at = { HC_TERMINAL_ID: "t42" }, input = codex(b, ...codexEdits[0]);
+  await cli(b, ["guard", "on"], "", at);
+  expect(preToolUse(input, b.feed, b.home, at, "codex", () => false)?.agy).toBe(false);
+  expect(preToolUse(input, b.feed, b.home, at, "codex", () => true)).toBeNull();
+  // the real process tree: a program called codex runs the hook, as the server or as the terminal's own process
+  const fake = join(b.home, "codex"), env = { ...at, PATH: process.env.PATH, HOME: b.home, FEED_FILE: b.feed };
+  writeFileSync(fake, '#!/bin/sh\nsh -c \'"$0" "$@"; exit $?\' "$BUN" "$FEED" guard --agent codex\nexit $?\n');
+  chmodSync(fake, 0o755);
+  const under = (...args) => Bun.spawnSync([fake, ...args], { stdin: Buffer.from(input), env: { ...env, BUN: process.execPath, FEED: join(import.meta.dir, "../cli/feed.js") } }).exitCode;
+  expect(under("app-server", "--listen", "unix://")).toBe(0);
+  expect(under("--no-daemon", "-c", "x=1", "read /bin/codex app-server")).toBe(2);
+  await cli(b, ["guard", "on", "--session", "X1"]);
+  expect(under("app-server", "--listen", "unix://")).toBe(2);
+});
+
+test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's own stay byte for byte, positions too", async () => {
+  const b = box(), j = (x) => JSON.stringify(x, null, 2) + "\n", bin = b.home + "/.local/bin/loomr";
+  const ag = join(b.home, ".gemini/config/hooks.json"), cx = join(b.home, ".codex/hooks.json"), real = join(b.home, "dotfiles-hooks.json");
+  mkdirSync(join(b.home, ".gemini/config"), { recursive: true });
+  mkdirSync(join(b.home, ".codex"));
+  const mine = (c) => ({ hooks: [{ type: "command", command: c }] });
+  const agUser = j({ "user-hook": { enabled: false, PreToolUse: [{ matcher: "*", ...mine("user-agy") }] } }), cxUser = j({ hooks: { PreToolUse: [{ matcher: "Bash", ...mine("user-codex") }], Stop: [mine("user-stop")] } }).trimEnd();
+  writeFileSync(ag, agUser);
+  writeFileSync(real, cxUser, { mode: 0o600 });
+  symlinkSync(real, cx);
+  const first = await cli(b, ["guard", "install"]);
+  expect(first.out).toContain("installed PreToolUse loomr guard in " + ag + "\n");
+  expect(first.out).toContain("installed PreToolUse loomr guard in " + cx + "\n");
+  expect(first.out).toContain("only after you trust it");
+  const entry = (a) => ({ matcher: AGENT_HOOKS[a].matcher, hooks: [{ type: "command", command: bin + " guard --agent " + a, timeout: 5 }] });
+  expect(JSON.parse(readFileSync(ag, "utf8"))).toEqual({ ...JSON.parse(agUser), "loomr-guard": { PreToolUse: [entry("agy")] } });
+  expect(JSON.parse(readFileSync(cx, "utf8")).hooks).toEqual({ PreToolUse: [{ matcher: "Bash", ...mine("user-codex") }, entry("codex")], Stop: [mine("user-stop")] });
+  expect([lstatSync(cx).isSymbolicLink(), statSync(real).mode & 0o777]).toEqual([true, 0o600]);
+  const texts = () => [ag, cx].map((p) => readFileSync(p, "utf8")), installed = texts();
+  const again = await cli(b, ["guard", "install"]);
+  expect(again.out).not.toMatch(/installed|trust/);
+  expect(texts()).toEqual(installed);
+  // an older entry is renewed where it stands: the user hook after it keeps its index, hence its trust
+  const old = join(b.home, "old.json"), after = { matcher: "x", ...mine("later") };
+  writeFileSync(old, j({ hooks: { PreToolUse: [{ matcher: "Bash", ...mine("/old/loomr guard --agent codex") }, after] } }));
+  expect(installAgent(old, bin, "codex")).toBe(true);
+  expect(JSON.parse(readFileSync(old, "utf8")).hooks.PreToolUse).toEqual([entry("codex"), after]);
+  const dry = await cli(b, ["guard", "uninstall", "--dry-run"]);
+  for (const a of ["agy", "codex"]) expect(dry.out).toContain("would  unhook PreToolUse: " + bin + " guard --agent " + a);
+  expect(texts()).toEqual(installed);
+  expect((await cli(b, ["guard", "uninstall"])).code).toBe(0);
+  expect(texts()).toEqual([agUser, cxUser]);
+  expect(lstatSync(cx).isSymbolicLink()).toBe(true);
+});
+
+test("guard install: no file is made for a CLI that is not here, a file loomr made goes with it, broken JSON is left alone and the rest done", async () => {
+  const b = box(), ag = join(b.home, ".gemini/config/hooks.json"), cx = join(b.home, "cx/hooks.json"), env = { CODEX_HOME: join(b.home, "cx") };
+  await cli(b, ["guard", "install"], "", env);
+  expect([existsSync(join(b.home, ".gemini")), existsSync(join(b.home, "cx"))]).toEqual([false, false]);
+  mkdirSync(join(b.home, ".gemini/config"), { recursive: true });
+  mkdirSync(join(b.home, "cx"));
+  await cli(b, ["guard", "install"], "", env);
+  expect([existsSync(ag), existsSync(cx)]).toEqual([true, true]);
+  await cli(b, ["guard", "uninstall"], "", env);
+  expect([existsSync(ag), existsSync(cx)]).toEqual([false, false]);
+  writeFileSync(ag, "{ not json");
+  for (const sub of ["install", "uninstall"]) {
+    const r = await cli(b, ["guard", sub], "", env);
+    expect([r.code, readFileSync(ag, "utf8"), existsSync(cx)]).toEqual([1, "{ not json", sub === "install"]);
+    expect(r.err).toContain("refuse: " + ag + " is not valid JSON, left untouched");
+  }
+  expect(uninstall(ag.replace("hooks", "none"), { key: "loomr-guard", drop: true })).toEqual([]);
 });

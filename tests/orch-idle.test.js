@@ -6,7 +6,7 @@ import { run } from "../cli/feed.js";
 import { nudgeIdle, nudgeText, serve, DAY_MS } from "../cli/serve.js";
 import { customNames, nameTerminal, setRole, markerOf } from "../cli/guard.js";
 import { AGENTS as LAUNCH_AGENTS } from "../cli/launch.js";
-import { ORCH_AGENTS, orchPlan } from "../cli/orch.js";
+import { AGY_SETTINGS, ORCH_AGENTS, ORCH_ROLE, orchPlan } from "../cli/orch.js";
 
 const HOUR = 3600e3, BASE = Date.parse("2026-12-01T12:00:00Z");
 const tmp = () => mkdtempSync(join(tmpdir(), "orch-idle-"));
@@ -44,10 +44,10 @@ test("lead --print-cmd defaults to agy -i with role + L0 brief, no --model, no g
   expect(r.code).toBe(0);
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "agy", cwd: repoDir, repo: "alpha", cmd: "agy", guard: null });
-  expect(plan.args).toHaveLength(2);
-  expect(plan.args[0]).toBe("-i");
-  expect(plan.args[1]).toContain("Loomr lead for repo alpha");
-  expect(plan.args[1]).toContain("L0 brief · alpha");
+  expect(plan.args).toHaveLength(4);
+  expect(plan.args.slice(0, 3)).toEqual(["--settings", AGY_SETTINGS, "-i"]);
+  expect(plan.args[3]).toContain("Loomr lead for repo alpha");
+  expect(plan.args[3]).toContain("L0 brief · alpha");
   expect(plan.args).not.toContain("--model");
   expect(plan.args).not.toContain("--disallowedTools");
   expect(existsSync(dirname(file) + "/orchestrators")).toBe(false);
@@ -109,25 +109,25 @@ test("lead --agent pi --print-cmd: pi is a first-class lead, prompt as its one p
 
 test("orchPlan codex: the prompt is its one positional, --model becomes -m", () => {
   const plan = (model) => { const { cmd, args } = orchPlan({ agent: "codex", model, repo: "alpha", cwd: "/u/alpha", brief: "L0 brief · alpha\n" }); return [cmd, ...args]; };
-  const prompt = plan(null)[1];
+  const prompt = plan(null).at(-1), role = ["codex", "--no-daemon", "-c", "developer_instructions=" + JSON.stringify(ORCH_ROLE("alpha"))];
   expect(prompt).toContain("Loomr lead for repo alpha");
   expect(prompt).toContain("L0 brief · alpha");
-  expect(plan(null)).toEqual(["codex", prompt]);
-  expect(plan("gpt-x")).toEqual(["codex", "-m", "gpt-x", prompt]);
+  expect(plan(null)).toEqual([...role, prompt]);
+  expect(plan("gpt-x")).toEqual([...role, "-m", "gpt-x", prompt]);
 });
 
 test("lead --agent codex --print-cmd: role + L0 brief as the prompt, --model as -m, LOOMR_LEAD_AGENT=codex the same", async () => {
   const bare = JSON.parse((await lead(["--agent", "codex", "--print-cmd"])).r.out);
   expect(bare).toMatchObject({ agent: "codex", cmd: "codex", repo: "alpha", guard: null });
-  expect(bare.args).toHaveLength(1);
-  expect(bare.args[0]).toContain("Loomr lead for repo alpha");
-  expect(bare.args[0]).toContain("L0 brief · alpha");
+  expect(bare.args).toHaveLength(4);
+  expect(bare.args[3]).toContain("Loomr lead for repo alpha");
+  expect(bare.args[3]).toContain("L0 brief · alpha");
   const { r } = await lead(["--model", "gpt-x", "--print-cmd"], { HC_TERMINAL_ID: "t42", LOOMR_LEAD_AGENT: "codex" });
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "codex", cmd: "codex", guard: { session: "t42", terminal: "t42" } });
-  expect(plan.args).toHaveLength(3);
-  expect(plan.args.slice(0, 2)).toEqual(["-m", "gpt-x"]);
-  expect(plan.args[2]).toContain("L0 brief · alpha");
+  expect(plan.args).toHaveLength(6);
+  expect(plan.args.slice(3, 5)).toEqual(["-m", "gpt-x"]);
+  expect(plan.args[5]).toContain("L0 brief · alpha");
 });
 
 test("dispatch --launch --agent pi: launch AGENTS builds pi [--model m] <prompt>", () => {
@@ -140,9 +140,9 @@ test("lead --agent agy --model gemini-4-neon-xhigh --print-cmd builds a clean ag
   const { r } = await lead(["--agent", "agy", "--model", "gemini-4-neon-xhigh", "--print-cmd"], { HC_TERMINAL_ID: "t42" });
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "agy", cmd: "agy", repo: "alpha" });
-  expect(plan.args).toHaveLength(4);
-  expect(plan.args.slice(0, 3)).toEqual(["--model", "gemini-4-neon-xhigh", "-i"]);
-  expect(plan.args[3]).toContain("L0 brief · alpha");
+  expect(plan.args).toHaveLength(6);
+  expect(plan.args.slice(2, 5)).toEqual(["--model", "gemini-4-neon-xhigh", "-i"]);
+  expect(plan.args[5]).toContain("L0 brief · alpha");
   expect(plan.args).not.toContain("--disallowedTools");
 });
 

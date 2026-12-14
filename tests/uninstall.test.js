@@ -15,7 +15,7 @@ const j2 = (v) => JSON.stringify(v, null, 2) + "\n";
 const write = (p, text) => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, text); };
 
 // Every entry under the given roots, symlinks not followed: path → D | L:target | F:content.
-function snapshot(home, roots = [".claude", ".agents", ".config", ".local", "Library/LaunchAgents"]) {
+function snapshot(home, roots = [".claude", ".codex", ".gemini", ".agents", ".config", ".local", "Library/LaunchAgents"]) {
   const out = {};
   const walk = (rel) => {
     const abs = join(home, rel), st = lstatSync(abs);
@@ -47,6 +47,8 @@ function seedUser(b) {
     PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "user-pre" }] }],
     Stop: [{ hooks: [{ type: "command", command: "user-stop" }] }],
   } }));
+  write(join(b.home, ".gemini/config/hooks.json"), j2({ "user-hook": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "user-agy" }] }] } }));
+  write(join(b.home, ".codex/hooks.json"), j2({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "user-codex" }] }] } }));
   write(join(b.home, ".claude/skills/mine/SKILL.md"), "mine\n");
   symlinkSync("/elsewhere/skills/theirs", join(b.home, ".claude/skills/theirs"));
   mkdirSync(join(b.home, ".agents/skills"), { recursive: true });
@@ -68,6 +70,8 @@ const LINKS = [".local/bin/loomr", ".local/bin/loom", ".local/bin/feed", ".claud
   ...["spec01", "glass", "linear-light", "linear-dark"].map((t) => ".config/herdr-app/themes/" + t + ".json")];
 const hooksOf = (home) => JSON.parse(readFileSync(join(home, ".claude/settings.json"), "utf8")).hooks;
 const loomrHooks = (home) => Object.values(hooksOf(home) ?? {}).flat().flatMap((e) => e.hooks).filter((h) => /loomr guard/.test(h.command));
+
+const AGENT_FILES = [[".gemini/config/hooks.json", "loomr guard --agent agy", "user-agy"], [".codex/hooks.json", "loomr guard --agent codex", "user-codex"]];
 
 let b, baseline, installed, outs = {};
 beforeAll(() => {
@@ -98,6 +102,7 @@ test("install.sh in the sandbox put every artifact in place (the fixture uninsta
   expect(installed[".config/herdr-app/flockbook/bin/flockbook-modfeed"]).toStartWith("F:");
   expect(installed[".config/herdr-app/layouts/loomr.json"]).toBe("L:" + join(b.src, "layouts/loomr.json"));
   expect(loomrHooks(b.home).map((h) => h.command)).toEqual(["guard", "guard stop", "guard brief"].map((s) => b.home + "/.local/bin/loomr " + s));
+  for (const [p, a, user] of AGENT_FILES) for (const s of [a, user]) expect([p, s, installed[p].split(s).length]).toEqual([p, s, 2]);
   expect(Object.keys(JSON.parse(readFileSync(join(b.herdr, "keys.json"), "utf8")))).toEqual(["global", "layout:flockbook", "layout:loomr-flockbook", "layout:loomr"]);
   expect(existsSync(join(b.src, "bin/loomr"))).toBe(true);
 });
@@ -123,7 +128,7 @@ test("--dry-run lists every item and changes nothing", () => {
   expect(snapshot(b.home)).toEqual(installed);
   expect(existsSync(b.log)).toBe(false);
   for (const l of LINKS) expect([l, r.out.includes("would  unlink " + join(b.home, l))]).toEqual([l, true]);
-  for (const s of ["would  remove " + b.herdr + "/mods/loomr-flockbook", "would  bootout gui/", "would  unhook PreToolUse: ", "would  unhook Stop: ", "would  unhook SessionStart: ",
+  for (const s of ["would  remove " + b.herdr + "/mods/loomr-flockbook", "would  bootout gui/", "would  unhook PreToolUse: ", "would  unhook Stop: ", "would  unhook SessionStart: ", ...AGENT_FILES.map(([p, a]) => a + " in " + join(b.home, p)),
     "would  drop keys.json: layout:loomr", "would  drop keys.json: layout:loomr-flockbook", "would  drop shared.json: layout loomr → flockbook", "keep   " + b.src + "/.state", "dry run done: nothing was changed"]) expect(r.out).toContain(s);
   expect(r.out).not.toContain("mods/flockbook ");
   expect(r.out).not.toContain("mods/my-mod");

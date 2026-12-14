@@ -135,7 +135,10 @@ for mod in "$src"/mods/spec01-*; do
   link "$mod" "$dst/mods/$(basename "$mod")"
 done
 
-"$src/bin/loomr" guard install
+# The lead guard hooks: Claude Code's settings.json, and AGY's and Codex's hooks.json where those CLIs have run. One that is
+# not valid JSON is left alone; the rest of the install goes on and the script exits 1.
+guard=0
+"$src/bin/loomr" guard install || guard=1
 
 for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
   [ -d "$target" ] || continue
@@ -151,3 +154,4 @@ for target in "$HOME/.claude/skills" "$HOME/.agents/skills"; do
     link "$skill" "$target/$(basename "$skill")"
   done
 done
+exit "$guard"

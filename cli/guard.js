@@ -1,8 +1,14 @@
-import { existsSync, mkdirSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 
 export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash";
 export const BRIEF_MATCHER = "compact|clear";
+// The PreToolUse hook of the other leads' CLIs: the file's top-level key it lives under and the tools it matches.
+// AGY groups hooks by name, so the key is the owner mark; Codex has Claude's shape, where the command is the mark.
+export const AGENT_HOOKS = {
+  agy: { key: "loomr-guard", matcher: "edit_file|write_file|run_command" },
+  codex: { key: "hooks", matcher: "apply_patch|Bash" },
+};
 export const STOP_WINDOW_MS = 600_000;
 export const STOP_REASON = "You asked the human in chat, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<context>\" first, then stop.";
 const CODE = new Set("js mjs cjs jsx ts mts cts tsx py rb go rs java kt kts swift c h cc cpp hpp m mm cs php sh bash zsh fish sql vue svelte css scss sass less html lua dart scala ex exs zig ipynb json jsonc yaml yml toml".split(" "));
@@ -153,12 +159,28 @@ export function bareHcSend(command) {
   return false;
 }
 
+// The files an apply_patch envelope touches; its content lines start with "+", "-" or " ", so they never match.
+const patchTargets = (patch) => [...patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]);
+const shellTargets = (command) => [...bashTargets(command), ...(command.includes("*** Begin Patch") && shellCommands(command).some((w) => w[0] === "apply_patch") ? patchTargets(command) : [])];
+
+// Claude's tools, then AGY's (edit_file, write_file, run_command) and Codex's (apply_patch; its shell is also Bash).
+function targets(tool, ti) {
+  const str = (x) => (typeof x === "string" && x ? [x] : []);
+  switch (tool) {
+    case "Edit": case "Write": case "MultiEdit": return str(ti.file_path);
+    case "NotebookEdit": return str(ti.notebook_path);
+    case "edit_file": case "write_file": return str(ti.Path);
+    case "apply_patch": return str(ti.command).flatMap(patchTargets);
+    case "Bash": return str(ti.command).flatMap(shellTargets);
+    case "run_command": return str(ti.CommandLine).flatMap(shellTargets);
+    default: return [];
+  }
+}
+
 export function verdict(input, home) {
-  const tool = input.tool_name, ti = input.tool_input ?? {}, cwd = input.cwd || "/";
+  const tool = input.tool_name, cwd = input.cwd || "/";
   const abs = (p) => resolve(cwd, p.startsWith("~/") ? home + p.slice(1) : p);
-  const hits = (tool === "Edit" || tool === "Write" || tool === "MultiEdit") && ti.file_path ? [ti.file_path]
-    : tool === "NotebookEdit" && ti.notebook_path ? [ti.notebook_path]
-    : tool === "Bash" && typeof ti.command === "string" ? bashTargets(ti.command) : [];
+  const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
   return path ? "A lead session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
 }
@@ -180,6 +202,34 @@ export function envelopeVerdict(text, env = {}) {
 }
 
 export const hook = (text, feedFile, home, env = {}) => { const e = envelopeVerdict(text, env); if (e) return e; const i = armed(text, feedFile, env); return i && verdict(i, home); };
+
+// Codex serves most sessions from one background `codex app-server`, whose env is that of the terminal it was first
+// started in: a hook running under it says nothing about the session's own terminal. The nearest codex above us tells.
+export function inCodexServer(pid = process.ppid) {
+  for (let i = 0; i < 16 && pid > 1; i++) {
+    const row = Bun.spawnSync(["ps", "-ww", "-o", "ppid=,command=", "-p", String(pid)]).stdout.toString().match(/^\s*(\d+)\s+(.*)/);
+    if (!row) return true;   // unknown: an ordinary session is never refused on a guess
+    const codex = row[2].match(/^(?:.*?\/)?codex(?: (\S+)|$)/);
+    if (codex) return codex[1] === "app-server";
+    pid = Number(row[1]);
+  }
+  return false;
+}
+
+// `loomr guard` as any CLI's PreToolUse hook: null lets the call through, else {reason, agy}. AGY names the call in
+// `toolCall` and is refused by JSON on stdout (it ignores a non-zero exit); Claude and Codex by exit 2. For AGY and Codex
+// only an armed lead is ever refused, its subagents included: the envelope gate stays with Claude.
+export function preToolUse(text, feedFile, home, env = {}, agent = null, shared = inCodexServer) {
+  let input = null;
+  try { input = JSON.parse(text); } catch {}
+  const call = input?.toolCall, agy = Boolean(call) || agent === "agy";
+  if (!agy && agent !== "codex") { const reason = hook(text, feedFile, home, env); return reason && { reason, agy }; }
+  if (!input) return null;
+  const on = (...keys) => keys.some((k) => isOrchestrator(feedFile, k));
+  if (!on(input.session_id, input.conversationId, input.rootConversationId) && !(on(env.HC_TERMINAL_ID, env.REX_BLOCK) && (agy || !shared()))) return null;
+  const reason = verdict(agy ? { tool_name: call?.name, tool_input: call?.args, cwd: input.cwd } : input, home);
+  return reason && { reason, agy };
+}
 
 export async function stopHook(text, feedFile, env, now, load) {
   const input = armed(text, feedFile, env);
@@ -227,21 +277,41 @@ export function setRole(feedFile, session, on, meta = {}) {
   return true;
 }
 
-// The exact inverse of install: drops only the hooks whose command ends in "loomr guard", "loomr guard stop" or
-// "loomr guard brief", then the entries and events that held nothing else (and hooks itself if it ends up empty).
-// Every other hook, matcher, key and order is kept. No file, or no loomr hook: nothing written. Bad JSON throws, untouched.
-const OURS = /\bloomr guard( stop| brief)?$/;
-export function uninstall(settingsPath, { dryRun = false } = {}) {
-  let text;
-  try { text = readFileSync(settingsPath, "utf8"); } catch (err) { if (err.code === "ENOENT") return []; throw err; }
-  const settings = JSON.parse(text), hooks = settings?.hooks, removed = [];
-  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return [];
+// A hooks file as {text, json}; a missing one is {text: null, json: {}}. Anything but a JSON object throws.
+function readHooks(path) {
+  let text = null;
+  try { text = readFileSync(path, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
+  const json = text === null ? {} : JSON.parse(text);
+  if (!isObject(json)) throw new Error("not a JSON object");
+  return { text, json };
+}
+const isObject = (x) => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+// Writes through a symlink, keeps the file's mode and its missing final newline; false when nothing would change.
+function writeHooks(path, { text, json }) {
+  const next = JSON.stringify(json, null, 2) + (text === null || text.endsWith("\n") ? "\n" : "");
+  if (next === text) return false;
+  mkdirSync(dirname(path), { recursive: true });
+  const real = text === null ? path : realpathSync(path), tmp = real + ".loomr.tmp";
+  writeFileSync(tmp, next, text === null ? {} : { mode: statSync(real).mode & 0o777 });
+  renameSync(tmp, real);
+  return true;
+}
+
+// The exact inverse of install and installAgent: drops only the hooks whose command ends in "loomr guard", "loomr guard
+// stop", "loomr guard brief" or "loomr guard --agent agy|codex", then the entries and events that held nothing else (and
+// `key` itself if it ends up empty). Every other hook, matcher, key and order is kept. No file, or no loomr hook: nothing
+// written. Bad JSON throws, untouched. `drop` removes a file left with nothing in it.
+const OURS = /\bloomr guard( stop| brief| --agent (agy|codex))?$/;
+const isOurs = (h) => OURS.test(String(h?.command ?? "").trim());
+export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = false } = {}) {
+  const doc = readHooks(settingsPath), hooks = doc.json[key], removed = [];
+  if (!isObject(hooks)) return [];
   for (const [event, list] of Object.entries(hooks)) {
     if (!Array.isArray(list)) continue;
     const kept = [];
     let changed = false;
     for (const e of list) {
-      const hs = Array.isArray(e?.hooks) ? e.hooks : null, mine = hs?.filter((h) => OURS.test(String(h?.command ?? "").trim())) ?? [];
+      const hs = Array.isArray(e?.hooks) ? e.hooks : null, mine = hs?.filter(isOurs) ?? [];
       if (!mine.length) { kept.push(e); continue; }
       changed = true;
       removed.push(...mine.map((h) => event + ": " + h.command));
@@ -252,16 +322,15 @@ export function uninstall(settingsPath, { dryRun = false } = {}) {
     if (kept.length) hooks[event] = kept; else delete hooks[event];
   }
   if (!removed.length || dryRun) return removed;
-  if (!Object.keys(hooks).length) delete settings.hooks;
-  writeFileSync(settingsPath + ".loomr.tmp", JSON.stringify(settings, null, 2) + "\n");
-  renameSync(settingsPath + ".loomr.tmp", settingsPath);
+  // Under loomr's own name a lone `enabled` flag is no hook either.
+  if (key === "hooks" ? !Object.keys(hooks).length : !Object.values(hooks).some(Array.isArray)) delete doc.json[key];
+  if (drop && !Object.keys(doc.json).length) rmSync(settingsPath, { force: true });
+  else writeHooks(settingsPath, doc);
   return removed;
 }
 
 export function install(settingsPath, bin) {
-  let text = "{}";
-  try { text = readFileSync(settingsPath, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
-  const settings = JSON.parse(text);
+  const doc = readHooks(settingsPath), settings = doc.json;
   settings.hooks ??= {};
   for (const [event, sub, extra, timeout] of [["PreToolUse", "guard", { matcher: HOOK_MATCHER }, 5], ["Stop", "guard stop", {}, 5], ["SessionStart", "guard brief", { matcher: BRIEF_MATCHER }, 10]]) {
     const ours = new RegExp("\\bloomr " + sub + "$");
@@ -269,10 +338,30 @@ export function install(settingsPath, bin) {
     kept.push({ ...extra, hooks: [{ type: "command", command: bin + " " + sub, timeout }] });
     settings.hooks[event] = kept;
   }
-  const next = JSON.stringify(settings, null, 2) + "\n";
-  if (next === text) return false;
-  mkdirSync(dirname(settingsPath), { recursive: true });
-  writeFileSync(settingsPath + ".loomr.tmp", next);
-  renameSync(settingsPath + ".loomr.tmp", settingsPath);
-  return true;
+  return writeHooks(settingsPath, doc);
+}
+
+// The AGY or Codex PreToolUse hook. An older loomr entry is rewritten where it stands and a new one goes last: Codex
+// keeps its trust in a hook by position, so moving an entry would switch off the user's own hooks.
+export function installAgent(path, bin, agent) {
+  const doc = readHooks(path), { key, matcher } = AGENT_HOOKS[agent];
+  const hooks = (doc.json[key] ??= {}), list = isObject(hooks) ? (hooks.PreToolUse ??= []) : null;
+  if (!Array.isArray(list)) throw new Error("unexpected " + key);
+  const handler = { type: "command", command: `${bin} guard --agent ${agent}`, timeout: 5 };
+  const mine = list.find((e) => Array.isArray(e?.hooks) && e.hooks.some(isOurs));
+  if (!mine) list.push({ matcher, hooks: [handler] });
+  else {
+    if (mine.hooks.every(isOurs)) mine.matcher = matcher;
+    mine.hooks = mine.hooks.map((h) => (isOurs(h) ? handler : h));
+  }
+  return writeHooks(path, doc);
+}
+
+// Where each CLI on this machine reads its user hooks; a CLI that has never run here has no entry.
+export function agentHookFiles(home, env = {}) {
+  const codex = env.CODEX_HOME || home + "/.codex", gemini = home + "/.gemini";
+  return [
+    ...([gemini + "/config", gemini + "/antigravity-cli"].some((d) => existsSync(d)) ? [{ agent: "agy", path: gemini + "/config/hooks.json" }] : []),
+    ...(existsSync(codex) ? [{ agent: "codex", path: codex + "/hooks.json" }] : []),
+  ];
 }
