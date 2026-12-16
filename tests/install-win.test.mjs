@@ -466,7 +466,10 @@ wtest("install.ps1 refuses to overwrite a non-Loomr file in BinDir or layouts, a
     expect(r.code).not.toBe(0);
     expect(r.all).toContain("exists and is not recorded in " + join(c.herdr, ".loomr-manifest.json"));
     expect(readFileSync(userLayout, "utf8")).toBe("USER LAYOUT\n");
-    // Refusal happened before any layout copy.
+    // Pre-flight refusal leaves zero partial side effects (no BinDir aliases, no paths.json, no mods, no layouts, no manifest).
+    expect(existsSync(join(c.binDir, "loomr.exe"))).toBe(false);
+    expect(existsSync(join(c.herdr, "loomr", "paths.json"))).toBe(false);
+    expect(existsSync(join(c.herdr, "mods", "loomr"))).toBe(false);
     expect(existsSync(join(c.herdr, "layouts", "glass.json"))).toBe(false);
     expect(existsSync(join(c.herdr, ".loomr-manifest.json"))).toBe(false);
     rmSync(c.root, { recursive: true, force: true });
@@ -714,4 +717,60 @@ wtest("install.ps1 falls back loomr.json theme to Herdr built-ins without Flockb
   const lay2 = readJson(join(c2.herdr, "layouts", "loomr.json"));
   expect(lay2.theme).toEqual({ light: "flockbook-light", dark: "flockbook" });
   rmSync(c2.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("pre-existing unowned non-core layouts/themes (glass.json) are kept across install & uninstall while core loomr.json conflicts still refuse", () => {
+  // 1) Pre-existing unowned layouts/glass.json and themes/glass.json: kept untouched, omitted from manifest, install succeeds, uninstall preserves them.
+  const c = makeSandbox({ flockbook: false });
+  const userGlassLayout = join(c.herdr, "layouts", "glass.json");
+  const userGlassTheme = join(c.herdr, "themes", "glass.json");
+  const origLayout = '{"id":"user-glass-layout","custom":true}\n';
+  const origTheme = '{"name":"user-glass-theme","custom":true}\n';
+  write(userGlassLayout, origLayout);
+  write(userGlassTheme, origTheme);
+
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  expect(ins.all).toContain("keep   " + userGlassLayout + " (existing file not owned by loomr)");
+  expect(ins.all).toContain("keep   " + userGlassTheme + " (existing file not owned by loomr)");
+  expect(readFileSync(userGlassLayout, "utf8")).toBe(origLayout);
+  expect(readFileSync(userGlassTheme, "utf8")).toBe(origTheme);
+
+  // Core loomr.json and other non-conflicting files were installed normally.
+  const coreLayout = join(c.herdr, "layouts", "loomr.json");
+  expect(existsSync(coreLayout)).toBe(true);
+  expect(existsSync(join(c.herdr, "layouts", "spec01.json"))).toBe(true);
+  expect(existsSync(join(c.herdr, "themes", "spec01.json"))).toBe(true);
+
+  const manifest = readJson(join(c.herdr, ".loomr-manifest.json"));
+  expect(manifest.files["layouts/glass.json"]).toBeUndefined();
+  expect(manifest.files["themes/glass.json"]).toBeUndefined();
+  expect(manifest.files["layouts/loomr.json"]).toBe(sha(coreLayout));
+  expect(manifest.files["layouts/spec01.json"]).toBe(sha(join(c.herdr, "layouts", "spec01.json")));
+
+  // Re-install remains idempotent and keeps both unowned glass.json files untouched.
+  const ins2 = install(c, ["-SkipModfeed"]);
+  expect(ins2.code).toBe(0);
+  expect(readFileSync(userGlassLayout, "utf8")).toBe(origLayout);
+  expect(readFileSync(userGlassTheme, "utf8")).toBe(origTheme);
+
+  // Modified core layouts/loomr.json still refuses on re-install without overwriting user edits.
+  const editedCore = readFileSync(coreLayout, "utf8") + "\n";
+  write(coreLayout, editedCore);
+  const insMod = install(c, ["-SkipModfeed"]);
+  expect(insMod.code).not.toBe(0);
+  expect(insMod.all).toContain("was modified since install.ps1 wrote it");
+  expect(readFileSync(coreLayout, "utf8")).toBe(editedCore);
+
+  // Restore core layout so uninstall removes owned files cleanly while preserving both user glass.json files.
+  write(coreLayout, editedCore.slice(0, -1));
+  const un = uninstall(c);
+  expect(un.code).toBe(0);
+  expect(existsSync(coreLayout)).toBe(false);
+  expect(existsSync(join(c.herdr, "layouts", "spec01.json"))).toBe(false);
+  expect(existsSync(userGlassLayout)).toBe(true);
+  expect(existsSync(userGlassTheme)).toBe(true);
+  expect(readFileSync(userGlassLayout, "utf8")).toBe(origLayout);
+  expect(readFileSync(userGlassTheme, "utf8")).toBe(origTheme);
+  rmSync(c.root, { recursive: true, force: true });
 }, 180_000);

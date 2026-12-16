@@ -260,6 +260,70 @@ if ($pathsExisting) {
   }
 }
 
+# Pre-flight conflict checks BEFORE building binaries or modifying any target directory, so a refusal leaves
+# zero partial install side effects.
+$binManifest = Join-Path $binDir ".loomr-bin-manifest.json"
+$knownBinFiles = @{}
+if (Test-Path -LiteralPath $binManifest -PathType Leaf) {
+  try {
+    $doc = [System.IO.File]::ReadAllText($binManifest) | ConvertFrom-Json
+    if ($doc -and ($doc.PSObject.Properties.Name -contains "files") -and $doc.files) {
+      foreach ($prop in $doc.files.PSObject.Properties) { $knownBinFiles[$prop.Name] = [string]$prop.Value }
+    }
+  } catch { $knownBinFiles = @{} }
+}
+foreach ($alias in @("loomr.exe", "loom.exe", "feed.exe")) {
+  $dest = Join-Path $binDir $alias
+  $existing = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+  if (-not $existing) { continue }
+  if ($existing.PSIsContainer) { Refuse "$dest exists and is not a file" }
+  if (-not $knownBinFiles.ContainsKey($alias)) {
+    Refuse "$dest exists and is not recorded in $binManifest (move it away, or install somewhere else with -BinDir)"
+  }
+}
+
+$preModsDir = Join-Path $dst "mods"
+$preSrcModsDir = Join-Path $src "mods"
+if (Test-Path -LiteralPath (Join-Path $modSrc "main.js") -PathType Leaf) {
+  $preLoomrMod = Join-Path $preModsDir "loomr"
+  $preModInfo = Get-Reparse $preLoomrMod
+  if ($preModInfo -and (-not $preModInfo.IsReparse -or $preModInfo.LinkType -ne "Junction")) {
+    Refuse "$preLoomrMod exists and is not a junction (move it away and run install.ps1 again)"
+  }
+}
+if (Test-Path -LiteralPath $preSrcModsDir -PathType Container) {
+  foreach ($mod in @(Get-ChildItem -LiteralPath $preSrcModsDir -Directory | Where-Object { $_.Name -like "spec01-*" } | Sort-Object Name)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $mod.FullName "main.js") -PathType Leaf)) { continue }
+    $preDestMod = Join-Path $preModsDir $mod.Name
+    $preModInfo = Get-Reparse $preDestMod
+    if ($preModInfo -and (-not $preModInfo.IsReparse -or $preModInfo.LinkType -ne "Junction")) {
+      Refuse "$preDestMod exists and is not a junction (move it away and run install.ps1 again)"
+    }
+  }
+}
+
+$coreLayoutRels = @("layouts/loomr.json")
+if (Test-Path -LiteralPath (Join-Path $dst "mods\flockbook\main.js") -PathType Leaf) {
+  $coreLayoutRels += "layouts/loomr-flockbook.json"
+}
+foreach ($coreRel in $coreLayoutRels) {
+  $coreName = ($coreRel -split '/')[1]
+  $coreSrc = Join-Path (Join-Path $src "layouts") $coreName
+  if (-not (Test-Path -LiteralPath $coreSrc -PathType Leaf)) { continue }
+  if ($coreName -eq "loomr.json" -and -not (Test-Path -LiteralPath (Join-Path $modSrc "main.js") -PathType Leaf)) { continue }
+  $coreDst = Join-Path (Join-Path $dst "layouts") $coreName
+  $coreExisting = Get-Item -LiteralPath $coreDst -Force -ErrorAction SilentlyContinue
+  if (-not $coreExisting) { continue }
+  if ($coreExisting.PSIsContainer) { Refuse "$coreDst exists and is not a file" }
+  if (-not $manifestFiles.ContainsKey($coreRel)) {
+    Refuse "$coreDst exists and is not recorded in $manifestPath"
+  }
+  $wantCoreSha = [string]$manifestFiles[$coreRel]
+  if (-not $wantCoreSha -or ((Get-Sha256 $coreDst) -ne $wantCoreSha.ToLowerInvariant())) {
+    Refuse "$coreDst was modified since install.ps1 wrote it (move it away and run install.ps1 again)"
+  }
+}
+
 # ---- 1. flockbook-modfeed.exe: the chat helper, before anything else is changed ---------------------------------
 
 $helperDir = Join-Path $dst "flockbook\bin"
@@ -507,28 +571,6 @@ foreach ($alias in @("loom.exe", "feed.exe")) {
   Say "linked" "$aliasPath -> $loomrExe"
 }
 
-$binManifest = Join-Path $binDir ".loomr-bin-manifest.json"
-$knownBinFiles = @{}
-if (Test-Path -LiteralPath $binManifest -PathType Leaf) {
-  try {
-    $doc = [System.IO.File]::ReadAllText($binManifest) | ConvertFrom-Json
-    if ($doc -and ($doc.PSObject.Properties.Name -contains "files") -and $doc.files) {
-      foreach ($prop in $doc.files.PSObject.Properties) { $knownBinFiles[$prop.Name] = [string]$prop.Value }
-    }
-  } catch { $knownBinFiles = @{} }
-}
-
-# Pre-check every alias before touching any of them: never overwrite a user binary that is not in the manifest.
-foreach ($alias in @("loomr.exe", "loom.exe", "feed.exe")) {
-  $dest = Join-Path $binDir $alias
-  $existing = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
-  if (-not $existing) { continue }
-  if ($existing.PSIsContainer) { Refuse "$dest exists and is not a file" }
-  if (-not $knownBinFiles.ContainsKey($alias)) {
-    Refuse "$dest exists and is not recorded in $binManifest (move it away, or install somewhere else with -BinDir)"
-  }
-}
-
 New-Dir $binDir
 foreach ($alias in @("loomr.exe", "loom.exe", "feed.exe")) {
   $dest = Join-Path $binDir $alias
@@ -684,8 +726,10 @@ if ($hasLoomrMod) {
   }
 }
 
-# layouts/themes: copied (not linked) on Windows so no admin or Developer Mode is needed. Refuse to overwrite
-# any file not recorded in .loomr-manifest.json.
+# layouts/themes: copied (not linked) on Windows so no admin or Developer Mode is needed.
+# Core Loomr layouts (layouts/loomr.json, layouts/loomr-flockbook.json) refuse if unowned or modified;
+# non-core layouts/themes (such as upstream/user layouts/glass.json or themes/glass.json) are kept untouched,
+# omitted from the manifest when unowned, and install proceeds cleanly for the remaining files.
 $filePlan = @()
 foreach ($kind in @("layouts", "themes")) {
   $kindSrc = Join-Path $src $kind
@@ -695,18 +739,42 @@ foreach ($kind in @("layouts", "themes")) {
     if ($f.Name -eq "loomr.json" -and -not (Test-Path -LiteralPath (Join-Path $dst "mods\loomr") -PathType Container)) { continue }
     $rel = $kind + "/" + $f.Name
     $dest = Join-Path (Join-Path $dst $kind) $f.Name
-    $filePlan += [pscustomobject]@{ Rel = $rel; Src = $f.FullName; Dst = $dest }
+    $isCore = ($rel -eq "layouts/loomr.json" -or $rel -eq "layouts/loomr-flockbook.json")
+    $filePlan += [pscustomobject]@{ Rel = $rel; Src = $f.FullName; Dst = $dest; IsCore = $isCore }
   }
 }
 foreach ($p in $filePlan) {
+  if (-not $p.IsCore) { continue }
   $existing = Get-Item -LiteralPath $p.Dst -Force -ErrorAction SilentlyContinue
   if (-not $existing) { continue }
   if ($existing.PSIsContainer) { Refuse "$($p.Dst) exists and is not a file" }
   if (-not $manifestFiles.ContainsKey($p.Rel)) {
     Refuse "$($p.Dst) exists and is not recorded in $manifestPath"
   }
+  $wantSha = [string]$manifestFiles[$p.Rel]
+  if (-not $wantSha -or ((Get-Sha256 $p.Dst) -ne $wantSha.ToLowerInvariant())) {
+    Refuse "$($p.Dst) was modified since install.ps1 wrote it (move it away and run install.ps1 again)"
+  }
 }
 foreach ($p in $filePlan) {
+  if (-not $p.IsCore) {
+    $existing = Get-Item -LiteralPath $p.Dst -Force -ErrorAction SilentlyContinue
+    if ($existing) {
+      if ($existing.PSIsContainer) {
+        Say "keep" "$($p.Dst) (existing directory not owned by loomr)"
+        continue
+      }
+      if (-not $manifestFiles.ContainsKey($p.Rel)) {
+        Say "keep" "$($p.Dst) (existing file not owned by loomr)"
+        continue
+      }
+      $wantSha = [string]$manifestFiles[$p.Rel]
+      if (-not $wantSha -or ((Get-Sha256 $p.Dst) -ne $wantSha.ToLowerInvariant())) {
+        Say "keep" "$($p.Dst) (modified since install)"
+        continue
+      }
+    }
+  }
   New-Dir (Split-Path -Parent $p.Dst)
   try { Copy-Item -LiteralPath $p.Src -Destination $p.Dst -Force -ErrorAction Stop }
   catch { Refuse "cannot copy $($p.Src) to $($p.Dst): $($_.Exception.Message)" }
