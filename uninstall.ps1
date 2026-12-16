@@ -4,7 +4,7 @@
 # does not point into a Loomr checkout (or the Loomr mod) is kept.
 #
 #   -DryRun         print every item it would remove or restore, change nothing
-#   -PurgeState     also delete <repo>/.state, <repo>/bin (loomr.exe, loom.exe, feed.exe, temp builds) and the
+#   -PurgeState     also delete <repo>/.state, manifest-recorded <repo>/bin build artifacts and the
 #                   Herdr data/ + shared.json state of Loomr's mods. Without it .state is kept.
 #   -HerdrAppHome   Herdr app home (default: HERDR_APP_HOME or %USERPROFILE%\.config\herdr-app)
 #   -BinDir         where install.ps1 put loomr.exe/loom.exe/feed.exe (default: LOOMR_BIN_DIR or %USERPROFILE%\.local\bin)
@@ -107,6 +107,23 @@ $manifest = $null
 if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
   try { $manifest = [System.IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json }
   catch { Say "skip" "$manifestPath`: not valid JSON, ignored"; $manifest = $null }
+}
+
+$recordedPathsPath = $null
+$recordedPathsSha = $null
+if ($manifest) {
+  if (($manifest.PSObject.Properties.Name -contains "pathsJson") -and $manifest.pathsJson) {
+    $pj = $manifest.pathsJson
+    if ($pj -is [string]) {
+      $recordedPathsPath = [string]$pj
+    } else {
+      if (($pj.PSObject.Properties.Name -contains "path") -and $pj.path) { $recordedPathsPath = [string]$pj.path }
+      if (($pj.PSObject.Properties.Name -contains "sha256") -and $pj.sha256) { $recordedPathsSha = [string]$pj.sha256 }
+    }
+  }
+  if (-not $recordedPathsSha -and ($manifest.PSObject.Properties.Name -contains "pathsJsonSha256") -and $manifest.pathsJsonSha256) {
+    $recordedPathsSha = [string]$manifest.pathsJsonSha256
+  }
 }
 
 $allowedRoots = @(
@@ -286,14 +303,30 @@ if (Test-Path -LiteralPath $mark -PathType Leaf) {
 
 $pathsFile = Join-Path $dst "loomr\paths.json"
 if (Test-Path -LiteralPath $pathsFile -PathType Leaf) {
-  if ($script:dry) { Say "would" "remove $pathsFile" }
-  else { Remove-Item -LiteralPath $pathsFile -Force -ErrorAction Stop; Say "remove" "$pathsFile" }
-  if (-not $script:dry) {
-    try {
-      $pathsDir = Split-Path -Parent $pathsFile
-      if ([System.IO.Directory]::Exists($pathsDir) -and @(Get-ChildItem -LiteralPath $pathsDir -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($pathsDir, $false) }
-    } catch { }
+  $pathsOwned = ($recordedPathsPath -and ((Normalize-Path $recordedPathsPath) -eq (Normalize-Path $pathsFile)))
+  $pathsShaNow = $null
+  if (-not $pathsOwned) {
+    Say "keep" "$pathsFile (not recorded in $manifestPath)"
+  } elseif (-not $recordedPathsSha) {
+    Say "keep" "$pathsFile (no recorded sha256 in $manifestPath)"
+  } else {
+    try { $pathsShaNow = Get-Sha256 $pathsFile } catch { Say "keep" "$pathsFile (cannot read: $($_.Exception.Message))" }
+    if ($pathsShaNow -and $pathsShaNow -eq $recordedPathsSha.ToLowerInvariant()) {
+      if ($script:dry) { Say "would" "remove $pathsFile" }
+      else {
+        Remove-Item -LiteralPath $pathsFile -Force -ErrorAction Stop
+        Say "remove" "$pathsFile"
+        try {
+          $pathsDir = Split-Path -Parent $pathsFile
+          if ([System.IO.Directory]::Exists($pathsDir) -and @(Get-ChildItem -LiteralPath $pathsDir -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($pathsDir, $false) }
+        } catch { }
+      }
+    } elseif ($pathsShaNow) {
+      Say "keep" "$pathsFile (modified since install)"
+    }
   }
+} elseif (Test-Path -LiteralPath $pathsFile) {
+  Say "keep" "$pathsFile (not a file)"
 }
 
 # Layouts and themes: only files recorded in .loomr-manifest.json AND still matching the recorded SHA-256.
@@ -369,6 +402,7 @@ if (Test-Path -LiteralPath $dst -PathType Container) {
 
 $binManifest = Join-Path $binDir ".loomr-bin-manifest.json"
 $recordedBin = @{}
+$recordedBinTarget = $null
 $haveBinManifest = Test-Path -LiteralPath $binManifest -PathType Leaf
 if ($haveBinManifest) {
   try {
@@ -376,6 +410,7 @@ if ($haveBinManifest) {
     if ($doc -and ($doc.PSObject.Properties.Name -contains "files") -and $doc.files) {
       foreach ($prop in $doc.files.PSObject.Properties) { $recordedBin[$prop.Name] = [string]$prop.Value }
     }
+    if ($doc -and ($doc.PSObject.Properties.Name -contains "target") -and $doc.target) { $recordedBinTarget = [string]$doc.target }
   } catch { Say "skip" "$binManifest`: not valid JSON, left untouched" }
 }
 $binNames = New-Object System.Collections.Generic.List[string]
@@ -408,12 +443,35 @@ if ($PurgeState) {
   $stateDir = Join-Path $src ".state"
   if (Test-Path -LiteralPath $stateDir) { Remove-RealDir $stateDir }
   $srcBin = Join-Path $src "bin"
+  $builtBins = @{}
+  $builtBinsRecorded = $false
+  if ($manifest -and ($manifest.PSObject.Properties.Name -contains "builtBins") -and $manifest.builtBins) {
+    $builtBinsRecorded = $true
+    foreach ($prop in $manifest.builtBins.PSObject.Properties) {
+      $n = [string]$prop.Name
+      if (-not $n -or $n -match '[\\/]' -or $n -match '^\.\.?$') { continue }
+      $builtBins[$n] = [string]$prop.Value
+    }
+  }
   if (Test-Path -LiteralPath $srcBin -PathType Container) {
     foreach ($f in @(Get-ChildItem -LiteralPath $srcBin -File -Force -ErrorAction SilentlyContinue)) {
-      if ($f.Name -match '^(loomr.*|loom|feed)\.exe$') {
-        if ($script:dry) { Say "would" "remove $($f.FullName)" }
-        else { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Say "remove" "$($f.FullName)" }
+      $wantSha = $null
+      $owned = $false
+      if ($builtBins.ContainsKey($f.Name)) {
+        $wantSha = [string]$builtBins[$f.Name]
+        $owned = $true
+      } elseif (-not $builtBinsRecorded -and $f.Name -eq "loomr.exe" -and $recordedBin.ContainsKey("loomr.exe") -and $recordedBinTarget -and ((Normalize-Path $recordedBinTarget) -eq (Normalize-Path $f.FullName))) {
+        # Older manifests had no builtBins: migrate by matching only the exact loomr.exe target and hash.
+        $wantSha = [string]$recordedBin["loomr.exe"]
+        $owned = $true
       }
+      if (-not $owned) { Say "keep" "$($f.FullName) (not recorded in builtBins)"; continue }
+      if (-not $wantSha) { Say "keep" "$($f.FullName) (no recorded sha256)"; continue }
+      $haveSha = $null
+      try { $haveSha = Get-Sha256 $f.FullName } catch { Say "keep" "$($f.FullName) (cannot read: $($_.Exception.Message))"; continue }
+      if ($haveSha -ne $wantSha.ToLowerInvariant()) { Say "keep" "$($f.FullName) (modified since install)"; continue }
+      if ($script:dry) { Say "would" "remove $($f.FullName)" }
+      else { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Say "remove" "$($f.FullName)" }
     }
     if (-not $script:dry) {
       try {

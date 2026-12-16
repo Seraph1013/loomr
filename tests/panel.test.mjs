@@ -122,7 +122,7 @@ test("badge click focuses the pane showing the terminal, else the agent, else pe
   ]);
 });
 
-test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", { skip: process.platform === "win32" && "real feed CLI is POSIX-only in this branch" }, async () => {
+test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.jsonl"), FEED_LIVE: "", FEED_AUTHOR: "test" };
   const cli = fileURLToPath(new URL("../cli/feed.js", import.meta.url));
@@ -194,7 +194,7 @@ test("a blocked card's options are its answers, the recommended one marked; a cl
   assert.deepEqual(calls, [["send", "--raw", "t9", "B"], ["reply", "b", "--kind", "reply", "--role", "human", "B"]]);
 });
 
-test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", { skip: process.platform === "win32" && "real feed CLI is POSIX-only in this branch" }, async () => {
+test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-opt-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.jsonl"), FEED_LIVE: "", FEED_AUTHOR: "test" };
   const cli = fileURLToPath(new URL("../cli/feed.js", import.meta.url));

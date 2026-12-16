@@ -206,6 +206,60 @@ if (-not $bun) {
 }
 if (-not $bun) { Refuse "bun is required to build bin/loomr.exe (install from https://bun.sh)" }
 
+# ---- manifest and paths.json ownership: read the prior manifest before changing anything --------------------------
+
+$manifestPath = Join-Path $dst ".loomr-manifest.json"
+$manifestFiles = @{}
+$oldPathsJsonPath = $null
+$oldPathsJsonSha = $null
+if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+  try {
+    $oldManifest = [System.IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
+    if ($oldManifest) {
+      if (($oldManifest.PSObject.Properties.Name -contains "files") -and $oldManifest.files) {
+        foreach ($prop in $oldManifest.files.PSObject.Properties) { $manifestFiles[$prop.Name] = [string]$prop.Value }
+      }
+      if (($oldManifest.PSObject.Properties.Name -contains "pathsJson") -and $oldManifest.pathsJson) {
+        $pj = $oldManifest.pathsJson
+        if ($pj -is [string]) {
+          $oldPathsJsonPath = [string]$pj
+        } else {
+          if (($pj.PSObject.Properties.Name -contains "path") -and $pj.path) { $oldPathsJsonPath = [string]$pj.path }
+          if (($pj.PSObject.Properties.Name -contains "sha256") -and $pj.sha256) { $oldPathsJsonSha = [string]$pj.sha256 }
+        }
+      }
+      if (-not $oldPathsJsonSha -and ($oldManifest.PSObject.Properties.Name -contains "pathsJsonSha256") -and $oldManifest.pathsJsonSha256) {
+        $oldPathsJsonSha = [string]$oldManifest.pathsJsonSha256
+      }
+    }
+  } catch {
+    Say "skip" "$manifestPath`: not valid JSON, ignored"
+    $manifestFiles = @{}
+    $oldPathsJsonPath = $null
+    $oldPathsJsonSha = $null
+  }
+}
+
+# paths.json: lets the Herdr GUI find loomr.exe even when its PATH has not picked up <BinDir> yet.
+# Refuse to overwrite a pre-existing file that is not manifest-owned and unmodified since install.
+$pathsDir = Join-Path $dst "loomr"
+$pathsFile = Join-Path $pathsDir "paths.json"
+$pathsExisting = Get-Item -LiteralPath $pathsFile -Force -ErrorAction SilentlyContinue
+if ($pathsExisting) {
+  if ($pathsExisting.PSIsContainer) { Refuse "$pathsFile exists and is not a file" }
+  $pathsRecorded = ($oldPathsJsonPath -and ((Normalize-Path $oldPathsJsonPath) -eq (Normalize-Path $pathsFile)))
+  if (-not $pathsRecorded) {
+    Refuse "$pathsFile exists and is not recorded in $manifestPath (move it away and run install.ps1 again)"
+  }
+  if (-not $oldPathsJsonSha) {
+    Refuse "$pathsFile is recorded in $manifestPath without a sha256 (move it away and run install.ps1 again)"
+  }
+  $pathsCurrentSha = Get-Sha256 $pathsFile
+  if ($pathsCurrentSha -ne $oldPathsJsonSha.ToLowerInvariant()) {
+    Refuse "$pathsFile was modified since install.ps1 wrote it (move it away and run install.ps1 again)"
+  }
+}
+
 # ---- 1. flockbook-modfeed.exe: the chat helper, before anything else is changed ---------------------------------
 
 $helperDir = Join-Path $dst "flockbook\bin"
@@ -444,9 +498,12 @@ Move-Atomic $tmpExe $loomrExe
 $loomrSha = Get-Sha256 $loomrExe
 Say "built" $loomrExe
 
+$builtBins = [ordered]@{}
+$builtBins["loomr.exe"] = $loomrSha
 foreach ($alias in @("loom.exe", "feed.exe")) {
   $aliasPath = Join-Path $srcBin $alias
   Install-HardlinkOrCopy $loomrExe $aliasPath
+  $builtBins[$alias] = Get-Sha256 $aliasPath
   Say "linked" "$aliasPath -> $loomrExe"
 }
 
@@ -489,15 +546,13 @@ $binManifestObj = [pscustomobject][ordered]@{
 }
 Write-TextAtomic $binManifest ((ConvertTo-Json $binManifestObj -Depth 5) + "`n")
 
-# paths.json: lets the Herdr GUI find loomr.exe even when its PATH has not picked up <BinDir> yet.
-$pathsDir = Join-Path $dst "loomr"
-$pathsFile = Join-Path $pathsDir "paths.json"
 $pathsObj = [pscustomobject][ordered]@{
   loomr = (Join-Path $binDir "loomr.exe")
   state = (Join-Path $src ".state")
 }
 New-Dir $pathsDir
 Write-TextAtomic $pathsFile ((ConvertTo-Json $pathsObj -Depth 5) + "`n")
+$pathsSha = Get-Sha256 $pathsFile
 Say "wrote" $pathsFile
 
 if (-not $NoPathEdit) {
@@ -537,20 +592,6 @@ New-Dir $dst
 New-Dir $dstLayouts
 New-Dir $dstThemes
 New-Dir $modsDir
-
-$manifestPath = Join-Path $dst ".loomr-manifest.json"
-$manifestFiles = @{}
-if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-  try {
-    $oldManifest = [System.IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
-    if ($oldManifest -and ($oldManifest.PSObject.Properties.Name -contains "files") -and $oldManifest.files) {
-      foreach ($prop in $oldManifest.files.PSObject.Properties) { $manifestFiles[$prop.Name] = [string]$prop.Value }
-    }
-  } catch {
-    Say "skip" "$manifestPath`: not valid JSON, ignored"
-    $manifestFiles = @{}
-  }
-}
 
 # Prune stale spec01-* junctions left over from mods that no longer exist in this checkout.
 $srcModsDir = Join-Path $src "mods"
@@ -680,6 +721,8 @@ $manifestObj = [pscustomobject][ordered]@{
   mods = @($modsLinked.ToArray())
   files = [pscustomobject]$manifestFileEntries
   pathsJson = $pathsFile
+  pathsJsonSha256 = $pathsSha
+  builtBins = [pscustomobject]$builtBins
 }
 Write-TextAtomic $manifestPath ((ConvertTo-Json $manifestObj -Depth 10) + "`n")
 

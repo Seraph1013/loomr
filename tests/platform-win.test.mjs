@@ -63,11 +63,47 @@ test("parseNpmCmdShim and resolveWinSpawn expand .cmd shims to node + script wit
       "\"%_prog%\" \"%dp0%\\node_modules\\foo\\cli.js\" %*",
       "",
     ].join("\r\n"));
-    const args = ["foo", "line one\nline two", "--x"];
+    // A real npm global shim layout (as generated for pi, codex, etc.) with node.exe present and absent.
+    writeFileSync(join(dir, "pi.cmd"), [
+      "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+      "IF EXIST \"%dp0%\\node.exe\" (", "  SET \"_prog=%dp0%\\node.exe\"", ") ELSE (", "  SET \"_prog=node\"", ")", "",
+      "endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\foo\\cli.js\" %*", "",
+    ].join("\r\n"));
+    // Extensionless node bin target with a shebang, as shipped by @factory/cli for droid.
+    mkdirSync(join(dir, "node_modules", "@factory", "cli", "bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "@factory", "cli", "bin", "droid"), "#!/usr/bin/env node\nconsole.log(1);\n");
+    writeFileSync(join(dir, "droid.cmd"), [
+      "@ECHO off", "SETLOCAL", "SET \"_prog=node\"",
+      "\"%_prog%\"  \"%dp0%\\node_modules\\@factory\\cli\\bin\\droid\" %*", "",
+    ].join("\r\n"));
+    const hostile = ["line one\nline two", "a&b|c>d", "%PATH%", "quote \"x\""];
+    const args = ["foo", ...hostile, "--x"];
     expect(parseNpmCmdShim(join(dir, "foo.cmd"), env)).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "foo", "cli.js")]);
-    expect(resolveWinSpawn(args, env)).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "foo", "cli.js"), "line one\nline two", "--x"]);
+    expect(resolveWinSpawn(args, env)).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "foo", "cli.js"), ...hostile, "--x"]);
+    const pi = resolveWinSpawn(["pi", ...hostile], env);
+    expect(pi).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "foo", "cli.js"), ...hostile]);
+    expect(pi).not.toContain("cmd.exe");
+    expect(resolveWinSpawn(["droid", "exec", "a&b"], env)).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "@factory", "cli", "bin", "droid"), "exec", "a&b"]);
+    // A .cmd whose own text is not a recognized shim can still unwrap a standard npm .ps1 sibling referencing JS.
+    writeFileSync(join(dir, "psonly.cmd"), "@echo off\r\nrem opaque wrapper\r\n");
+    writeFileSync(join(dir, "psonly.ps1"), [
+      "#!/usr/bin/env pwsh", "$basedir=Split-Path $MyInvocation.MyCommand.Definition -Parent", "$exe=\"\"",
+      "if (Test-Path \"$basedir/node$exe\") {", "  & \"$basedir/node$exe\"  \"$basedir/node_modules/foo/cli.js\" $args", "}",
+      "",
+    ].join("\r\n"));
+    expect(resolveWinSpawn(["psonly", "x&y"], env)).toEqual([join(dir, "node.exe"), join(dir, "node_modules", "foo", "cli.js"), "x&y"]);
+    // Any other .cmd/.bat is rejected with an actionable error and never falls back to a shell.
     writeFileSync(join(dir, "raw.bat"), "@echo off\r\n");
-    expect(resolveWinSpawn(["raw", "a b"], env)).toEqual(["cmd.exe", "/d", "/s", "/c", join(dir, "raw.bat"), "a b"]);
+    writeFileSync(join(dir, "opaque.cmd"), "@echo off\r\necho opaque\r\n");
+    for (const [name, arg] of [["raw", "a b"], ["opaque", "a&b\nnext"]]) {
+      let err = null, result = null;
+      try { result = resolveWinSpawn([name, arg], env); } catch (e) { err = e; }
+      expect(result).toBeNull();
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain("Unsupported Windows batch entrypoint");
+      expect(err.message).toContain(".exe or Node/npm shim");
+      expect(err.message).not.toMatch(/cmd\.exe/i);
+    }
   } else {
     expect(resolveWinSpawn(["foo", "a"], env)).toEqual(["foo", "a"]);
     expect(parseNpmCmdShim(join(dir, "missing.cmd"), env)).toBeNull();

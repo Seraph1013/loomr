@@ -13,7 +13,7 @@ const REPO = join(import.meta.dir, "..");
 const ON_WIN = process.platform === "win32";
 const wtest = ON_WIN ? test : test.skip;
 const BUN_EXE = process.env.LOOMR_TEST_BUN || process.execPath;
-const PS51 = process.env.LOOMR_TEST_PS || join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const PS51 = process.env.LOOMR_TEST_PS ? (Bun.which(process.env.LOOMR_TEST_PS) || process.env.LOOMR_TEST_PS) : join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
 const j2 = (v) => JSON.stringify(v, null, 2) + "\n";
 const write = (p, text) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text); };
@@ -311,7 +311,17 @@ wtest("re-running install.ps1 is idempotent (exit 0) and leaves the same files",
   expect(install2.code).toBe(0);
   expect(install2.all).toMatch(/ok\s+.*flockbook-modfeed\.exe/);
   expect(readFileSync(join(s.herdr, "keys.json"), "utf8")).toBe(keysAfterInstall1);
-  expect(readFileSync(join(s.herdr, ".loomr-manifest.json"), "utf8")).toBe(manifestAfterInstall1);
+  // Compiled binaries are not byte-reproducible, so builtBins hashes track the fresh build in each manifest.
+  const m1 = JSON.parse(manifestAfterInstall1);
+  const m2 = readJson(join(s.herdr, ".loomr-manifest.json"));
+  expect(m2.builtBins).toEqual({
+    "loomr.exe": sha(join(s.src, "bin", "loomr.exe")),
+    "loom.exe": sha(join(s.src, "bin", "loom.exe")),
+    "feed.exe": sha(join(s.src, "bin", "feed.exe")),
+  });
+  expect(m2.pathsJsonSha256).toBe(sha(join(s.herdr, "loomr", "paths.json")));
+  const withoutBuiltBins = ({ builtBins, ...rest }) => rest;
+  expect(withoutBuiltBins(m2)).toEqual(withoutBuiltBins(m1));
   expect(readFileSync(join(s.home, ".claude", "settings.json"), "utf8")).toBe(settingsAfterInstall1);
   expect(readFileSync(join(s.herdr, "flockbook", "bin", ".loomr-installed"), "utf8")).toBe(markerAfterInstall1);
   // junctions still point at the checkout; targets untouched
@@ -387,17 +397,27 @@ wtest("uninstall.ps1 removes junctions without touching the checkout or the user
   expect(readFileSync(join(s.herdr, "data", "my-mod", "state.json")).equals(baselineBytes.userData)).toBe(true);
 }, 120_000);
 
-wtest("uninstall.ps1 -PurgeState removes .state, bin binaries and Loomr's Herdr data only", () => {
-  const r = uninstall(s, ["-PurgeState"]);
+wtest("uninstall.ps1 -PurgeState removes .state, manifest-recorded bin binaries and Loomr's Herdr data only", () => {
+  const c = makeSandbox();
+  const userData = readFileSync(join(c.herdr, "data", "my-mod", "state.json"));
+  const flockbookMain = readFileSync(join(c.herdr, "mods", "flockbook", "main.js"));
+  const userTheme = readFileSync(join(c.herdr, "themes", "mine.json"));
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  write(join(c.src, ".state", "feed-v2.jsonl"), "{\"thread\":\"t1\"}\n");
+  write(join(c.herdr, "data", "loomr", "state.json"), "{}\n");
+  write(join(c.herdr, "data", "spec01-panel", "state.json"), "{}\n");
+  const r = uninstall(c, ["-PurgeState"]);
   expect(r.code).toBe(0);
-  expect(existsSync(join(s.src, ".state"))).toBe(false);
-  expect(existsSync(join(s.src, "bin"))).toBe(false);
-  expect(existsSync(join(s.herdr, "data", "loomr"))).toBe(false);
-  expect(existsSync(join(s.herdr, "data", "spec01-panel"))).toBe(false);
-  expect(readFileSync(join(s.herdr, "data", "my-mod", "state.json")).equals(baselineBytes.userData)).toBe(true);
-  expect(readFileSync(join(s.herdr, "mods", "flockbook", "main.js")).equals(baselineBytes.flockbookMain)).toBe(true);
-  expect(readFileSync(join(s.herdr, "themes", "mine.json")).equals(baselineBytes.userTheme)).toBe(true);
-}, 120_000);
+  expect(existsSync(join(c.src, ".state"))).toBe(false);
+  expect(existsSync(join(c.src, "bin"))).toBe(false);
+  expect(existsSync(join(c.herdr, "data", "loomr"))).toBe(false);
+  expect(existsSync(join(c.herdr, "data", "spec01-panel"))).toBe(false);
+  expect(readFileSync(join(c.herdr, "data", "my-mod", "state.json")).equals(userData)).toBe(true);
+  expect(readFileSync(join(c.herdr, "mods", "flockbook", "main.js")).equals(flockbookMain)).toBe(true);
+  expect(readFileSync(join(c.herdr, "themes", "mine.json")).equals(userTheme)).toBe(true);
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
 
 wtest("uninstall.ps1 keeps flockbook-modfeed.exe when Flockbook's install.json exists, and keeps a helper without the Loomr mark", () => {
   const hb = join(s.herdr, "flockbook", "bin");
@@ -564,3 +584,106 @@ wtest("install.ps1 reports a broken user settings.json with exit 1 after finishi
   expect(isJunction(join(c.home, ".claude", "skills", "loomr"))).toBe(true);
   rmSync(c.root, { recursive: true, force: true });
 }, 120_000);
+
+wtest("install.ps1 refuses to overwrite a pre-existing unowned paths.json; uninstall.ps1 keeps it", () => {
+  const c = makeSandbox({ flockbook: false });
+  const pathsFile = join(c.herdr, "loomr", "paths.json");
+  const original = '{"user-owned":true}\n';
+  write(pathsFile, original);
+  const r = install(c, ["-SkipModfeed"]);
+  expect(r.code).not.toBe(0);
+  expect(r.all).toContain("refuse: " + pathsFile);
+  expect(r.all).toContain("exists and is not recorded in " + join(c.herdr, ".loomr-manifest.json"));
+  expect(readFileSync(pathsFile, "utf8")).toBe(original);
+  const u = uninstall(c);
+  expect(u.code).toBe(0);
+  expect(readFileSync(pathsFile, "utf8")).toBe(original);
+  expect(u.all).toContain("keep   " + pathsFile);
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("paths.json modified after install is kept by uninstall.ps1 and refused on re-install", () => {
+  const c = makeSandbox({ flockbook: false });
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  const pathsFile = join(c.herdr, "loomr", "paths.json");
+  expect(typeof readJson(pathsFile).loomr).toBe("string");
+  const manifest = readJson(join(c.herdr, ".loomr-manifest.json"));
+  expect(norm(manifest.pathsJson)).toBe(norm(pathsFile));
+  expect(manifest.pathsJsonSha256).toBe(sha(pathsFile));
+  const edited = JSON.stringify({ "user-edited": true }) + "\n";
+  writeFileSync(pathsFile, edited);
+  const again = install(c, ["-SkipModfeed"]);
+  expect(again.code).not.toBe(0);
+  expect(again.all).toContain("refuse: " + pathsFile);
+  expect(again.all).toContain("modified since install.ps1 wrote it");
+  expect(readFileSync(pathsFile, "utf8")).toBe(edited);
+  const u = uninstall(c);
+  expect(u.code).toBe(0);
+  expect(readFileSync(pathsFile, "utf8")).toBe(edited);
+  expect(u.all).toContain("keep   " + pathsFile);
+  expect(u.all).toContain("modified since install");
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("clean install records paths.json ownership and SHA-256; uninstall removes the unmodified file", () => {
+  const c = makeSandbox({ flockbook: false });
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  const pathsFile = join(c.herdr, "loomr", "paths.json");
+  const manifest = readJson(join(c.herdr, ".loomr-manifest.json"));
+  expect(norm(manifest.pathsJson)).toBe(norm(pathsFile));
+  expect(manifest.pathsJsonSha256).toBe(sha(pathsFile));
+  const u = uninstall(c);
+  expect(u.code).toBe(0);
+  expect(existsSync(pathsFile)).toBe(false);
+  expect(u.all).toContain("remove " + pathsFile);
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("-PurgeState keeps an unrelated bin\\loomr-backup.exe and reports keep while removing Loomr's own bin\\loomr.exe", () => {
+  const c = makeSandbox({ flockbook: false });
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  const srcBin = join(c.src, "bin");
+  const backup = join(srcBin, "loomr-backup.exe");
+  write(backup, "USER BACKUP BINARY\n");
+  const r = uninstall(c, ["-PurgeState"]);
+  expect(r.code).toBe(0);
+  expect(existsSync(join(srcBin, "loomr.exe"))).toBe(false);
+  expect(existsSync(join(srcBin, "loom.exe"))).toBe(false);
+  expect(existsSync(join(srcBin, "feed.exe"))).toBe(false);
+  expect(existsSync(join(srcBin, "loomr-backup.exe"))).toBe(true);
+  expect(readFileSync(backup, "utf8")).toBe("USER BACKUP BINARY\n");
+  expect(r.all).toContain("keep   " + backup);
+  expect(existsSync(srcBin)).toBe(true);
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("legacy manifest migration: -PurgeState removes only exact sha-matched loomr.exe and keeps unverified paths.json", () => {
+  const c = makeSandbox({ flockbook: false });
+  const ins = install(c, ["-SkipModfeed"]);
+  expect(ins.code).toBe(0);
+  const manifestPath = join(c.herdr, ".loomr-manifest.json");
+  const legacy = readJson(manifestPath);
+  delete legacy.builtBins;
+  delete legacy.pathsJsonSha256;
+  write(manifestPath, j2(legacy));
+  const srcBin = join(c.src, "bin");
+  const backup = join(srcBin, "loomr-backup.exe");
+  write(backup, "KEEP BACKUP\n");
+  const pathsFile = join(c.herdr, "loomr", "paths.json");
+  const r = uninstall(c, ["-PurgeState"]);
+  expect(r.code).toBe(0);
+  // Older manifests have no builtBins: only the exact loomr.exe recorded by the bin manifest target/hash goes.
+  expect(existsSync(join(srcBin, "loomr.exe"))).toBe(false);
+  expect(existsSync(join(srcBin, "loom.exe"))).toBe(true);
+  expect(existsSync(join(srcBin, "feed.exe"))).toBe(true);
+  expect(existsSync(backup)).toBe(true);
+  expect(readFileSync(backup, "utf8")).toBe("KEEP BACKUP\n");
+  expect(r.all).toContain("keep   " + backup);
+  // Legacy pathsJson is a path string with no sha256, so paths.json cannot be verified and is kept.
+  expect(existsSync(pathsFile)).toBe(true);
+  expect(r.all).toContain("keep   " + pathsFile);
+  rmSync(c.root, { recursive: true, force: true });
+}, 180_000);

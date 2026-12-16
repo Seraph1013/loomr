@@ -109,17 +109,61 @@ export function whichBin(name, env = process.env, { win = IS_WIN } = {}) {
   return null;
 }
 
-// Parse standard npm .cmd shim to [nodeExe, scriptPath, ...args] so multiline args bypass cmd.exe completely.
+function shimNodeExe(dir, env) {
+  const localNode = join(dir, "node.exe");
+  if (isFile(localNode)) return localNode;
+  return whichBin("node", env, { win: true }) || "node.exe";
+}
+
+// Turn a shim's referenced file into an argv prefix: a native exe runs directly, a JS script runs via node.
+function shimTargetPrefix(file, dir, env, { allowExtensionless = true } = {}) {
+  let st;
+  try { st = statSync(file); } catch { return null; }
+  if (!st.isFile()) return null;
+  const ext = extname(file).toLowerCase();
+  if (ext === ".exe" || ext === ".com") return [file];
+  if (ext === ".js" || ext === ".cjs" || ext === ".mjs") return [shimNodeExe(dir, env), file];
+  if (!ext && allowExtensionless) {
+    let head = "";
+    try { head = readFileSync(file, "utf8").slice(0, 256); } catch { return null; }
+    if (/^#![^\n]*\bnode\b/.test(head)) return [shimNodeExe(dir, env), file];
+  }
+  return null;
+}
+
+// Parse standard npm .cmd shims to an argv prefix so multiline args bypass any command shell completely.
 export function parseNpmCmdShim(cmdPath, env = process.env) {
   let text;
   try { text = readFileSync(cmdPath, "utf8"); } catch { return null; }
-  const m = /"%_prog%"\s+"%dp0%\\([^"]+\.(?:c?js|mjs))"/i.exec(text) || /"%~dp0\\([^"]+\.(?:c?js|mjs))"/i.exec(text);
-  if (!m) return null;
-  const dir = dirname(cmdPath), script = join(dir, m[1]);
-  if (!isFile(script)) return null;
-  const localNode = join(dir, "node.exe");
-  const nodeExe = isFile(localNode) ? localNode : (whichBin("node", env, { win: true }) || "node.exe");
-  return [nodeExe, script];
+  if (!/%\*/.test(text)) return null;
+  const dir = dirname(cmdPath);
+  for (const m of text.matchAll(/"[%]~?dp0%?[\\/]([^"]+)"/gi)) {
+    const raw = m[1];
+    if (["node", "node.exe"].includes(basename(raw).toLowerCase())) continue;
+    const prefix = shimTargetPrefix(join(dir, raw.replace(/\//g, "\\")), dir, env);
+    if (prefix) return prefix;
+  }
+  return null;
+}
+
+// Some npm shims ship a .ps1 sibling that still names the JS entry point; read it only to unwrap, never run it.
+function parseNpmPs1Shim(cmdPath, env = process.env) {
+  const ps1 = cmdPath.replace(/\.(cmd|bat)$/i, ".ps1");
+  if (ps1 === cmdPath) return null;
+  let text;
+  try { text = readFileSync(ps1, "utf8"); } catch { return null; }
+  if (!/\$basedir/i.test(text) || !/\$args/i.test(text) || !/\bnode\b/i.test(text)) return null;
+  const dir = dirname(cmdPath);
+  for (const m of text.matchAll(/["']\$basedir[\\/]([^"']+)["']/gi)) {
+    const raw = m[1];
+    if (raw.includes("$")) continue;
+    const rel = raw.replace(/[\\/]+/g, "\\");
+    if (["node", "node.exe"].includes(basename(rel).toLowerCase())) continue;
+    if (!/\.(?:c?js|mjs)$/i.test(rel)) continue;
+    const prefix = shimTargetPrefix(join(dir, rel), dir, env, { allowExtensionless: false });
+    if (prefix) return prefix;
+  }
+  return null;
 }
 
 export function resolveWinSpawn(argv, env = process.env, { win = IS_WIN } = {}) {
@@ -127,9 +171,9 @@ export function resolveWinSpawn(argv, env = process.env, { win = IS_WIN } = {}) 
   const [cmd, ...args] = argv;
   const hit = whichBin(cmd, env, { win: true }) || cmd;
   if (/\.(cmd|bat)$/i.test(hit)) {
-    const npm = parseNpmCmdShim(hit, env);
-    if (npm) return [...npm, ...args];
-    return ["cmd.exe", "/d", "/s", "/c", hit, ...args];
+    const shim = parseNpmCmdShim(hit, env) || parseNpmPs1Shim(hit, env);
+    if (shim) return [...shim, ...args];
+    throw new Error(`Unsupported Windows batch entrypoint "${hit}": refusing to spawn through a command shell; use a native .exe or Node/npm shim.`);
   }
   if (/\.ps1$/i.test(hit)) {
     const ps = whichBin("pwsh", env, { win: true }) || whichBin("powershell", env, { win: true }) || "powershell.exe";
