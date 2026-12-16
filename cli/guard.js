@@ -311,8 +311,8 @@ export function envelopeVerdict(text, env = {}) {
 
 export const hook = (text, feedFile, home, env = {}) => { const e = envelopeVerdict(text, env); if (e) return e; const i = armed(text, feedFile, env); return i && verdict(i, home); };
 
-function codexOnWinLine(line) {
-  const m = /(?:^|[\\/\s"'])codex(?:\.exe)?["']?(?:\s+(.*))?$/i.exec(String(line ?? "").trim());
+export function codexOnWinLine(line) {
+  const m = /(?:^|[\\/\s"'])codex(?:\.(?:exe|c?js|mjs))?["']?(?:\s+(.*))?$/i.exec(String(line ?? "").trim());
   if (!m) return null;
   const rest = m[1] ?? "", args = [];
   let w = null;

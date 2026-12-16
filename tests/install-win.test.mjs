@@ -264,7 +264,10 @@ wtest("fresh install builds bin\\loomr.exe, aliases, flanked helper, junctions, 
       if (f === "loomr-flockbook.json") continue;
       const dst = join(s.herdr, kind, f);
       expect([dst, existsSync(dst)]).toEqual([dst, true]);
-      expect([dst, readFileSync(dst)]).toEqual([dst, readFileSync(join(s.src, kind, f))]);
+      const expected = (kind === "layouts" && f === "loomr.json")
+        ? Buffer.from(readFileSync(join(s.src, kind, f), "utf8").replace(/"theme"\s*:\s*\{\s*"light"\s*:\s*"flockbook-light"\s*,\s*"dark"\s*:\s*"flockbook"\s*\}/, '"theme": { "light": "paper", "dark": "graphite" }'))
+        : readFileSync(join(s.src, kind, f));
+      expect([dst, readFileSync(dst)]).toEqual([dst, expected]);
     }
   }
   expect(existsSync(join(s.herdr, "layouts", "loomr-flockbook.json"))).toBe(false);
@@ -686,4 +689,29 @@ wtest("legacy manifest migration: -PurgeState removes only exact sha-matched loo
   expect(existsSync(pathsFile)).toBe(true);
   expect(r.all).toContain("keep   " + pathsFile);
   rmSync(c.root, { recursive: true, force: true });
+}, 180_000);
+
+wtest("install.ps1 falls back loomr.json theme to Herdr built-ins without Flockbook themes and keeps flockbook themes when present", () => {
+  // 1) Fresh install without Flockbook themes -> installed loomr.json uses paper/graphite and uninstalls cleanly
+  const c1 = makeSandbox({ flockbook: false });
+  const r1 = install(c1, ["-SkipModfeed"]);
+  expect(r1.code).toBe(0);
+  const lay1 = readJson(join(c1.herdr, "layouts", "loomr.json"));
+  expect(lay1.theme).toEqual({ light: "paper", dark: "graphite" });
+  const m1 = readJson(join(c1.herdr, ".loomr-manifest.json"));
+  expect(m1.files["layouts/loomr.json"]).toBe(sha(join(c1.herdr, "layouts", "loomr.json")));
+  expect(install(c1, ["-SkipModfeed"]).code).toBe(0);
+  expect(uninstall(c1).code).toBe(0);
+  expect(existsSync(join(c1.herdr, "layouts", "loomr.json"))).toBe(false);
+  rmSync(c1.root, { recursive: true, force: true });
+
+  // 2) Install with Flockbook themes present -> preserves flockbook-light / flockbook in installed loomr.json
+  const c2 = makeSandbox({ flockbook: true });
+  write(join(c2.herdr, "themes", "flockbook.json"), '{"name":"flockbook"}\n');
+  write(join(c2.herdr, "themes", "flockbook-light.json"), '{"name":"flockbook-light"}\n');
+  const r2 = install(c2, ["-SkipModfeed"]);
+  expect(r2.code).toBe(0);
+  const lay2 = readJson(join(c2.herdr, "layouts", "loomr.json"));
+  expect(lay2.theme).toEqual({ light: "flockbook-light", dark: "flockbook" });
+  rmSync(c2.root, { recursive: true, force: true });
 }, 180_000);

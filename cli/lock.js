@@ -5,11 +5,11 @@
 //   2. Concurrent readers of "<path>" are never blocked by Windows mandatory byte-range locks.
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import { dlopen, FFIType, ptr as ffiPtrStatic } from "bun:ffi";
 
 let libc;
 async function lockPosixFd(fd) {
   if (!libc) {
-    const { dlopen, FFIType } = await import("bun:ffi");
     libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", {
       flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
     });
@@ -18,18 +18,20 @@ async function lockPosixFd(fd) {
 }
 
 let kernel32;
-let ffiPtr;
+let ffiPtr = ffiPtrStatic;
 const INVALID_HANDLE_VALUE = -1n;
 const GENERIC_READ_WRITE = 0xC0000000;
 const FILE_SHARE_RW = 0x00000003;
+const OPEN_EXISTING = 3;
 const OPEN_ALWAYS = 4;
 const FILE_ATTRIBUTE_NORMAL = 0x80;
 const LOCKFILE_EXCLUSIVE_LOCK = 0x00000002;
+const LOCKFILE_FAIL_IMMEDIATELY = 0x00000001;
+const ERROR_SHARING_VIOLATION = 32;
 
-async function ensureKernel32() {
+function ensureKernel32Sync() {
   if (!kernel32) {
-    const { dlopen, FFIType, ptr } = await import("bun:ffi");
-    ffiPtr = ptr;
+    ffiPtr = ffiPtrStatic;
     kernel32 = dlopen("kernel32.dll", {
       CreateFileW: {
         args: [FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.u32, FFIType.ptr],
@@ -47,8 +49,16 @@ async function ensureKernel32() {
         args: [FFIType.ptr],
         returns: FFIType.i32,
       },
+      GetLastError: {
+        args: [],
+        returns: FFIType.u32,
+      },
     });
   }
+}
+
+async function ensureKernel32() {
+  ensureKernel32Sync();
 }
 
 async function acquireWinLock(lockPath) {
@@ -142,8 +152,8 @@ export async function tryWithFileLock(targetPath, fn) {
     throw new Error("CreateFileW failed on lock file: " + targetPath);
   }
   const overlapped = new Uint8Array(32);
-  // LOCKFILE_EXCLUSIVE_LOCK (0x2) | LOCKFILE_FAIL_IMMEDIATELY (0x4) = 0x3
-  const ok = kernel32.symbols.LockFileEx(handle, 0x00000003, 0, 1, 0, ffiPtr(overlapped));
+  // LOCKFILE_EXCLUSIVE_LOCK (0x2) | LOCKFILE_FAIL_IMMEDIATELY (0x1) = 0x3
+  const ok = kernel32.symbols.LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, ffiPtr(overlapped));
   if (!ok) {
     try { kernel32.symbols.CloseHandle(handle); } catch {}
     return { acquired: false };
@@ -153,5 +163,38 @@ export async function tryWithFileLock(targetPath, fn) {
   } finally {
     try { kernel32.symbols.UnlockFileEx(handle, 0, 1, 0, ffiPtr(overlapped)); } catch {}
     try { kernel32.symbols.CloseHandle(handle); } catch {}
+  }
+}
+
+// Synchronous Windows probe: returns true iff another live process currently holds a Win32 lock
+// or exclusive handle on `targetPath`. Never creates or modifies `targetPath`.
+export function isWinFileLocked(targetPath) {
+  if (process.platform !== "win32") return false;
+  try {
+    ensureKernel32Sync();
+    const wide = Buffer.from(targetPath + "\0", "utf16le");
+    const handle = kernel32.symbols.CreateFileW(
+      ffiPtr(wide),
+      GENERIC_READ_WRITE,
+      FILE_SHARE_RW,
+      null,
+      OPEN_EXISTING,
+      FILE_ATTRIBUTE_NORMAL,
+      null,
+    );
+    if (!handle || BigInt(handle) === INVALID_HANDLE_VALUE || BigInt(handle) === 0xffffffffffffffffn) {
+      return kernel32.symbols.GetLastError() === ERROR_SHARING_VIOLATION;
+    }
+    const overlapped = new Uint8Array(32);
+    const ok = kernel32.symbols.LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, ffiPtr(overlapped));
+    if (!ok) {
+      try { kernel32.symbols.CloseHandle(handle); } catch {}
+      return true;
+    }
+    try { kernel32.symbols.UnlockFileEx(handle, 0, 1, 0, ffiPtr(overlapped)); } catch {}
+    try { kernel32.symbols.CloseHandle(handle); } catch {}
+    return false;
+  } catch {
+    return false;
   }
 }

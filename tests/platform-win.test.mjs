@@ -9,7 +9,7 @@ import {
 } from "../cli/platform.js";
 import { withFileLock } from "../cli/lock.js";
 import { run } from "../cli/feed.js";
-import { hook, bareHcSend, formatMarkers, setRole, markerOf, isRepoCode, HOOK_MATCHER } from "../cli/guard.js";
+import { hook, bareHcSend, formatMarkers, setRole, markerOf, isRepoCode, HOOK_MATCHER, codexOnWinLine } from "../cli/guard.js";
 
 const tmp = (prefix) => mkdtempSync(join(tmpdir(), prefix));
 
@@ -282,4 +282,11 @@ test("guard markers prints <filename>\\t<compact-json> per live marker, sweeps d
   ]);
   expect(existsSync(markerOf(b.feed, "DEAD"))).toBe(false);
   expect(formatMarkers(b.feed)).toBe(r.out);
+});
+
+test("codexOnWinLine recognizes native codex.exe, extended-path daemon, and npm codex.js app-server", () => {
+  expect(codexOnWinLine('"\\\\?\\C:\\Users\\u\\.codex\\bin\\codex.exe" app-server --listen unix://')).toBe(true);
+  expect(codexOnWinLine('C:\\nodejs\\node.exe "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" app-server')).toBe(true);
+  expect(codexOnWinLine('C:\\nodejs\\node.exe "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" --version')).toBe(false);
+  expect(codexOnWinLine('C:\\Windows\\System32\\cmd.exe /c echo hi')).toBe(null);
 });

@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { atomicReplace, homeDir, isShellAgent, normPath, resolveWinSpawn, whichBin } from "../platform.js";
-import { withFileLock } from "../lock.js";
+import { isWinFileLocked, withFileLock } from "../lock.js";
 
 export class MfError extends Error {
   constructor(code, message) {
@@ -552,14 +552,22 @@ export function discoverAgy(info, env, home) {
   const brain = join(agyBase, "brain");
   const presence = join(agyBase, "presence");
   const args = argvStrings(info);
-  // Presence locks (held open by AGY for the conversation it shows): newest mtime with a transcript.
-  // A live presence lock beats the conversation the app was started with.
+  // 1. Explicit --conversation on this terminal's own argv unambiguously identifies it and prevents
+  // cross-terminal hijacking when multiple AGY terminals run concurrently on Windows.
+  const conv = argvOption(args, "--conversation");
+  if (conv && UUID_RE.test(conv)) {
+    const p = agyLogPath(home, conv.toLowerCase());
+    if (existsSync(p) && safeStat(p)?.isFile()) return p;
+  }
+  // 2. Live presence locks (held open by an active AGY process): on Windows, AGY leaves 0-byte .lock
+  // files behind after exit, so ignore unlocked stale .lock files and only accept actively locked ones.
   const locks = [];
   for (const ent of safeReaddir(presence)) {
     if (!ent.isFile()) continue;
     const m = /^(.+)\.lock$/i.exec(ent.name);
     if (!m || !UUID_RE.test(m[1])) continue;
     const lockPath = join(presence, ent.name);
+    if (process.platform === "win32" && !isWinFileLocked(lockPath)) continue;
     const st = safeStat(lockPath);
     const id = m[1].toLowerCase();
     const log = agyLogPath(home, id);
@@ -570,12 +578,7 @@ export function discoverAgy(info, env, home) {
     locks.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return locks[0].log;
   }
-  const conv = argvOption(args, "--conversation");
-  if (conv && UUID_RE.test(conv)) {
-    const p = agyLogPath(home, conv.toLowerCase());
-    if (existsSync(p) && safeStat(p)?.isFile()) return p;
-  }
-  // Else: newest USER_EXPLICIT (person's) transcript whose mtime is >= created_ms - 5000.
+  // 3. Else: newest USER_EXPLICIT (person's) transcript whose mtime is >= created_ms - 5000.
   const threshold = Number(info?.created_ms ?? 0) - 5000;
   const cands = [];
   for (const ent of safeReaddir(brain)) {

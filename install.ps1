@@ -710,6 +710,17 @@ foreach ($p in $filePlan) {
   New-Dir (Split-Path -Parent $p.Dst)
   try { Copy-Item -LiteralPath $p.Src -Destination $p.Dst -Force -ErrorAction Stop }
   catch { Refuse "cannot copy $($p.Src) to $($p.Dst): $($_.Exception.Message)" }
+  # On Windows without upstream Flockbook themes, rewrite the installed copy of layouts/loomr.json
+  # to Herdr's built-in paper/graphite themes so Herdr 0.1.21 applies the layout cleanly.
+  if ($p.Rel -eq "layouts/loomr.json") {
+    $hasFbDark = Test-Path -LiteralPath (Join-Path $dstThemes "flockbook.json") -PathType Leaf
+    $hasFbLight = Test-Path -LiteralPath (Join-Path $dstThemes "flockbook-light.json") -PathType Leaf
+    if (-not ($hasFbDark -and $hasFbLight)) {
+      $layoutText = [System.IO.File]::ReadAllText($p.Dst)
+      $patched = [regex]::Replace($layoutText, '"theme"\s*:\s*\{\s*"light"\s*:\s*"flockbook-light"\s*,\s*"dark"\s*:\s*"flockbook"\s*\}', '"theme": { "light": "paper", "dark": "graphite" }')
+      if ($patched -ne $layoutText) { Write-TextAtomic $p.Dst $patched }
+    }
+  }
   $manifestFiles[$p.Rel] = Get-Sha256 $p.Dst
   Say "copied" "$($p.Dst)"
 }

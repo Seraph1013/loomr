@@ -768,12 +768,45 @@ test("AGY feed: conversation argv, presence lock, newest USER_EXPLICIT, step med
   const norm = (p) => String(p).replace(/\\/g, "/").toLowerCase();
   assert.ok(allPics.some((p) => norm(p.file) === norm(mediaPath) && p.format === "png" && typeof p.digest === "string"), JSON.stringify(r.rows));
 
-  // presence lock picks id2 over argv conversation id1
+  // Explicit --conversation stays isolated even when another conversation has a presence lock file
   const pres = join(sb.home, ".gemini", "antigravity-cli", "presence");
   mkdirSync(pres, { recursive: true });
-  writeFileSync(join(pres, id2 + ".lock"), "");
+  const id2Lock = join(pres, id2 + ".lock");
+  writeFileSync(id2Lock, "");
   const r2 = runCli(sb, ["feed", "--terminal", "ta", "--cache", join(sb.dir, "c2.json")]);
-  assert.equal(r2.find("log").path, agyLog(id2));
+  assert.equal(r2.find("log").path, agyLog(id1));
+
+  // Without --conversation: on Windows, an unlocked stale .lock file is ignored, while an actively held OS lock is discovered
+  term(sb, "tb", { argv: ["agy"], cwd: sb.work, created_ms: Date.now() + 60_000 });
+  const rStale = runCli(sb, ["feed", "--terminal", "tb", "--cache", join(sb.dir, "c3.json")]);
+  if (process.platform === "win32") {
+    assert.equal(rStale.find("log").path, null);
+    // Hold an actual OS lock on id2.lock from a separate process, then verify discoverAgy finds id2
+    const lockScript = join(sb.dir, "hold-lock.mjs");
+    const readyFile = join(sb.dir, "hold-ready");
+    const stopFile = join(sb.dir, "hold-stop");
+    writeFileSync(lockScript, [
+      `import { writeFileSync, existsSync } from "node:fs";`,
+      `import { tryWithFileLock } from ${JSON.stringify(pathToFileURL(join(process.cwd(), "cli", "lock.js")).href)};`,
+      `const r = await tryWithFileLock(${JSON.stringify(id2Lock)}, async () => {`,
+      `  writeFileSync(${JSON.stringify(readyFile)}, "ok");`,
+      `  for (let i = 0; i < 200 && !existsSync(${JSON.stringify(stopFile)}); i++) await Bun.sleep(25);`,
+      `});`,
+      `if (!r.acquired) process.exit(2);`,
+    ].join("\n"));
+    const holder = Bun.spawn([process.execPath, lockScript], { stdout: "pipe", stderr: "pipe" });
+    try {
+      for (let i = 0; i < 120 && !existsSync(readyFile); i++) Bun.sleepSync(25);
+      assert.ok(existsSync(readyFile), "lock holder did not become ready");
+      const rLive = runCli(sb, ["feed", "--terminal", "tb", "--cache", join(sb.dir, "c4.json")]);
+      assert.equal(rLive.find("log").path, agyLog(id2));
+    } finally {
+      writeFileSync(stopFile, "1");
+      holder.kill();
+    }
+  } else {
+    assert.equal(rStale.find("log").path, agyLog(id2));
+  }
 });
 
 // ── pagination, search, resources ───────────────────────────────────────────────────────────────────────────────────────
