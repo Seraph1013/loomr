@@ -1,6 +1,9 @@
-import { openSync, closeSync, readSync, writeSync, readFileSync, statSync, mkdirSync, existsSync, writeFileSync, renameSync, appendFileSync } from "node:fs";
+import { openSync, closeSync, readSync, writeSync, readFileSync, statSync, mkdirSync, existsSync, writeFileSync, appendFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { enqueueNotification, recordRawSend, serveAlive, wasRawSent } from "./notify-queue.js";
+import { withFileLock } from "./lock.js";
+import { IS_WIN, homeDir, DOC_EXTS, PIC_EXTS, resolveWinSpawn, whichBin, selfLaunchArgv, validateOpenCheckPath, openSafeLocalFile, atomicReplace } from "./platform.js";
 import { pinArtifacts, hrefOf, clip, oneLine, buildOkr, markOf, isLive, isReady, isStale } from "../mods/spec01-panel/panel.js";
 
 export { pinArtifacts, hrefOf, clip };
@@ -16,7 +19,7 @@ export const FIELDS = ["id", "ts", "thread", "parent_thread", "needs", "repo", "
 export const SPARSE = ["goal"];
 export const INLINE_BYTES = 1024, OKR_CAP = 3, BRIEF_BYTES = 3072, SHOW_TAIL = 3, IDLE_MS = 3600e3;
 export const BRIEF_HINT = "L1: loomr show <T> --since <cursor> · L2: loomr body <event_id>";
-export const DEFAULT_FILE = process.env.HOME + "/loomr/.state/feed-v2.jsonl";
+export const DEFAULT_FILE = join(homeDir(process.env), "loomr", ".state", "feed-v2.jsonl");
 
 const ROLE_SET = new Set(ROLES), KIND_SET = new Set(KINDS), RETIRE_SET = new Set(RETIRE_KINDS), BLOCKED_SET = new Set(BLOCKED_KINDS);
 // Only these answer a blocked question; progress (a note), evidence and intent leave it in the Inbox. A passing verify of the
@@ -25,7 +28,6 @@ const UNBLOCK_SET = new Set(["reply", "decision", "dispatch", "withdraw", "super
 const FIELD_SET = new Set([...FIELDS, ...SPARSE]);
 const ISO_FAST = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?Z$/;
 const SHA64 = /^[0-9a-f]{64}$/, LINK = /https?:\/\/[^\s"'<>()[\]{}，。、；！？]+/i;
-const dirname = (p) => p.slice(0, p.lastIndexOf("/")) || "/";
 
 export class Exit extends Error { constructor(code, message, usage = false) { super(message); this.exit = code; this.usage = usage; } }
 const fail = (m) => { throw new Exit(2, m); };
@@ -105,9 +107,10 @@ export function makeEvent(input, now = Date.now()) {
 function parseInto(text, seenIds, seenKeys, out) {
   for (let pos = 0, len = text.length; pos < len;) {
     let nl = text.indexOf("\n", pos); if (nl < 0) nl = len;
-    if (nl > pos) {
+    const line = text.slice(pos, nl).replace(/\r$/, "");
+    if (line.length > 0) {
       let ev;
-      try { ev = checkEvent(JSON.parse(text.slice(pos, nl))); } catch { pos = nl + 1; continue; }
+      try { ev = checkEvent(JSON.parse(line)); } catch { pos = nl + 1; continue; }
       if (!seenIds.has(ev.id) && (!ev.idempotency_key || !seenKeys.has(ev.idempotency_key))) {
         seenIds.add(ev.id); if (ev.idempotency_key) seenKeys.add(ev.idempotency_key); out.push(ev);
       }
@@ -153,7 +156,7 @@ function readCachedSync(path) {
 }
 export async function readEvents(path) { return readCachedSync(path).events; }
 
-export const blobPath = (file, sha) => dirname(file) + "/blobs/" + sha;
+export const blobPath = (file, sha) => join(dirname(file), "blobs", sha);
 const sha256 = (data) => new Bun.CryptoHasher("sha256").update(data).digest("hex");
 export function preview(text, lines, chars) {
   const cut = [...text.split("\n").slice(0, lines).join("\n")].slice(0, chars).join("");
@@ -162,7 +165,7 @@ export function preview(text, lines, chars) {
 export async function externalize(file, fields) {
   if (!fields.body || Buffer.byteLength(fields.body) <= INLINE_BYTES) return fields;
   const bytes = Buffer.from(fields.body), sha = sha256(bytes), path = blobPath(file, sha);
-  if (!existsSync(path)) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path + "." + process.pid + ".tmp", bytes); renameSync(path + "." + process.pid + ".tmp", path); }
+  if (!existsSync(path)) { mkdirSync(dirname(path), { recursive: true }); const tmp = path + "." + process.pid + ".tmp"; writeFileSync(tmp, bytes); atomicReplace(tmp, path); }
   return { ...fields, body: preview(fields.body, 6, 280), body_ref: { sha256: sha, bytes: bytes.length } };
 }
 export async function fullBody(file, e) {
@@ -173,26 +176,15 @@ export async function fullBody(file, e) {
   return new TextDecoder().decode(data);
 }
 
-let libc;
-async function lockExclusive(fd) {
-  if (!libc) {
-    const { dlopen, FFIType } = await import("bun:ffi");
-    libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } });
-  }
-  if (libc.symbols.flock(fd, 2) !== 0) fail("flock failed on the feed log");
-}
 export async function appendEvent(path, idempotencyKey, build) {
-  mkdirSync(dirname(path), { recursive: true });
-  const fd = openSync(path, "a");
-  try {
-    await lockExclusive(fd);
+  return withFileLock(path, async (fd) => {
     const { events, size, endsWithNl } = readCachedSync(path);
     const existing = idempotencyKey && events.find((e) => e.idempotency_key === idempotencyKey);
     if (existing) return { event: existing, duplicate: true };
     const event = checkEvent(await build(events));
     writeSync(fd, (size > 0n && !endsWithNl ? "\n" : "") + JSON.stringify(event) + "\n");
     return { event, duplicate: false };
-  } finally { closeSync(fd); }
+  });
 }
 
 export const shortHead = (h) => (h ?? "").slice(0, 7);
@@ -474,8 +466,8 @@ export function formatBrief(view, now = Date.now()) {
 // ponytail: dedup reads only that month's file and is not under the feed lock; two racing closes of one thread may both append.
 export function journal(file, t, status, ts) {
   try {
-    const path = `${dirname(file)}/journal/${ts.slice(0, 7)}.md`, cell = (s) => oneLine(s).replaceAll("|", "\\|");
-    if (existsSync(path) && readFileSync(path, "utf8").split("\n").some((l) => { const f = l.split(" | "); return f[1] === t.thread && f[2] === status; })) return;
+    const path = join(dirname(file), "journal", ts.slice(0, 7) + ".md"), cell = (s) => oneLine(s).replaceAll("|", "\\|");
+    if (existsSync(path) && readFileSync(path, "utf8").split("\n").some((l) => { const f = l.replace(/\r$/, "").split(" | "); return f[1] === t.thread && f[2] === status; })) return;
     mkdirSync(dirname(path), { recursive: true });
     appendFileSync(path, ["- " + ts.slice(0, 10), t.thread, status, cell(t.title ?? "(no intent)"), t.artifacts[0] && cell(t.artifacts[0].url)].filter(Boolean).join(" | ") + "\n");
   } catch {} // the ledger is a convenience: a failed append never fails the verify or retirement it follows
@@ -484,7 +476,7 @@ const journalRetired = async (file, ids) => {
   const set = new Set(ids);
   for (const t of foldThreads(await readEvents(file))) if (set.has(t.thread) && t.retired) journal(file, t, threadStatus(t, EMPTY_SET), t.retired.ts);
 };
-export const repoOfCwd = (cwd, repos) => (cwd ?? "").split("/").reverse().find((s) => repos.has(s)) ?? null;
+export const repoOfCwd = (cwd, repos) => (cwd ?? "").split(/[\\/]/).reverse().find((s) => repos.has(s)) ?? null;
 
 export function threadDocs(events, threads) {
   const by = new Map(threads.map((t) => [t.thread, { id: t.thread, ts: t.updated, title: t.title ?? "", meta: [t.repo, t.worker, t.terminal, t.parent_thread].filter(Boolean).join(" "), body: [], exact: [t.thread] }]));
@@ -531,7 +523,7 @@ export function formatShow({ thread: t, events, cursor }, { since = null, now = 
 }
 
 const USAGE = [
-  "loomr skills [--cwd <dir>] [--json]",
+  "loomr skills [--cwd <dir>] [--json] | open --path <p> [--kind doc|picture]",
   "loomr ls [--repo <r>] [--filter current|open|ready|stale|blocked|live|all] [--ready|--stale|--all] [--json]",
   "loomr show <thread> [--since <id>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--json] | okr [--repo <r>] [--all] [--json]",
@@ -543,12 +535,12 @@ const USAGE = [
   "loomr reply <t> --kind progress|evidence|decision|blocked|reply [--role worker|lead|human] [--blocked-kind needs_input|awaiting_approval] [--option <a> ... [--recommend <a>]] [--cmd <c> --exit <n> --head <h> | --file <p>] [--summary <s>] [--url <u>] <text>|-",
   "loomr verify --repo <r> --head <h> (--cmd <c> --exit <n> | --file <p>) [--summary <s>] [--retire]",
   "loomr withdraw|supersede|reparent <t> [--by <t>|--parent <t>|none] [<reason>|-] | retire [<t>|--all] [--dry-run] [--force] | prune [--repo <r>] [--older-than 48h] [--dry-run]",
-  "loomr send <terminal> [--runtime auto|hc|rex] [--raw] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|check [--agent agy|codex]|stop|brief]",
+  "loomr send <terminal> [--runtime auto|hc|rex] [--raw] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|check [--agent agy|codex]|stop|brief|markers]",
   "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT, LOOMR_LEAD_MODEL, LOOMR_WORKER_AGENT, LOOMR_WORKER_MODEL, LOOMR_CONFIG (config file, ~/.config/loomr/config.json)",
 ].join("\n");
 
 const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "okr", "print-cmd"]);
-const VALUES = new Set(["repo", "filter", "since", "title", "thread", "parent", "needs", "role", "idempotency-key", "body", "worker", "terminal", "accept", "runtime", "kind", "blocked-kind", "cmd", "exit", "head", "summary", "file", "by", "repo-dir", "agent", "model", "limit", "option", "recommend", "session", "settings", "host", "port", "url", "older-than", "cwd", "dir", "name"]);
+const VALUES = new Set(["repo", "filter", "since", "title", "thread", "parent", "needs", "role", "idempotency-key", "body", "worker", "terminal", "accept", "runtime", "kind", "blocked-kind", "cmd", "exit", "head", "summary", "file", "by", "repo-dir", "agent", "model", "limit", "option", "recommend", "session", "settings", "host", "port", "url", "older-than", "cwd", "dir", "name", "path"]);
 export function parseArgv(args) {
   const values = {}, positionals = [];
   for (let i = 0; i < args.length; i++) {
@@ -612,12 +604,13 @@ export async function liveTerminals(snapshots, env, exec) {
 
 let guardMod;
 async function runGuard(rest, { env, stdin, now, exec }) {
-  const file = env.FEED_FILE || DEFAULT_FILE, home = env.HOME ?? "";
-  if (((!rest.length && !env.HC_TERMINAL_ID) || rest[0] === "--agent" || (rest.length === 1 && (rest[0] === "stop" || rest[0] === "brief"))) && !existsSync(dirname(file) + "/orchestrators")) return { code: 0, out: "" };
+  const file = env.FEED_FILE || DEFAULT_FILE, home = homeDir(env);
+  if (((!rest.length && !env.HC_TERMINAL_ID) || rest[0] === "--agent" || (rest.length === 1 && (rest[0] === "stop" || rest[0] === "brief"))) && !existsSync(join(dirname(file), "orchestrators"))) return { code: 0, out: "" };
   guardMod ??= await import("./guard.js");
   const parsed = rest.length ? parseArgv(rest) : { values: {}, positionals: [] };
   if (parsed.values.help) return { code: 0, out: USAGE + "\n" };
   const sub = parsed.positionals[0], v = parsed.values;
+  if (sub === "markers") return { code: 0, out: guardMod.formatMarkers(file) };
   if (!sub || sub === "check") {   // check: the bare hook by name
     const no = guardMod.preToolUse(await stdin(), file, home, env, v.agent);
     if (no && !no.agy) throw new Exit(2, no.reason);
@@ -637,7 +630,9 @@ async function runGuard(rest, { env, stdin, now, exec }) {
     return { code: 0, out: out ? out + "\n" : "" };
   }
   if (sub === "install" || sub === "uninstall") {
-    const settings = v.settings ?? home + "/.claude/settings.json", bin = home + "/.local/bin/loomr", dry = Boolean(v["dry-run"]), bad = [];
+    const rawBin = IS_WIN ? join(home, ".local", "bin", "loomr.exe") : join(home, ".local", "bin", "loomr");
+    const bin = IS_WIN ? (rawBin.replace(/\\/g, "/").includes(" ") ? '"' + rawBin.replace(/\\/g, "/") + '"' : rawBin.replace(/\\/g, "/")) : rawBin;
+    const settings = v.settings ?? join(home, ".claude", "settings.json"), dry = Boolean(v["dry-run"]), bad = [];
     // --settings names one Claude file; without it AGY's and Codex's hooks go along. A file that does not parse is left
     // alone and reported after the others are done.
     let out = "";
@@ -657,7 +652,7 @@ async function runGuard(rest, { env, stdin, now, exec }) {
     if (bad.length) throw new Exit(1, out + bad.join("\n"));
     return { code: 0, out };
   }
-  if (!["on", "off", "status"].includes(sub)) usage("guard takes on|off|status|install|uninstall|check|stop|brief, or hook input on stdin");
+  if (!["on", "off", "status"].includes(sub)) usage("guard takes on|off|status|install|uninstall|check|stop|brief|markers, or hook input on stdin");
   const session = v.session ?? env.CLAUDE_CODE_SESSION_ID ?? env.HC_TERMINAL_ID ?? env.REX_BLOCK;
   if (!session) usage(`guard ${sub} needs --session <id> (or run it inside Claude Code, hc or rex)`);
   const terminal = env.FEED_TERMINAL || env.HC_TERMINAL_ID || env.REX_BLOCK || null;
@@ -665,15 +660,57 @@ async function runGuard(rest, { env, stdin, now, exec }) {
   return { code: 0, out: (guardMod.isOrchestrator(file, session) ? "lead " : "not lead ") + session + "\n" };
 }
 
+async function runExec(rest, env) {
+  let i = 0;
+  const overrides = {};
+  for (; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === "--") { i++; break; }
+    if (a === "--env") {
+      const kv = rest[++i];
+      const eq = kv === undefined ? -1 : kv.indexOf("=");
+      if (eq <= 0) usage("_exec --env needs K=V");
+      overrides[kv.slice(0, eq)] = kv.slice(eq + 1);
+    } else usage("_exec takes --env K=V ... -- <argv...>");
+  }
+  const argv = rest.slice(i);
+  if (!argv.length) usage("_exec needs a command after --");
+  const childEnv = { ...env, ...overrides };
+  const spawnArgv = IS_WIN ? resolveWinSpawn(argv, childEnv) : argv;
+  const ignore = () => {};
+  process.on("SIGINT", ignore);
+  try {
+    const proc = Bun.spawn(spawnArgv, { env: childEnv, stdio: ["inherit", "inherit", "inherit"] });
+    const code = await proc.exited;
+    return { code, out: "" };
+  } finally {
+    process.off("SIGINT", ignore);
+  }
+}
+
 export async function run(argv, deps = {}) {
   const env = deps.env ?? process.env, stdin = deps.stdin ?? (() => Bun.stdin.text()), now = deps.now ?? Date.now(), exec = deps.exec ?? spawnExec;
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") return { code: 0, out: USAGE + "\n" };
   if (command === "guard") return runGuard(rest, { env, stdin, now, exec });
+  if (command === "_exec") return runExec(rest, env);
   const { values: v, positionals } = parseArgv(rest);
   if (v.help) return { code: 0, out: USAGE + "\n" };
+  if (command === "open") {
+    if (!v.path) usage("open needs --path <p>");
+    const kind = v.kind ?? "doc";
+    if (kind !== "doc" && kind !== "picture") usage("--kind must be doc|picture");
+    let check;
+    if (kind === "picture") {
+      const { herdrHome } = await import("./orch-bridge.js");
+      check = validateOpenCheckPath(v.path, PIC_EXTS, { underDir: join(herdrHome(env), "flockbook", "pictures") });
+    } else check = validateOpenCheckPath(v.path, DOC_EXTS);
+    if (!check.ok) throw new Exit(1, check.why);
+    try { await openSafeLocalFile(check.path); } catch (e) { throw new Exit(1, String(e?.message ?? e)); }
+    return { code: 0, out: "" };
+  }
   if (command === "skills") {
-    const { scanSkills } = await import("./skills.js"), skills = scanSkills({ cwd: v.cwd ?? null, home: env.HOME });
+    const { scanSkills } = await import("./skills.js"), skills = scanSkills({ cwd: v.cwd ?? null, home: env.HOME, env });
     return { code: 0, out: v.json ? JSON.stringify({ ok: true, skills }) + "\n" : skills.map((k) => k.name + "\t" + k.description).join("\n") + "\n" };
   }
   if (command === "config") {
@@ -682,7 +719,7 @@ export async function run(argv, deps = {}) {
     if (sub !== "set" || name === undefined || value === undefined || extra.length) usage("config takes nothing, or set lead.agent|lead.model|worker.agent|worker.model <value>");
     return { code: 0, out: setConfig(env, name, value.trim()) };
   }
-  const file = env.FEED_FILE || DEFAULT_FILE, author = env.FEED_AUTHOR || env.USER || "unknown";
+  const file = env.FEED_FILE || DEFAULT_FILE, author = env.FEED_AUTHOR || env.USER || env.USERNAME || "unknown";
   const terminal = env.FEED_TERMINAL || env.HC_TERMINAL_ID || env.REX_BLOCK || null, key = v["idempotency-key"] ?? null;
   const emit = (val, text) => ({ code: 0, out: v.json ? JSON.stringify(val) + "\n" : text });
   const load = async () => { const events = await readEvents(file), snapshots = foldThreads(events); withStatus(snapshots, await liveTerminals(snapshots, env, exec)); return { events, snapshots }; };
@@ -709,7 +746,7 @@ export async function run(argv, deps = {}) {
     return picked;
   };
   const launchThread = async (threadId, acceptText, { agent, model }, k = key) => {
-    const [{ AGENTS, DEFAULT_ACCEPT, slugOf, nameOf, firstPrompt, relatedThreads, gitRoot, ensureWorktree, dropWorktree }, { resolve }] = await Promise.all([import("./launch.js"), import("node:path")]);
+    const [{ AGENTS, DEFAULT_ACCEPT, slugOf, nameOf, firstPrompt, relatedThreads, gitRoot, ensureWorktree, dropWorktree }] = await Promise.all([import("./launch.js")]);
     const runtime = (v.runtime ?? "auto") === "auto" ? (Bun.which("hc") ? "hc" : "rex") : pickRuntime("", v.runtime);
     const repo = await gitRoot(v["repo-dir"] ?? process.cwd()) ?? usage("--repo-dir is not inside a git repo: " + (v["repo-dir"] ?? process.cwd()));
     const body = acceptText || DEFAULT_ACCEPT;
@@ -717,8 +754,11 @@ export async function run(argv, deps = {}) {
     const done = await write(async (events) => {
       const t = await claimable(events, threadId), worker = v.worker ?? `${agent}-${slugOf(t.thread)}`;
       const tree = await ensureWorktree(repo, t.thread).catch((e) => { throw new Exit(1, e.message); });
-      const argv = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + t.thread, "FEED_AUTHOR=" + worker, ...(v.cmd ? ["sh", "-c", v.cmd] : AGENTS[agent](model, firstPrompt(t.thread, body, relatedThreads(t, foldThreads(events)))))];
-      started = await makeRuntime(runtime, { env, exec }).launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null });
+      const promptArgv = v.cmd ? null : AGENTS[agent](model, firstPrompt(t.thread, body, relatedThreads(t, foldThreads(events))));
+      const argv = IS_WIN
+        ? [...selfLaunchArgv(import.meta.url), "_exec", "--env", "FEED_FILE=" + resolve(file), "--env", "FEED_THREAD=" + t.thread, "--env", "FEED_AUTHOR=" + worker, "--", ...(v.cmd ? [whichBin("pwsh", env) || whichBin("powershell", env) || "powershell.exe", "-NoProfile", "-Command", v.cmd] : promptArgv)]
+        : ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + t.thread, "FEED_AUTHOR=" + worker, ...(v.cmd ? ["sh", "-c", v.cmd] : promptArgv)];
+      started = await makeRuntime(runtime, { env, exec }).launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null, agent: v.cmd ? null : agent });
       if (!started.ok) { await dropWorktree(repo, tree); throw new Exit(1, `launch on ${runtime} failed: ${started.note}`); }
       started.worktree = tree.worktree;
       return { kind: "dispatch", role: LEAD_ROLE, thread: t.thread, repo: t.repo, assignee: { worker, terminal: started.id, runtime, worktree: tree.worktree }, body };
@@ -924,6 +964,8 @@ export async function main(argv, deps) {
 }
 if (import.meta.main) {
   const a = process.argv.slice(2);
-  if (a[0] === "guard" && ((a.length === 1 && !process.env.HC_TERMINAL_ID) || (a.length === 2 && (a[1] === "stop" || a[1] === "brief"))) && !existsSync(dirname(process.env.FEED_FILE || DEFAULT_FILE) + "/orchestrators")) process.exit(0);
-  main(a).then((code) => { process.exitCode = code; });
+  if (a[0] === "guard" && ((a.length === 1 && !process.env.HC_TERMINAL_ID) || (a.length === 2 && (a[1] === "stop" || a[1] === "brief"))) && !existsSync(join(dirname(process.env.FEED_FILE || DEFAULT_FILE), "orchestrators"))) process.exit(0);
+  // Bun on Windows can exit before a pending stdin read resolves in a .then chain; keep the loop alive until main settles.
+  const keep = IS_WIN ? setInterval(() => {}, 1000) : null;
+  main(a).then((code) => { if (keep) clearInterval(keep); process.exitCode = code; });
 }

@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { makeRuntime } from "./runtime.js";
+import { IS_WIN, normPath } from "./platform.js";
 import { firstLine } from "../mods/spec01-panel/panel.js";
 
 export const retirable = (t) => (t.retired ? true : Boolean(t.verified) && !t.blocked_kind);
@@ -16,13 +17,13 @@ export async function worktreeGuard(exec, worktree, force = false) {
   const gitDir = common.stdout.trim();
   if (basename(gitDir) !== ".git") return refuse("unexpected git dir " + gitDir + ", not removing " + worktree);
   const main = dirname(gitDir), path = real(worktree);
-  if (real(main) === path) return refuse("refusing to remove the main checkout " + main);
-  const listed = (await git(main, ["worktree", "list", "--porcelain"])).stdout.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9)));
-  if (!listed.includes(path)) return refuse("not listed by git worktree list of " + main);
+  if (normPath(real(main)) === normPath(path)) return refuse("refusing to remove the main checkout " + main);
+  const listed = (await git(main, ["worktree", "list", "--porcelain"])).stdout.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => normPath(real(l.slice(9))));
+  if (!listed.includes(normPath(path))) return refuse("not listed by git worktree list of " + main);
   const branch = (await git(worktree, ["symbolic-ref", "-q", "--short", "HEAD"])).stdout.trim();
   const dirty = (await git(worktree, ["status", "--porcelain"])).stdout.trim();
-  if (dirty && !force) return refuse("dirty: " + dirty.split("\n").length + " uncommitted path(s); --force removes them");
-  const others = (await git(worktree, ["for-each-ref", "--format=%(refname)", "refs/heads"])).stdout.split("\n").filter((r) => r && r !== "refs/heads/" + branch);
+  if (dirty && !force) return refuse("dirty: " + dirty.split(/\r?\n/).length + " uncommitted path(s); --force removes them");
+  const others = (await git(worktree, ["for-each-ref", "--format=%(refname)", "refs/heads"])).stdout.split(/\r?\n/).filter((r) => r && r !== "refs/heads/" + branch);
   const unmerged = await git(worktree, ["rev-list", "--count", "HEAD", ...(others.length ? ["--not", ...others] : [])]);
   if (unmerged.code !== 0) return refuse("cannot count unmerged commits: " + gitErr(unmerged));
   const n = Number(unmerged.stdout.trim());
@@ -47,7 +48,14 @@ export async function retireOne(t, { exec, env = process.env, dry = false, force
   }
   let action = "retired", note = null;
   if (guard.remove) {
-    const removed = await exec(["git", "-C", guard.main, "worktree", "remove", ...(force ? ["--force"] : []), t.worktree]);
+    const removeArgs = ["git", "-C", guard.main, "worktree", "remove", ...(force ? ["--force"] : []), t.worktree];
+    let removed = await exec(removeArgs);
+    if (removed.code !== 0 && IS_WIN) {
+      for (let i = 0; i < 4 && removed.code !== 0; i++) {
+        await Bun.sleep(200);
+        removed = await exec(removeArgs);
+      }
+    }
     if (removed.code !== 0) { action = "partial"; note = "worktree remove failed: " + gitErr(removed); }
     else done.push("removed " + t.worktree);
   }

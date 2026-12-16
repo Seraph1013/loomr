@@ -1,5 +1,7 @@
 // loomr chat: lazily started per-repo lead over stream-json; human turns persist & stream, ipc stays silent.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { IS_WIN, homeDir, resolveWinSpawn } from "./platform.js";
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const ROLE = (repo) => `You are the Loomr lead for repo ${repo}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence; the lead skill is the protocol. The L0 brief below is a map, not a task: answer the user's message first, in their language.`;
@@ -28,7 +30,7 @@ export const AGENTS = {
 };
 
 export function spawnAgent(argv, { cwd, env }) {
-  const p = Bun.spawn(argv, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(IS_WIN ? resolveWinSpawn(argv, env) : argv, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   return { write: (s) => { p.stdin.write(s); p.stdin.flush(); }, stdout: p.stdout, stderr: p.stderr, exited: p.exited, kill: () => p.kill() };
 }
 
@@ -37,17 +39,17 @@ async function* linesOf(stream) {
   let buf = "";
   for await (const chunk of stream) {
     buf += dec.decode(chunk, { stream: true });
-    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) yield buf.slice(0, i);
+    for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) yield buf.slice(0, i).replace(/\r$/, "");
   }
-  if (buf) yield buf;
+  if (buf) yield buf.replace(/\r$/, "");
 }
 
-const defaultCwd = (env) => (repo) => (existsSync(env.HOME + "/" + repo) ? env.HOME + "/" + repo : env.HOME);
+const defaultCwd = (env) => (repo) => { const home = homeDir(env), dir = join(home, repo); return existsSync(dir) ? dir : home; };
 
 export function chatHub({ dir, env = process.env, spawn = spawnAgent, brief = async () => "", cwdOf = defaultCwd(env) }) {
   const sessions = new Map(), live = new Map(), subs = new Map();
   let cursor = null;
-  const metaPath = (r) => `${dir}/${r}.meta.json`, logPath = (r) => `${dir}/${r}.jsonl`;
+  const metaPath = (r) => join(dir, r + ".meta.json"), logPath = (r) => join(dir, r + ".jsonl");
   const check = (r) => { if (!REPO_RE.test(String(r ?? ""))) throw new Error("bad repo: " + r); };
   const readMeta = (r) => { try { return JSON.parse(readFileSync(metaPath(r), "utf8")); } catch { return {}; } };
   const writeMeta = (r, m) => { mkdirSync(dir, { recursive: true }); writeFileSync(metaPath(r), JSON.stringify(m) + "\n"); };

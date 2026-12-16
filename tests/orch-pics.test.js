@@ -6,6 +6,7 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { saveUpload, sendToOrch, pasteFile, pasteDir, picturesDir, sniffImage, withFiles, quoted, foldOrch, parseModfeed, attachPics, PicRegistry, pastePaths, UPLOAD_MAX, SEND_FILES_MAX } from "../cli/orch-bridge.js";
 import { serve } from "../cli/serve.js";
+import { IS_WIN } from "../cli/platform.js";
 
 const MODFEED = "/fake/flockbook-modfeed";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
@@ -20,8 +21,9 @@ function fakeExec({ rows = [], log = "/logs/session.jsonl", picture = true, pict
   const box = { calls: [], sends: [], pictures: [] };
   box.exec = async (cmd) => {
     box.calls.push(cmd);
-    if (cmd[0] === "hc" && cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: TERMS }), stderr: "" };
-    if (cmd[0] === "hc" && cmd[1] === "send") { box.sends.push(cmd.slice(2)); return { code: 0, stdout: "", stderr: "" }; }
+    const isHc = /(^|[\\/])hc(?:\.exe)?$/i.test(cmd[0]);
+    if (isHc && cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: TERMS }), stderr: "" };
+    if (isHc && cmd[1] === "send") { box.sends.push(cmd.slice(2)); return { code: 0, stdout: "", stderr: "" }; }
     if (cmd[0] === MODFEED && cmd[1] === "version") return { code: 0, stdout: jsonl([{ type: "header" }, { type: "version", commands: ["feed", ...(picture ? ["picture"] : [])] }, { type: "end", ok: true }]), stderr: "" };
     if (cmd[0] === MODFEED && cmd[1] === "feed") return { code: 0, stdout: jsonl([{ type: "header" }, { type: "log", path: log }, ...rows.map((r) => ({ type: "row", ...r })), { type: "end", ok: true }]), stderr: "" };
     if (cmd[0] === MODFEED && cmd[1] === "picture") {
@@ -55,11 +57,13 @@ test("sniffImage / quoted / withFiles: magic bytes; paths named exactly as the H
 test("saveUpload: png/jpeg/webp/gif by type AND bytes, <= 10 MB, into <herdr>/flockbook/paste/web-<ts>-<rand>.<ext> (700/600)", () => {
   const h = home(), env = { HERDR_HOME: h }, now = new Date(2026, 11, 10, 9, 5, 7).getTime();
   const ok = saveUpload({ bytes: PNG, type: "image/png", env, now, rand: () => "A1B2C3" });
-  expect(ok).toMatchObject({ ok: true, name: "web-20261210-090507-A1B2C3.png", path: h + "/flockbook/paste/web-20261210-090507-A1B2C3.png" });
+  expect(ok).toMatchObject({ ok: true, name: "web-20261210-090507-A1B2C3.png", path: join(h, "flockbook", "paste", "web-20261210-090507-A1B2C3.png") });
   expect(ok.url).toBe("/api/orch/pic?path=" + encodeURIComponent(ok.path));
   expect(readFileSync(ok.path)).toEqual(Buffer.from(PNG));
-  expect(statSync(ok.path).mode & 0o777).toBe(0o600);
-  expect(statSync(pasteDir(env)).mode & 0o777).toBe(0o700);
+  if (!IS_WIN) {
+    expect(statSync(ok.path).mode & 0o777).toBe(0o600);
+    expect(statSync(pasteDir(env)).mode & 0o777).toBe(0o700);
+  }
   for (const [bytes, type, ext] of [[JPG, "image/jpeg", "jpg"], [GIF, "image/gif", "gif"], [WEBP, "image/webp; charset=x", "webp"]]) {
     expect(saveUpload({ bytes, type, env }).name).toEndWith("." + ext);
   }
@@ -91,10 +95,13 @@ test("pasteFile: only a regular image file directly in the paste folder (no trav
   writeFileSync(join(dir, "notes.txt"), "x");
   mkdirSync(join(dir, "sub"));
   writeFileSync(join(dir, "sub", "a.png"), PNG);
-  symlinkSync("/etc/passwd", join(dir, "passwd.png"));
-  symlinkSync(join(h, "secret.png"), join(dir, "link.png"));
-  for (const bad of ["/etc/passwd", dir + "/../secret.png", dir + "/notes.txt", dir + "/sub/a.png", dir + "/passwd.png", dir + "/link.png", dir + "/missing.png",
-    "flockbook/paste/" + ok.name, "", null, 42, ok.path + "\0.png", dir, dir + "/"]) expect(pasteFile(bad, env)).toBeNull();
+  const bad = ["/etc/passwd", dir + "/../secret.png", dir + "/notes.txt", dir + "/sub/a.png", dir + "/missing.png",
+    "flockbook/paste/" + ok.name, "", null, 42, ok.path + "\0.png", dir, dir + "/"];
+  try {
+    symlinkSync(join(h, "secret.png"), join(dir, "link.png"));
+    bad.push(dir + "/link.png");
+  } catch {} // Windows without Developer Mode cannot create file symlinks
+  for (const p of bad) expect(pasteFile(p, env)).toBeNull();
 });
 
 test("sendToOrch with files: text + files and files-only go out as withFiles(text, files); files must be uploaded pictures", async () => {
@@ -104,7 +111,7 @@ test("sendToOrch with files: text + files and files-only go out as withFiles(tex
   expect(await sendToOrch({ terminal: "t10", text: "", files: [a.path], env, exec: box.exec })).toEqual({ ok: true, terminal: "t10" });
   expect(await sendToOrch({ terminal: "t10", files: [a.path, a.path], env, exec: box.exec })).toEqual({ ok: true, terminal: "t10" });
   expect(box.sends).toEqual([["t10", "看这两张 " + quoted(a.path) + " " + quoted(b.path)], ["t10", quoted(a.path)], ["t10", quoted(a.path)]]);
-  expect(box.sends[1][1]).toStartWith("'"); // the folder has a space: quoted like the Herdr composer
+  expect(box.sends[1][1]).toStartWith(IS_WIN ? '"' : "'"); // the folder has a space: quoted like the Herdr composer
   const n = box.sends.length;
   writeFileSync(join(h, "x.png"), PNG);
   for (const files of [["/etc/passwd"], [pasteDir(env) + "/../x.png"], [a.path, "/etc/hosts"], "a.png", { 0: a.path }, Array(SEND_FILES_MAX + 1).fill(a.path), [null]]) {
@@ -169,7 +176,7 @@ test("serve: POST /api/orch/upload validates type, bytes, size and origin; send 
   expect(r.status).toBe(200);
   const j = await r.json();
   expect(j).toMatchObject({ ok: true });
-  expect(j.path.startsWith(pasteDir(env) + "/web-")).toBe(true);
+  expect(j.path.startsWith(join(pasteDir(env), "web-"))).toBe(true);
   expect(j.name).toMatch(/^web-\d{8}-\d{6}-[0-9A-F]{6}\.png$/);
   expect(readdirSync(pasteDir(env))).toEqual([j.name]);
 

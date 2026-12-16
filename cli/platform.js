@@ -100,7 +100,7 @@ export function whichBin(name, env = process.env, { win = IS_WIN } = {}) {
     const hit = tryAt(join(dir, raw));
     if (hit) return hit;
   }
-  if (raw.toLowerCase() === "hc") {
+  if (raw.toLowerCase() === "hc" || raw.toLowerCase() === "hc.exe") {
     const local = env?.LOCALAPPDATA ? join(env.LOCALAPPDATA, "Programs", "herdr-core", "hc.exe") : null;
     if (local && isFile(local)) return local;
     const userBin = join(homeDir(env), ".local", "bin", "hc.exe");

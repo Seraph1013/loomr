@@ -1,10 +1,14 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadFeed, pendingOf, deliverReply } from "../mods/spec01-panel/panel.js";
 
-const bin = new URL("../bin/feed", import.meta.url).pathname;
-const dir = mkdtempSync(tmpdir() + "/spec01-e2e-");
-const env = { ...process.env, FEED_FILE: dir + "/feed.jsonl", FEED_AUTHOR: "e2e", FEED_TERMINAL: "e2e-orch" };
+const IS_WIN = process.platform === "win32";
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const bin = fileURLToPath(new URL(IS_WIN ? "../bin/loomr.exe" : "../bin/feed", import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), "spec01-e2e-"));
+const env = { ...process.env, FEED_FILE: join(dir, "feed.jsonl"), FEED_AUTHOR: "e2e", FEED_TERMINAL: "e2e-orch" };
 delete env.FEED_LIVE;
 
 async function sh(cmd, extraEnv = {}) {
@@ -24,8 +28,9 @@ function check(step, ok, detail) {
   console.log(`${ok ? "PASS" : "FAIL"} ${step} · ${detail}`);
 }
 
-const head = (await sh(["git", "-C", new URL("..", import.meta.url).pathname, "rev-parse", "HEAD"])).stdout.trim();
-const started = await sh(["hc", "run", "--bg", "--json", "--no-parent", "--no-notify", "--name", "spec01-e2e-probe", "cat"]);
+const head = (await sh(["git", "-C", ROOT, "rev-parse", "HEAD"])).stdout.trim();
+const probeCmd = IS_WIN ? [process.execPath, "-e", "process.stdin.resume()"] : ["cat"];
+const started = await sh(["hc", "run", "--bg", "--json", "--no-parent", "--no-notify", "--name", "spec01-e2e-probe", ...probeCmd]);
 const probe = JSON.parse(started.stdout || "{}").address;
 if (!probe) { console.log("FAIL probe · " + (started.stderr || started.stdout)); process.exit(1); }
 console.log(`probe hc terminal ${probe} · FEED_FILE ${env.FEED_FILE}`);
@@ -71,12 +76,13 @@ try {
   check("6 chain", linked && final["E2E-MAIN"].status.startsWith("VERIFIED:") && final["E2E-NEXT"].needs_open.length === 0,
     `E2E-MAIN ${final["E2E-MAIN"].status} · E2E-NEXT needs ${final["E2E-NEXT"].needs.map((n) => n + (final["E2E-NEXT"].needs_open.includes(n) ? "✗" : "✓"))} · ${chain}`);
 
-  const repo = dir + "/repo";
+  const repo = join(dir, "repo");
   await sh(["git", "init", "-q", "-b", "main", repo]);
   await sh(["git", "-C", repo, "-c", "user.name=e2e", "-c", "user.email=e2e@local", "commit", "-q", "--allow-empty", "-m", "init"]);
-  const tree = (await sh(["realpath", repo])).stdout.trim() + "-e2e-launch";
-  const worktrees = async () => (await sh(["git", "-C", repo, "worktree", "list", "--porcelain"])).stdout.split("\n").filter((l) => l.startsWith("worktree ")).length;
-  const launch = () => feed(["dispatch", "E2E-LAUNCH", "--launch", "--runtime", "hc", "--repo-dir", repo, "--cmd", 'echo "probe $FEED_THREAD $FEED_FILE"; cat']);
+  const tree = realpathSync(repo) + "-e2e-launch";
+  const worktrees = async () => (await sh(["git", "-C", repo, "worktree", "list", "--porcelain"])).stdout.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).length;
+  const launchCmd = IS_WIN ? 'Write-Output "probe $env:FEED_THREAD $env:FEED_FILE"; Start-Sleep -Seconds 600' : 'echo "probe $FEED_THREAD $FEED_FILE"; cat';
+  const launch = () => feed(["dispatch", "E2E-LAUNCH", "--launch", "--runtime", "hc", "--repo-dir", repo, "--cmd", launchCmd]);
   const screenOf = async (t, text) => {
     let screen = "";
     for (let i = 0; i < 30 && !screen.includes(text); i++) { await Bun.sleep(100); screen = (await sh(["hc", "read", t])).stdout; }
@@ -112,7 +118,7 @@ try {
   check("9 relaunch + verify", relaunch.code === 0 && relaunched && relaunched !== worker && (await worktrees()) === before && done.code === 0 && signed.code === 0 && closed.startsWith("VERIFIED:"),
     `${relaunch.stdout.trim().replace(/\n/g, " | ")} · worktrees ${await worktrees()} · E2E-LAUNCH ${closed}`);
   // 10 retire: a dirty worktree is kept, a clean one is reclaimed, verify --retire closes a live probe too
-  const dirtyFile = tree + "/dirty.txt";
+  const dirtyFile = join(tree, "dirty.txt");
   writeFileSync(dirtyFile, "unsaved");
   const kept = await feed(["retire", "E2E-LAUNCH"]);
   rmSync(dirtyFile);

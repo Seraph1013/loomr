@@ -6,6 +6,7 @@ import { run } from "../cli/feed.js";
 import { isOrchestrator, guardedTerminals, markerOf, setRole } from "../cli/guard.js";
 import { listLiveOrchestrators, readOrchFeed, sendToOrch, parseModfeed, foldOrch, modfeedBin, herdrHome } from "../cli/orch-bridge.js";
 import { serve, handler, ORCH_FEED_TTL_MS } from "../cli/serve.js";
+import { IS_WIN } from "../cli/platform.js";
 
 const MODFEED = "/fake/flockbook-modfeed";
 const TERMS = [
@@ -43,8 +44,9 @@ function fakeExec({ terms = TERMS, modfeed = jsonl(ROWS), sendFails = false, mod
   const box = { calls: [], sends: [] };
   box.exec = async (cmd) => {
     box.calls.push(cmd);
-    if (cmd[0] === "hc" && cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: terms }), stderr: "" };
-    if (cmd[0] === "hc" && cmd[1] === "send") { box.sends.push(cmd.slice(2)); return sendFails ? { code: 1, stdout: "", stderr: "hc: send failed" } : { code: 0, stdout: "", stderr: "" }; }
+    const isHc = /(^|[\\/])hc(?:\.exe)?$/i.test(cmd[0]);
+    if (isHc && cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: terms }), stderr: "" };
+    if (isHc && cmd[1] === "send") { box.sends.push(cmd.slice(2)); return sendFails ? { code: 1, stdout: "", stderr: "hc: send failed" } : { code: 0, stdout: "", stderr: "" }; }
     if (cmd[0] === MODFEED) {
       if (modfeedThrows) throw new Error("ENOENT: no such file " + MODFEED);
       const t = cmd[cmd.indexOf("--terminal") + 1];
@@ -98,15 +100,16 @@ test("parseModfeed + foldOrch: keeps user/assistant/footer, folds <loomr>/<hc> n
 test("readOrchFeed: runs modfeed with --terminal/--home, returns newest limit rows + status; degrades without throwing", async () => {
   const box = fakeExec(), env = { HOME: "/h", FLOCKBOOK_MODFEED: MODFEED };
   const r = await readOrchFeed({ terminal: "t11", limit: 3, env, exec: box.exec });
-  expect(box.calls.find((c) => c[0] === MODFEED)).toEqual([MODFEED, "feed", "--terminal", "t11", "--home", "/h/.config/herdr-app"]);
+  const herdr = join("/h", ".config", "herdr-app");
+  expect(box.calls.find((c) => c[0] === MODFEED)).toEqual([MODFEED, "feed", "--terminal", "t11", "--home", herdr]);
   expect(r).toMatchObject({ ok: true, terminal: "t11", status: "working", total: 8 });
   expect(r.rows.map((x) => x.id)).toEqual(["u2", "a3", "f-a3"]);
-  expect(modfeedBin({ HOME: "/h" })).toBe("/h/.config/herdr-app/flockbook/bin/flockbook-modfeed");
+  expect(modfeedBin({ HOME: "/h" })).toBe(join(herdr, "flockbook", "bin", IS_WIN ? "flockbook-modfeed.exe" : "flockbook-modfeed"));
   expect(herdrHome({ HOME: "/h", HERDR_HOME: "/x" })).toBe("/x");
   // unknown terminal, missing binary, hung binary, bad id: ok:false, rows:[]
   expect(await readOrchFeed({ terminal: "t99", env, exec: box.exec })).toMatchObject({ ok: false, error: "no terminal t99 in herdr-core", rows: [] });
   expect(await readOrchFeed({ terminal: "t10", env, exec: fakeExec({ modfeedThrows: true }).exec })).toMatchObject({ ok: false, rows: [] });
-  const hung = await readOrchFeed({ terminal: "t10", env, timeoutMs: 30, exec: async (c) => (c[0] === "hc" ? { code: 0, stdout: "{}", stderr: "" } : new Promise(() => {})) });
+  const hung = await readOrchFeed({ terminal: "t10", env, timeoutMs: 30, exec: async (c) => (/(^|[\\/])hc(?:\.exe)?$/i.test(c[0]) ? { code: 0, stdout: "{}", stderr: "" } : new Promise(() => {})) });
   expect(hung).toMatchObject({ ok: false, rows: [] });
   expect(hung.error).toContain("timed out");
   const bad = await readOrchFeed({ terminal: "t1; rm -rf /", env, exec: box.exec });

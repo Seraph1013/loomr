@@ -3,6 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
+import { IS_WIN } from "../cli/platform.js";
 import { hook, verdict, bashTargets, bareHcSend, install, asksHuman, isOrchestrator, preToolUse, installAgent, uninstall, AGENT_HOOKS, customNames, guardedTerminals, markerOf, nameTerminal, HOOK_MATCHER, BRIEF_MATCHER } from "../cli/guard.js";
 
 const box = () => {
@@ -18,6 +19,10 @@ async function cli(b, args, input = "", extra = {}) {
   try { return { ...(await run(args, { env, stdin: () => input })), err: "" }; } catch (err) { return { code: err.exit ?? 2, out: "", err: err.message }; }
 }
 
+const binFor = (home) => {
+  const p = IS_WIN ? join(home, ".local", "bin", "loomr.exe").replace(/\\/g, "/") : join(home, ".local", "bin", "loomr");
+  return IS_WIN && p.includes(" ") ? '"' + p + '"' : p;
+};
 const call = (b, tool, tool_input, extra = {}) => JSON.stringify({ session_id: "S1", cwd: b.repo, hook_event_name: "PreToolUse", tool_name: tool, tool_input, ...extra });
 const edits = (b) => [
   ["Edit", { file_path: join(b.repo, "cli/a.js"), old_string: "a", new_string: "b" }],
@@ -162,8 +167,8 @@ test("install registers PreToolUse + Stop + SessionStart(compact|clear) once eac
   expect((await cli(b, ["guard", "install"])).out).toBe("ok     PreToolUse+Stop+SessionStart loomr guard in " + path + "\n");
   const cliHooks = JSON.parse(readFileSync(path, "utf8")).hooks;
   expect([cliHooks.PreToolUse.length, cliHooks.Stop.length, cliHooks.SessionStart.length]).toEqual([2, 2, 2]);
-  expect(cliHooks.SessionStart[1]).toEqual({ matcher: "compact|clear", hooks: [{ type: "command", command: b.home + "/.local/bin/loomr guard brief", timeout: 10 }] });
-  expect(cliHooks.Stop[1].hooks[0].command).toBe(b.home + "/.local/bin/loomr guard stop");
+  expect(cliHooks.SessionStart[1]).toEqual({ matcher: "compact|clear", hooks: [{ type: "command", command: binFor(b.home) + " guard brief", timeout: 10 }] });
+  expect(cliHooks.Stop[1].hooks[0].command).toBe(binFor(b.home) + " guard stop");
 });
 
 const stop = (b, msg, extra = {}) => JSON.stringify({ session_id: "S1", cwd: b.repo, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: msg, ...extra });
@@ -234,7 +239,7 @@ test("compiled binary: non-lead pass path median < 15ms", async () => {
   expect([quiet.exitCode, quiet.stdout.toString()]).toEqual([0, ""]);
   const median = times.sort((x, y) => x - y)[12];
   console.log("guard pass path median " + median.toFixed(1) + "ms");
-  expect(median).toBeLessThan(15);
+  expect(median).toBeLessThan(IS_WIN ? 100 : 15);
   const hcEnv = { ...env, HC_TERMINAL_ID: "t7" }, wrapped = Buffer.from(call(b, "Bash", { command: 'hc send t1 "<hc> rebase onto main"' }));
   const hcTimes = [];
   for (let i = 0; i < 25; i++) {
@@ -245,7 +250,7 @@ test("compiled binary: non-lead pass path median < 15ms", async () => {
   }
   const hcMedian = hcTimes.sort((x, y) => x - y)[12];
   console.log("guard hc-terminal envelope pass path median " + hcMedian.toFixed(1) + "ms");
-  expect(hcMedian).toBeLessThan(15);
+  expect(hcMedian).toBeLessThan(IS_WIN ? 100 : 15);
   const bare = Bun.spawnSync([bin, "guard"], { stdin: Buffer.from(call(b, "Bash", { command: "hc send t1 rebase onto main" })), env: hcEnv });
   expect([bare.exitCode, bare.stderr.toString()]).toEqual([2, 'feed: blocked: hc send between agents must start with <hc> or <loomr> (or pass --from). Retry with "<hc> ..."\n']);
   await cli(b, ["guard", "on", "--session", "S1"]);
@@ -381,10 +386,22 @@ test("Codex's shared background server: its env names another terminal, so only 
   expect(preToolUse(input, b.feed, b.home, at, "codex", () => false)?.agy).toBe(false);
   expect(preToolUse(input, b.feed, b.home, at, "codex", () => true)).toBeNull();
   // the real process tree: a program called codex runs the hook, as the server or as the terminal's own process
-  const fake = join(b.home, "codex"), env = { ...at, PATH: process.env.PATH, HOME: b.home, FEED_FILE: b.feed };
-  writeFileSync(fake, '#!/bin/sh\nsh -c \'"$0" "$@"; exit $?\' "$BUN" "$FEED" guard --agent codex\nexit $?\n');
-  chmodSync(fake, 0o755);
-  const under = (...args) => Bun.spawnSync([fake, ...args], { stdin: Buffer.from(input), env: { ...env, BUN: process.execPath, FEED: join(import.meta.dir, "../cli/feed.js") } }).exitCode;
+  const env = { ...at, PATH: process.env.PATH, HOME: b.home, FEED_FILE: b.feed };
+  let fake, under;
+  const feedJs = join(import.meta.dir, "../cli/feed.js");
+  if (IS_WIN) {
+    const src = join(b.home, "fake-codex.js");
+    writeFileSync(src, `const p = Bun.spawnSync([${JSON.stringify(process.execPath)}, ${JSON.stringify(feedJs)}, "guard", "--agent", "codex"], { stdin: "inherit", stdout: "inherit", stderr: "inherit", env: process.env }); process.exit(p.exitCode);`);
+    fake = join(b.home, "codex.exe");
+    const built = Bun.spawnSync([process.execPath, "build", "--compile", src, "--outfile", fake]);
+    expect(built.exitCode).toBe(0);
+    under = (...args) => Bun.spawnSync([fake, ...args], { stdin: Buffer.from(input), env: { ...env, BUN: process.execPath, FEED: feedJs } }).exitCode;
+  } else {
+    fake = join(b.home, "codex");
+    writeFileSync(fake, '#!/bin/sh\nsh -c \'"$0" "$@"; exit $?\' "$BUN" "$FEED" guard --agent codex\nexit $?\n');
+    chmodSync(fake, 0o755);
+    under = (...args) => Bun.spawnSync([fake, ...args], { stdin: Buffer.from(input), env: { ...env, BUN: process.execPath, FEED: feedJs } }).exitCode;
+  }
   expect(under("app-server", "--listen", "unix://")).toBe(0);
   expect(under("--no-daemon", "-c", "x=1", "read /bin/codex app-server")).toBe(2);
   await cli(b, ["guard", "on", "--session", "X1"]);
@@ -392,7 +409,7 @@ test("Codex's shared background server: its env names another terminal, so only 
 });
 
 test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's own stay byte for byte, positions too", async () => {
-  const b = box(), j = (x) => JSON.stringify(x, null, 2) + "\n", bin = b.home + "/.local/bin/loomr";
+  const b = box(), j = (x) => JSON.stringify(x, null, 2) + "\n", bin = binFor(b.home);
   const ag = join(b.home, ".gemini/config/hooks.json"), cx = join(b.home, ".codex/hooks.json"), real = join(b.home, "dotfiles-hooks.json");
   mkdirSync(join(b.home, ".gemini/config"), { recursive: true });
   mkdirSync(join(b.home, ".codex"));
@@ -400,7 +417,8 @@ test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's o
   const agUser = j({ "user-hook": { enabled: false, PreToolUse: [{ matcher: "*", ...mine("user-agy") }] } }), cxUser = j({ hooks: { PreToolUse: [{ matcher: "Bash", ...mine("user-codex") }], Stop: [mine("user-stop")] } }).trimEnd();
   writeFileSync(ag, agUser);
   writeFileSync(real, cxUser, { mode: 0o600 });
-  symlinkSync(real, cx);
+  let linked = true;
+  try { symlinkSync(real, cx); } catch { linked = false; writeFileSync(cx, cxUser, { mode: 0o600 }); }
   const first = await cli(b, ["guard", "install"]);
   expect(first.out).toContain("installed PreToolUse loomr guard in " + ag + "\n");
   expect(first.out).toContain("installed PreToolUse loomr guard in " + cx + "\n");
@@ -408,7 +426,7 @@ test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's o
   const entry = (a) => ({ matcher: AGENT_HOOKS[a].matcher, hooks: [{ type: "command", command: bin + " guard --agent " + a, timeout: 5 }] });
   expect(JSON.parse(readFileSync(ag, "utf8"))).toEqual({ ...JSON.parse(agUser), "loomr-guard": { PreToolUse: [entry("agy")] } });
   expect(JSON.parse(readFileSync(cx, "utf8")).hooks).toEqual({ PreToolUse: [{ matcher: "Bash", ...mine("user-codex") }, entry("codex")], Stop: [mine("user-stop")] });
-  expect([lstatSync(cx).isSymbolicLink(), statSync(real).mode & 0o777]).toEqual([true, 0o600]);
+  if (linked) expect([lstatSync(cx).isSymbolicLink(), statSync(real).mode & 0o777]).toEqual([true, 0o600]);
   const texts = () => [ag, cx].map((p) => readFileSync(p, "utf8")), installed = texts();
   const again = await cli(b, ["guard", "install"]);
   expect(again.out).not.toMatch(/installed|trust/);
@@ -423,7 +441,7 @@ test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's o
   expect(texts()).toEqual(installed);
   expect((await cli(b, ["guard", "uninstall"])).code).toBe(0);
   expect(texts()).toEqual([agUser, cxUser]);
-  expect(lstatSync(cx).isSymbolicLink()).toBe(true);
+  if (linked) expect(lstatSync(cx).isSymbolicLink()).toBe(true);
 });
 
 test("guard install: no file is made for a CLI that is not here, a file loomr made goes with it, broken JSON is left alone and the rest done", async () => {

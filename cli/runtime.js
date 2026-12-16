@@ -1,15 +1,16 @@
 import { firstLine } from "../mods/spec01-panel/panel.js";
+import { IS_WIN, whichBin, resolveWinSpawn } from "./platform.js";
 
 export const REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
 
 export const RUNTIMES = {
   hc: {
-    bin: () => "hc",
+    bin: (env) => (IS_WIN ? whichBin("hc", env) || "hc" : "hc"),
     ls: ["ls", "--json"],
     live: (l) => (l.terminals ?? []).filter((t) => t.state === "live").flatMap((t) => [t.address, t.name].filter(Boolean).map((id) => [id, t.status ?? null])),
     send: (id, text) => [["send", id, text]],
     close: (id) => [["kill", id], ["rm", id]],
-    launch: ({ cwd, argv, label, name, parent }) => ["run", "--bg", "--json", ...(parent ? ["--parent", parent, "--outlive-parent"] : ["--no-parent"]), "--no-notify", ...(name ? ["--name", name] : []), "--cwd", cwd, "--label", "thread=" + label, "--", ...argv],
+    launch: ({ cwd, argv, label, agent, name, parent }) => ["run", "--bg", "--json", ...(parent ? ["--parent", parent, "--outlive-parent"] : ["--no-parent"]), "--no-notify", ...(name ? ["--name", name] : []), "--cwd", cwd, "--label", "thread=" + label, ...(agent ? ["--label", "agent=" + agent] : []), "--", ...argv],
     launched: (o) => o.address,
   },
   rex: {
@@ -29,7 +30,7 @@ export function runtimeOf(terminal, choice = "auto") {
 }
 
 export async function spawnExec(cmd) {
-  const proc = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(IS_WIN ? resolveWinSpawn(cmd) : cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, stdout, stderr };
 }

@@ -1,17 +1,23 @@
 import { test, expect } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync, appendFileSync, openSync, closeSync, realpathSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { dlopen, FFIType } from "bun:ffi";
 import { run, makeEvent, appendEvent, readEvents, reduceThreads, parseEvents, blobPath, INLINE_BYTES, okrView } from "../cli/feed.js";
 import { makeRuntime, runtimeOf, spawnExec } from "../cli/runtime.js";
 import { worktreeGuard } from "../cli/retire.js";
+import { IS_WIN, normPath, whichBin, selfLaunchArgv } from "../cli/platform.js";
 import { convertBoard } from "../cli/import-sample.js";
 import { pinArtifacts, hrefOf } from "../cli/feed.js";
 import * as panel from "../mods/spec01-panel/panel.js";
 
 const SRC = join(import.meta.dir, "../cli/feed.js");
 const tempFile = () => join(mkdtempSync(join(tmpdir(), "feed-")), "feed-v2.jsonl");
+const FEED_JS_URL = new URL("../cli/feed.js", import.meta.url);
+const launchPrefix = (file, thread, author) => IS_WIN
+  ? [...selfLaunchArgv(FEED_JS_URL), "_exec", "--env", "FEED_FILE=" + resolve(file), "--env", "FEED_THREAD=" + thread, "--env", "FEED_AUTHOR=" + author, "--"]
+  : ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + thread, "FEED_AUTHOR=" + author];
 
 const listing = { hc: (live) => ({ terminals: live.map((address) => ({ address, state: "live" })).concat([{ address: "tdead", state: "finished" }]) }), rex: (live) => ({ blocks: live.map((block_id) => ({ block_id })) }) };
 function fakeRuntimes(live = { hc: [], rex: [] }) {
@@ -94,7 +100,7 @@ test("24 concurrent processes under flock: same idempotency key lands once, dist
   const filler = makeEvent({ thread: "P", repo: "nawaban", author: "w", role: "worker", kind: "progress", body: "filler" });
   appendFileSync(file, Array.from({ length: 20000 }, (_, i) => JSON.stringify({ ...filler, id: "f" + i })).join("\n") + "\n");
   const before = lines(file).length;
-  const spawnOne = (args) => Bun.spawn(["bun", SRC, ...args], { env: { ...process.env, FEED_FILE: file, FEED_LIVE: "", FEED_AUTHOR: "w" }, stdout: "pipe", stderr: "pipe" });
+  const spawnOne = (args) => Bun.spawn([process.execPath, SRC, ...args], { env: { ...process.env, FEED_FILE: file, FEED_LIVE: "", FEED_AUTHOR: "w" }, stdout: "pipe", stderr: "pipe" });
   const procs = [
     ...Array.from({ length: 12 }, () => spawnOne(["reply", "C", "--kind", "progress", "--idempotency-key", "race", "same"])),
     ...Array.from({ length: 12 }, (_, i) => spawnOne(["reply", "C", "--kind", "progress", "--idempotency-key", "d" + i, "n" + i])),
@@ -113,14 +119,31 @@ test("24 concurrent processes under flock: same idempotency key lands once, dist
 test("a writer blocks while another process holds the flock, and a torn tail never swallows the next event", async () => {
   const file = tempFile();
   await seed(file);
-  const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } });
-  const fd = openSync(file, "a");
-  expect(libc.symbols.flock(fd, 2)).toBe(0);
-  const child = Bun.spawn(["bun", SRC, "reply", "C", "--kind", "progress", "waited"], { env: { ...process.env, FEED_FILE: file, FEED_LIVE: "" } });
+  let holder;
+  const lockUrl = pathToFileURL(join(import.meta.dir, "../cli/lock.js")).href;
+  if (IS_WIN) {
+    const lockerScript = `import { withFileLock } from ${JSON.stringify(lockUrl)}; await withFileLock(${JSON.stringify(file)}, async () => { console.log("locked"); await Bun.sleep(1200); });`;
+    holder = Bun.spawn([process.execPath, "-e", lockerScript], { stdout: "pipe", stderr: "pipe" });
+    const reader = holder.stdout.getReader(), dec = new TextDecoder();
+    let seen = "";
+    while (!seen.includes("locked")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      seen += dec.decode(value, { stream: true });
+    }
+    expect(seen).toContain("locked");
+  } else {
+    const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } });
+    const fd = openSync(file, "a");
+    expect(libc.symbols.flock(fd, 2)).toBe(0);
+    holder = { exited: Promise.resolve(0), release: () => closeSync(fd) };
+  }
+  const child = Bun.spawn([process.execPath, SRC, "reply", "C", "--kind", "progress", "waited"], { env: { ...process.env, FEED_FILE: file, FEED_LIVE: "" } });
   await Bun.sleep(400);
   expect(readFileSync(file, "utf8")).not.toContain("waited");
-  closeSync(fd);
+  holder.release?.();
   expect(await child.exited).toBe(0);
+  if (IS_WIN) expect(await holder.exited).toBe(0);
   expect(readFileSync(file, "utf8")).toContain("waited");
 
   appendFileSync(file, '{"torn":');
@@ -483,8 +506,8 @@ function launchRig({ fail = false } = {}) {
     }
     return { code: 0, stdout: "", stderr: "" };
   };
-  const worktrees = () => g("worktree", "list", "--porcelain").stdout.toString().split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
-  return { root, repo, live, runs, exec, worktrees, branches: () => g("branch", "--format=%(refname:short)").stdout.toString().trim().split("\n") };
+  const worktrees = () => g("worktree", "list", "--porcelain").stdout.toString().split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => normPath(l.slice(9)));
+  return { root, repo, live, runs, exec, worktrees, branches: () => g("branch", "--format=%(refname:short)").stdout.toString().split(/\r?\n/).map((x) => x.trim()).filter(Boolean) };
 }
 
 test("dispatch --launch builds a wt/<slug> worktree beside the repo, starts the worker there with FEED_FILE, and records terminal and worktree", async () => {
@@ -495,17 +518,21 @@ test("dispatch --launch builds a wt/<slug> worktree beside the repo, starts the 
   expect(r.code).toBe(0);
   const tree = rig.repo + "-ship-it";
   expect(r.out).toEndWith("launched hc tl1 in " + tree + "\n");
-  expect(rig.worktrees()).toEqual([rig.repo, tree]);
+  expect(rig.worktrees()).toEqual([rig.repo, tree].map((x) => normPath(x)));
   expect(rig.branches()).toContain("wt/ship-it");
   const run = rig.runs[0];
   expect(run.slice(run.indexOf("--cwd"), run.indexOf("--cwd") + 2)).toEqual(["--cwd", tree]);
   const argv = run.slice(run.indexOf("--") + 1);
-  expect(argv.slice(0, 7)).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", "claude", "--model", "opus"]);
-  expect(argv[7]).toContain("loomr show SHIP-IT");
-  expect(argv[7]).toContain("You own the implementation. Meet the acceptance criteria by the most efficient, accurate route. Raise `blocked` only for an irreversible action or conflicting requirements.");
-  expect(argv[7].match(/irreversible/g)).toHaveLength(1);
-  expect(argv[7]).not.toMatch(/red line/i);
-  expect(argv[7]).toContain("tests green");
+  const prefix = launchPrefix(file, "SHIP-IT", "claude-ship-it");
+  expect(argv.slice(0, prefix.length)).toEqual(prefix);
+  const agentArgv = argv.slice(prefix.length);
+  expect(agentArgv.slice(0, 3)).toEqual(["claude", "--model", "opus"]);
+  const prompt = agentArgv[3];
+  expect(prompt).toContain("loomr show SHIP-IT");
+  expect(prompt).toContain("You own the implementation. Meet the acceptance criteria by the most efficient, accurate route. Raise `blocked` only for an irreversible action or conflicting requirements.");
+  expect(prompt.match(/irreversible/g)).toHaveLength(1);
+  expect(prompt).not.toMatch(/red line/i);
+  expect(prompt).toContain("tests green");
   const dispatch = (await readEvents(file)).at(-1);
   expect(dispatch.assignee).toEqual({ worker: "claude-ship-it", terminal: "tl1", runtime: "hc", worktree: tree });
   expect(dispatch.body).toBe("tests green");
@@ -540,8 +567,13 @@ test("dispatch --launch refuses a live thread, and relaunches into the same work
   const again = await launch();
   expect(again.code).toBe(0);
   expect(again.out).toContain("launched hc tl2 in " + rig.repo + "-ship-it");
-  expect(rig.runs[1].slice(rig.runs[1].indexOf("--") + 1)).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", "sh", "-c", "cat"]);
-  expect(rig.worktrees()).toEqual([rig.repo, rig.repo + "-ship-it"]);
+  const relaunchArgv = rig.runs[1].slice(rig.runs[1].indexOf("--") + 1);
+  const prefix = launchPrefix(file, "SHIP-IT", "claude-ship-it");
+  expect(relaunchArgv.slice(0, prefix.length)).toEqual(prefix);
+  const shellArgv = relaunchArgv.slice(prefix.length);
+  if (IS_WIN) expect(shellArgv).toEqual(["powershell.exe", "-NoProfile", "-Command", "cat"]);
+  else expect(shellArgv).toEqual(["sh", "-c", "cat"]);
+  expect(rig.worktrees()).toEqual([rig.repo, rig.repo + "-ship-it"].map((x) => normPath(x)));
   expect(readFileSync(rig.repo + "-ship-it/wip.txt", "utf8")).toBe("half done");
   expect((await launch()).code).toBe(1);
 });
@@ -555,7 +587,7 @@ test("dispatch --launch leaves no event, worktree or branch when the runtime fai
   expect(r.code).toBe(1);
   expect(r.err).toBe("launch on hc failed: hc: server down");
   expect(lines(file)).toEqual(before);
-  expect(rig.worktrees()).toEqual([rig.repo]);
+  expect(rig.worktrees()).toEqual([normPath(rig.repo)]);
   expect(rig.branches()).toEqual(["main"]);
 });
 
@@ -571,7 +603,7 @@ test("dispatch --launch rejects a retired thread, a non-repo dir, an unknown age
   expect((await go(["--terminal", "t1"])).err).toBe("--launch starts its own terminal; drop --terminal");
   expect((await feed(file, ["dispatch", "GONE", "--launch", "--model", "opus", "--runtime", "hc", "--repo-dir", rig.root], { exec: rig.exec })).err).toStartWith("--repo-dir is not inside a git repo");
   expect(rig.runs).toHaveLength(0);
-  expect(rig.worktrees()).toEqual([rig.repo]);
+  expect(rig.worktrees()).toEqual([normPath(rig.repo)]);
 });
 
 test("blocked takes options and one recommended answer, exports them in ls and show, and a plain blocked has none", async () => {
@@ -639,7 +671,7 @@ function fakeHc() {
   let n = 0;
   const ok = { code: 0, stdout: "", stderr: "" };
   const exec = async (cmd) => {
-    if (cmd[0] !== "hc") return spawnExec(cmd);
+    if (!/(^|[\\/])hc(\.exe)?$/i.test(cmd[0])) return spawnExec(cmd);
     calls.push(cmd.slice(1));
     if (cmd[1] === "run") { const address = "t" + (100 + ++n); live.add(address); return { code: 0, stdout: JSON.stringify({ address }), stderr: "" }; }
     if (cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: [...live].map((address) => ({ address, state: "live" })) }), stderr: "" };
@@ -788,8 +820,9 @@ test("verify --retire closes the probe and removes the clean worktree; a failing
 test("runtime close: hc kills then removes, rex closes its block", async () => {
   const calls = [];
   const exec = async (cmd) => { calls.push(cmd); return { code: 0, stdout: "", stderr: "" }; };
+  const hc = IS_WIN ? whichBin("hc", process.env) || "hc" : "hc";
   expect((await makeRuntime("hc", { exec }).close("t9")).ok).toBe(true);
-  expect(calls).toEqual([["hc", "kill", "t9"], ["hc", "rm", "t9"]]);
+  expect(calls).toEqual([[hc, "kill", "t9"], [hc, "rm", "t9"]]);
   calls.length = 0;
   expect((await makeRuntime("rex", { env: { REX_BIN: "rex-bin" }, exec }).close("block:7")).ok).toBe(true);
   expect(calls).toEqual([["rex-bin", "block", "close", "block:7"]]);

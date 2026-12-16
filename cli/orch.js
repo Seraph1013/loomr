@@ -1,7 +1,8 @@
 // loomr lead: start an interactive lead (agy by default, or claude, codex or pi) in a repo, warm with its L0 brief, guard on.
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { Exit } from "./feed.js";
+import { IS_WIN, homeDir, resolveWinSpawn, whichBin } from "./platform.js";
 import { isOrchestrator, nameTerminal, setRole, terminalMarkers } from "./guard.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
@@ -29,7 +30,7 @@ export function guardKey(agent, env, uuid = () => crypto.randomUUID()) {
 
 // The user's own developer_instructions: -c replaces the key, so the role is put after them.
 export function codexInstructions(env) {
-  try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || env.HOME + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
+  try { const own = Bun.TOML.parse(readFileSync(join(env.CODEX_HOME || join(homeDir(env), ".codex"), "config.toml"), "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
 }
 
 export function orchPlan({ agent = "agy", model = null, repo, cwd, brief, guard = null, name = null, instructions = "" }) {
@@ -52,7 +53,12 @@ export function otherOrchs(file, { repo, env }) {
 export const refusal = (repo, live) => `${repo} already has a live lead: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
 
 const ignore = () => {};
-const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
+const spawnTty = (argv, { cwd, env }) => {
+  if (!IS_WIN) return Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
+  const resolved = resolveWinSpawn(argv, env);
+  if (!whichBin(argv[0], env) || !whichBin(resolved[0], env)) return Promise.reject(new Error("not found on PATH"));
+  return Bun.spawn(resolved, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
+};
 
 // Becomes the agent: same pid, no loomr process above it, so hc sees the agent itself in the foreground. Returns only by throwing.
 function execTty([cmd, ...args], { cwd, env }) {

@@ -1,8 +1,9 @@
 // Which agent CLI and model the lead and the workers run. Highest first: flags, environment, the config file, then the
 // first agent CLI on PATH. Only lead, post|dispatch --launch and config read the file, so a broken one stops nothing else.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { Exit } from "./feed.js";
+import { homeDir, whichBin } from "./platform.js";
 
 export const ROLES = {
   lead: { order: ["agy", "claude", "codex", "pi"], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },
@@ -12,7 +13,7 @@ const AGENTS = ROLES.lead.order, KEY = /^(lead|worker)\.(agent|model)$/;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const bad = (m) => { throw new Exit(2, m); };
 
-export const configPath = (env) => env.LOOMR_CONFIG || (env.HOME ?? "") + "/.config/loomr/config.json";
+export const configPath = (env) => env.LOOMR_CONFIG || join(homeDir(env), ".config", "loomr", "config.json");
 
 // {} when there is no file. null and "" count as unset; anything else that cannot be used is an error naming the file.
 export function readConfig(path) {
@@ -29,8 +30,8 @@ export function readConfig(path) {
   return data;
 }
 
-// An env without PATH has no CLI on it; Bun.which would look on this process's own.
-export const onPath = (env, names = AGENTS) => names.filter((a) => Bun.which(a, { PATH: env.PATH ?? "" }));
+// An env without PATH has no CLI on it; whichBin looks on PATH (with PATHEXT on Windows).
+export const onPath = (env, names = AGENTS) => names.filter((a) => whichBin(a, env));
 
 // {agent, agentFrom, model, modelFrom}. A model set beside an agent goes with that agent only: --agent codex does not
 // take the "opus" the config holds for claude. An explicit --model "" is the agent's own default.

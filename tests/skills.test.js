@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
 import { frontmatter } from "../cli/skills.js";
+import { IS_WIN } from "../cli/platform.js";
 import { mergeSkills, fuzzyCommands } from "../mods/loomr-flockbook/pure.js";
 
 const skill = (root, dir, fm) => { mkdirSync(join(root, dir), { recursive: true }); writeFileSync(join(root, dir, "SKILL.md"), fm); };
@@ -19,7 +20,8 @@ test("loomr skills --json: every dir, frontmatter forms, project-first dedupe, s
   skill(join(home, ".gemini/antigravity-cli/builtin/skills"), "bi", "---\nname: bi\n---\n");
   skill(join(home, ".claude/skills"), "no-md-dir/inner", "");   // dir without SKILL.md at its level
   skill(ext, "linked", "---\nname: linked\ndescription: via symlink\n---\n");
-  symlinkSync(join(ext, "linked"), join(home, ".agents/skills/linked"));
+  if (IS_WIN) symlinkSync(join(ext, "linked"), join(home, ".agents/skills/linked"), "junction");
+  else symlinkSync(join(ext, "linked"), join(home, ".agents/skills/linked"));
   skill(join(cwd, ".claude/skills"), "tdd", "---\nname: tdd\ndescription: project wins\n---\n");
   skill(join(cwd, ".agents/skills"), "local", "---\nname: local\n---\n");
   const out = await skills(home, cwd);

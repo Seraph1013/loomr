@@ -2,23 +2,23 @@
 // list: hc ls --json → top-level non-shell agents (guarded first); feed: flockbook-modfeed's structured rows, folded like
 // the Flockbook Lead mode; send: hc send. Nothing here throws: every failure comes back as { ok: false, error }.
 import { basename, isAbsolute, join } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
+import { IS_WIN, SHELL_NAMES, homeDir, normPath, isShellAgent, quotedPath } from "./platform.js";
 import { spawnExec, makeRuntime } from "./runtime.js";
 import { cleanName, customNames, guardedTerminals, nameTerminal } from "./guard.js";
 import { readEvents, foldThreads, DEFAULT_FILE } from "./feed.js";
 import { agyLost, recoverAgyLog } from "../mods/loomr/agylog.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
-export const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell", "nu", "pwsh", "tmux"]);
 export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;
 const bare = (a) => String(a ?? "").replace(/^hc:/, "");
 const errOf = (e) => String(e?.message ?? e);
 
-const homeOf = (env) => env.HOME || homedir();
-export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || homeOf(env) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
-export const herdrHome = (env = process.env) => env.HERDR_HOME || homeOf(env) + "/.config/herdr-app";
+const homeOf = (env) => homeDir(env);
+export const herdrHome = (env = process.env) => env.HERDR_APP_HOME || env.HERDR_HOME || join(homeDir(env), ".config", "herdr-app");
+export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || join(herdrHome(env), "flockbook", "bin", IS_WIN ? "flockbook-modfeed.exe" : "flockbook-modfeed");
 
 // hc ls --json → its terminal list; a missing or failing hc reads as no terminals.
 export async function hcTerminals(exec = spawnExec) {
@@ -29,7 +29,7 @@ export async function hcTerminals(exec = spawnExec) {
 
 // A lead's custom name: the one on its marker, else the name Herdr has for the terminal when a person gave it one
 // (not its address, a number, or just the agent's own name). null for none.
-const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "terminal"]);
+const GENERIC = new Set([...SHELL_NAMES, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "terminal"]);
 function customName(t, names) {
   const id = bare(t.address), own = String(t.name ?? "").trim(), low = own.toLowerCase();
   const plain = !own || bare(low) === id.toLowerCase() || /^(hc:)?t?\d+$/.test(low) || GENERIC.has(low) || low === String(t.agent ?? "").toLowerCase();
@@ -54,7 +54,7 @@ export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process
     for (const t of list) {
       if (t?.state !== "live" || !t.address || t.parent) continue;
       const id = bare(t.address), agent = t.agent ? String(t.agent) : null, g = guarded.has(id) || (t.name != null && guarded.has(bare(t.name)));
-      if (!g && (!agent || SHELLS.has(agent.toLowerCase()) || workers.has(id))) continue;
+      if (!g && (!agent || isShellAgent(agent) || workers.has(id))) continue;
       const r = repoOf(t);
       if (repo && r !== repo) continue;
       const custom = customName(t, names);
@@ -83,9 +83,10 @@ export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = pr
 export function parseModfeed(text) {
   let rows = [], error = null, log = null, lost = false;
   for (const line of String(text ?? "").split("\n")) {
-    if (!line.trim()) continue;
+    const clean = line.replace(/\r$/, "");
+    if (!clean.trim()) continue;
     let o;
-    try { o = JSON.parse(line); } catch { continue; }
+    try { o = JSON.parse(clean); } catch { continue; }
     if (o?.type === "splice" && Number.isInteger(o.at) && o.at < rows.length) rows = rows.slice(0, Math.max(0, o.at));
     else if (o?.type === "row" && o.k) { const { type, ...row } = o; rows.push(row); }
     else if (o?.type === "error") error = o.message || o.code || "modfeed error";
@@ -196,15 +197,14 @@ export async function sendToOrch({ terminal, text, files, env = process.env, exe
 export const UPLOAD_MAX = 10 * 1024 * 1024, SEND_FILES_MAX = 10, PIC_BOX = "640x640", PASTE_KEEP_MS = 24 * 3600 * 1000;
 export const IMAGE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 export const EXT_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
-export const pasteDir = (env = process.env) => herdrHome(env) + "/flockbook/paste";
-export const picturesDir = (env = process.env) => herdrHome(env) + "/flockbook/pictures";
+export const pasteDir = (env = process.env) => join(herdrHome(env), "flockbook", "paste");
+export const picturesDir = (env = process.env) => join(herdrHome(env), "flockbook", "pictures");
 const extOf = (p) => (/\.([A-Za-z0-9]+)$/.exec(String(p)) ?? [])[1]?.toLowerCase() ?? "";
 export const typeOfPath = (p) => EXT_TYPES[extOf(p)] ?? null;
 
-// Herdr composer.js (quoted, withFiles), verbatim: a path in single quotes when it has a space or a shell character,
-// the typed text first, then each file's path.
+// Shared with mods/loomr/composer.js and cli/modfeed/actions.js: Windows paths with spaces or shell chars go double-quoted.
 export function quoted(path) {
-  return /^[A-Za-z0-9_\/.,:@%+=~-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
+  return quotedPath(path);
 }
 export function withFiles(text, files) {
   if (!files.length) return text;
@@ -229,8 +229,13 @@ const real = (p) => { try { return realpathSync(p); } catch { return null; } };
 function imageIn(path, dir) {
   if (typeof path !== "string" || !path || path.length > 4096 || path.includes("\0") || !isAbsolute(path)) return null;
   const root = real(dir), p = real(path);
-  if (!root || !p || !p.startsWith(root + "/") || p.slice(root.length + 1).includes("/") || !typeOfPath(p)) return null;
-  try { return statSync(p).isFile() ? dir.replace(/\/+$/, "") + "/" + basename(p) : null; } catch { return null; }
+  if (!root || !p || !typeOfPath(p)) return null;
+  const sep = IS_WIN ? "\\" : "/", nr = normPath(root), np = normPath(p);
+  const prefix = nr.endsWith(sep) ? nr : nr + sep;
+  if (!np.startsWith(prefix)) return null;
+  const rel = np.slice(prefix.length);
+  if (rel.includes("/") || rel.includes("\\")) return null;
+  try { return statSync(p).isFile() ? join(dir, basename(p)) : null; } catch { return null; }
 }
 // One of the uploaded / pasted pictures (the paste folder), else null.
 export const pasteFile = (path, env = process.env) => imageIn(path, pasteDir(env));
@@ -249,8 +254,8 @@ export function saveUpload({ bytes, type, env = process.env, now = Date.now(), r
   const dir = pasteDir(env);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    try { for (const f of readdirSync(dir)) if (/^web-.*\.(png|jpg|webp|gif)$/.test(f)) { const p = dir + "/" + f; if (now - statSync(p).mtimeMs > PASTE_KEEP_MS) unlinkSync(p); } } catch {}
-    const name = "web-" + stamp(new Date(now)) + "-" + rand() + "." + ext, path = dir + "/" + name;
+    try { for (const f of readdirSync(dir)) if (/^web-.*\.(png|jpg|webp|gif)$/.test(f)) { const p = join(dir, f); if (now - statSync(p).mtimeMs > PASTE_KEEP_MS) unlinkSync(p); } } catch {}
+    const name = "web-" + stamp(new Date(now)) + "-" + rand() + "." + ext, path = join(dir, name);
     writeFileSync(path, b, { flag: "wx", mode: 0o600 });
     return { ok: true, path, name, url: pasteUrl(path), bytes: b.length, type: mime };
   } catch (e) { return { ok: false, code: 500, error: "the picture could not be saved: " + errOf(e) }; }
@@ -274,9 +279,13 @@ const PASTE_NAME = /^[A-Za-z0-9._-]+/;
 // Uploaded pictures a user row names by path (a web or Herdr send), in order, without repeats.
 export function pastePaths(text, env = process.env) {
   const dir = pasteDir(env), s = String(text ?? ""), out = [];
-  for (let i = s.indexOf(dir + "/"); i >= 0; i = s.indexOf(dir + "/", i + 1)) {
-    const name = PASTE_NAME.exec(s.slice(i + dir.length + 1))?.[0];
-    const p = name && pasteFile(dir + "/" + name, env);
+  const esc = (part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = dir.split(/([\\/]+)/).map((part) => /^[\\/]+$/.test(part) ? "[\\\\/]+" : esc(part)).join("");
+  if (!pattern) return out;
+  const re = new RegExp(pattern + "[\\\\/]+", IS_WIN ? "gi" : "g");
+  for (let m; (m = re.exec(s));) {
+    const name = PASTE_NAME.exec(s.slice(m.index + m[0].length))?.[0];
+    const p = name && pasteFile(join(dir, name), env);
     if (p && !out.includes(p)) out.push(p);
   }
   return out;

@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { spawnExec } from "./runtime.js";
+import { normPath } from "./platform.js";
 import { firstLine } from "../mods/spec01-panel/panel.js";
 
 export const AGENTS = {
@@ -42,7 +43,8 @@ export async function gitRoot(dir) {
 
 export async function ensureWorktree(repo, thread) {
   const slug = slugOf(thread), worktree = repo + "-" + slug, branch = "wt/" + slug;
-  if ((await git(repo, ["worktree", "list", "--porcelain"])).stdout.split("\n").includes("worktree " + worktree)) return { worktree, branch, created: false };
+  const listed = (await git(repo, ["worktree", "list", "--porcelain"])).stdout.split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => normPath(l.slice(9)));
+  if (listed.includes(normPath(worktree))) return { worktree, branch, created: false };
   const hasBranch = (await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch])).code === 0;
   const added = await git(repo, ["worktree", "add", ...(hasBranch ? [worktree, branch] : ["-b", branch, worktree])]);
   if (added.code !== 0) throw new Error("git worktree add " + worktree + " failed: " + firstLine(added.stderr || added.stdout));

@@ -1,5 +1,6 @@
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { statSync } from "node:fs";
+import { isShellAgent } from "./platform.js";
 import { readEvents, feedStamp, foldThreads, withStatus, sortThreads, okrView, liveCandidates, liveTerminals, fullBody, relTime, run, DEFAULT_FILE } from "./feed.js";
 import { makeRuntime, spawnExec } from "./runtime.js";
 import { flushNotifyQueue, writeServePid, clearServePid } from "./notify-queue.js";
@@ -67,7 +68,6 @@ export async function state(file, { repo = null, env = process.env, exec = spawn
 // gets one silent line to its repo's lead (the chat session, else a top-level non-shell hc agent, guarded first),
 // at most once per DAY_MS per thread. No lead, no nudge; it never throws.
 export const NUDGE_EVERY_MS = 600_000, DAY_MS = 24 * 3600 * 1000;
-const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell"]);
 export const nudgeText = (thread, age) => `<loomr> IDLE: ${thread} (${age}) has no live worker: re-dispatch, raise blocked, or withdraw`;
 
 export function idleThreads(snapshots, { now = Date.now(), minIdleMs = DAY_MS } = {}) {
@@ -100,7 +100,7 @@ export async function nudgeIdle({ file, env = process.env, exec = spawnExec, cha
       if (agents) return agents;
       const bare = (a) => String(a ?? "").replace(/^hc:/, ""), guarded = new Set([...guardedTerminals(file)].map(bare)), current = snaps.filter((t) => !t.retired);
       agents = mapTerminals((await queryHc(exec)).list, current)
-        .filter((t) => !t.parent && !t.thread && t.agent && !SHELLS.has(String(t.agent).toLowerCase()))
+        .filter((t) => !t.parent && !t.thread && t.agent && !isShellAgent(t.agent))
         .sort((a, b) => Number(guarded.has(bare(b.address))) - Number(guarded.has(bare(a.address))));
       return agents;
     };
@@ -121,7 +121,7 @@ export const hostOk = (host) => {
   return Boolean(n) && (n === "localhost" || /^[\d.]+$/.test(n) || n.includes(":") || !n.includes(".") || n.endsWith(".ts.net"));
 };
 export const TERMINAL_RE = /^[a-zA-Z0-9_-]{1,32}$/;
-export const defaultChat = (file, env, exec) => chatHub({ dir: dirname(file) + "/chat", env, brief: async (repo) => (await run(["brief", "--repo", repo], { env, exec })).out });
+export const defaultChat = (file, env, exec) => chatHub({ dir: join(dirname(file), "chat"), env, brief: async (repo) => (await run(["brief", "--repo", repo], { env, exec })).out });
 
 const crossOrigin = (req) => { const origin = req.headers.get("origin"); return Boolean(origin && origin !== "null" && new URL(origin).host !== req.headers.get("host")); };
 async function jsonPost(req) {

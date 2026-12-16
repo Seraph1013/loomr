@@ -1,8 +1,9 @@
 // Herdr JSON side of uninstall.sh: the two keys.json entries install.sh / patch.js add, the active layout in shared.json
 // when it names a layout uninstall.sh removed, and (purge only) the loomr / loomr-flockbook / spec01 mod state in shared.json.
 // Pure core + a tiny CLI: bun cli/uninstall.js herdr <herdr-home> --gone <layout,…> [--purge-state] [--dry-run]
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { atomicReplace } from "./platform.js";
 
 export const ADDED_KEYS = ["loomr", "loomr-flockbook"]; // keys.json "layout:<name>" entries install.sh copies from layout:flockbook
 export const STATE_PREFIXES = ["loomr.", "loomr-flockbook.", "spec01."];
@@ -40,8 +41,9 @@ const readJson = (path) => {
   try { return JSON.parse(readFileSync(path, "utf8")); } catch { console.error("skip   " + path + ": not valid JSON, left untouched"); return null; }
 };
 const writeJson = (path, value, compact) => {
-  writeFileSync(path + ".loomr.tmp", compact ? JSON.stringify(value) : JSON.stringify(value, null, 2) + "\n");
-  renameSync(path + ".loomr.tmp", path);
+  const tmp = path + ".loomr.tmp";
+  writeFileSync(tmp, compact ? JSON.stringify(value) : JSON.stringify(value, null, 2) + "\n");
+  atomicReplace(tmp, path);
 };
 
 if (import.meta.main) {

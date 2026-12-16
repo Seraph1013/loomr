@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, extname, resolve } from "node:path";
+import { dirname, extname, resolve, join } from "node:path";
+import { dlopen, FFIType, ptr as ffiPtr } from "bun:ffi";
+import { IS_WIN, normPath, msysToWinPath, atomicReplace } from "./platform.js";
 
-export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash";
+export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell";
 export const BRIEF_MATCHER = "compact|clear";
 // The PreToolUse hook of the other leads' CLIs: the file's top-level key it lives under and the tools it matches.
 // AGY groups hooks by name, so the key is the owner mark; Codex has Claude's shape, where the command is the mark.
@@ -15,7 +17,7 @@ const CODE = new Set("js mjs cjs jsx ts mts cts tsx py rb go rs java kt kts swif
 // Chinese asking phrases first (\u-escaped: waiting for you, please decide, you decide, pick A or B, reply with, confirm, shall I), then English ones.
 const ASKS = /\u7b49\u4f60[:\uff1a]|\u7b49\u4f60(\u6765)?(\u62cd\u677f|\u5b9a|\u51b3\u5b9a|\u786e\u8ba4|\u9009|\u56de\u590d)|\u8bf7(\u4f60)?\u62cd\u677f|\u4f60(\u6765)?\u5b9a[\u5427\u3002\uff1f?\uff01!]|\u7531\u4f60(\u6765)?\u5b9a|\u9009\s*\S{1,20}?\s*\u8fd8\u662f|[AB12\u4e00\u4e8c]\s*\u8fd8\u662f\s*[AB12\u4e00\u4e8c]|\u4f60\u56de[\u300c"\u201c]|\u786e\u8ba4\u4e00\u4e0b|\u8981\u4e0d\u8981|\u662f\u5426\u9700\u8981\u4f60|\bwaiting (for|on) your\b|\byour call\b|\bshould I\b|\bdo you want me to\b|\bwhich (one|option) (do|would|should) you\b|\blet me know (which|whether|if)\b/i;
 
-export const markerOf = (feedFile, session) => dirname(feedFile) + "/orchestrators/" + session;
+export const markerOf = (feedFile, session) => join(dirname(feedFile), "orchestrators", session);
 const validSession = (s) => typeof s === "string" && /^[\w:-]{1,128}$/.test(s);
 const bare = (t) => String(t ?? "").replace(/^hc:/, "");
 // `loomr lead` becomes its agent, so nobody is left to remove its marker: the marker carries that process's `pid` and ends with it.
@@ -34,7 +36,11 @@ const writeMarker = (path, m) => { mkdirSync(dirname(path), { recursive: true })
 // Every marker in force; the files of ended ones go, as Herdr reads the folder itself and knows no pid.
 function markers(feedFile) {
   const dir = dirname(markerOf(feedFile, "x"));
-  return (existsSync(dir) ? readdirSync(dir) : []).map((key) => ({ key, path: dir + "/" + key, m: readMarker(dir + "/" + key, { sweep: true }) })).filter((x) => x.m);
+  return (existsSync(dir) ? readdirSync(dir) : []).map((key) => { const path = join(dir, key); return { key, path, m: readMarker(path, { sweep: true }) }; }).filter((x) => x.m);
+}
+// `loomr guard markers`: one `<filename>\t<compact-json>\n` line per live marker after sweeping dead PIDs.
+export function formatMarkers(feedFile) {
+  return markers(feedFile).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((x) => x.key + "\t" + JSON.stringify(x.m) + "\n").join("");
 }
 // A marker file arms the guard, whatever it holds, except a name-only one: {guard: false, name}, the custom name of a
 // lead nobody guards. It carries no `terminal` (its file name is the terminal), so no marker reader counts it as guarded.
@@ -71,11 +77,15 @@ export const asksHuman = (text) => typeof text === "string" && ASKS.test(text);
 
 export function isRepoCode(path, home) {
   if (!CODE.has(extname(path).slice(1).toLowerCase())) return false;
-  for (let dir = dirname(path); dir !== "/"; dir = dirname(dir)) {
-    if (dir === home || dir === home + "/.claude") return false;
-    if (existsSync(dir + "/.git")) return true;
+  const nHome = normPath(home), nClaude = normPath(join(home, ".claude"));
+  for (let dir = dirname(path); ; ) {
+    const nd = normPath(dir);
+    if (nd === nHome || nd === nClaude) return false;
+    if (existsSync(join(dir, ".git"))) return true;
+    const next = dirname(dir);
+    if (next === dir) return false;
+    dir = next;
   }
-  return false;
 }
 
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g;
@@ -91,6 +101,100 @@ export function bashTargets(command) {
     const cmd = words[at] ?? "", args = words.slice(at + 1);
     if (cmd === "tee" || (/^(sed|gsed|perl|ruby)$/.test(cmd) && args.some((a) => /^-[a-zA-Z]*i/.test(a)))) out.push(...args.filter((a) => !a.startsWith("-")));
   }
+  return out;
+}
+
+// PowerShell command fragments split on statements/pipes, respecting quotes.
+function psWords(seg) {
+  const out = []; let w = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      if (w === null) w = "";
+      for (; j < seg.length && seg[j] !== c; j++) {
+        if (c === '"' && seg[j] === "`" && j + 1 < seg.length) w += seg[++j];
+        else w += seg[j];
+      }
+      i = j;
+    } else if (/\s/.test(c)) {
+      if (w !== null) { out.push(w); w = null; }
+    } else { if (w === null) w = ""; w += c; }
+  }
+  if (w !== null) out.push(w);
+  return out;
+}
+
+function psRedirections(s) {
+  const out = [];
+  let quote = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) { if (c === quote) quote = null; continue; }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === "<") continue;
+    if (c !== ">") continue;
+    let j = i + 1;
+    if (s[j] === ">") j++;
+    if (s[j] === "&") { while (j < s.length && !/[\s;|]/.test(s[j])) j++; i = j - 1; continue; }
+    while (j < s.length && /\s/.test(s[j])) j++;
+    if (j >= s.length) { i = j; continue; }
+    let tok = "";
+    if (s[j] === "'" || s[j] === '"') {
+      const q = s[j++];
+      while (j < s.length && s[j] !== q) tok += s[j++];
+      i = j;
+    } else {
+      while (j < s.length && !/[\s;|&<>()]/.test(s[j])) tok += s[j++];
+      i = j - 1;
+    }
+    if (tok) out.push(tok);
+  }
+  return out;
+}
+
+// PowerShell writes: Set-Content, Add-Content, Out-File, New-Item, [IO.File]::WriteAllText and >/>> redirections.
+export function powershellTargets(command) { return psTargets(String(command ?? ""), 0); }
+function psTargets(command, depth) {
+  const src = String(command ?? "").replace(HEREDOC, ""), out = [];
+  for (const m of src.matchAll(/\[(?:System\.)?IO\.File\]::(?:WriteAllText|WriteAllBytes|AppendAllText|WriteAllLines)\s*\(\s*(?:'([^']*)'|"([^"]*)"|([^,)\s]+))/gi)) {
+    const p = m[1] ?? m[2] ?? m[3];
+    if (p) out.push(p);
+  }
+  for (const seg of src.split(/[;\n|]+|\|\||&&/)) {
+    const words = psWords(seg);
+    const at = words.findIndex((w) => /^(set-content|add-content|out-file|new-item)$/i.test(w));
+    if (at < 0) continue;
+    const cmd = words[at].toLowerCase(), args = words.slice(at + 1);
+    let named = null, firstPos = null, nameVal = null;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (/^[-/](path|filepath|literalpath)(:|$)/i.test(a)) {
+        const colon = a.indexOf(":");
+        if (colon >= 0 && colon < a.length - 1) named = a.slice(colon + 1);
+        else if (i + 1 < args.length) named = args[++i];
+        continue;
+      }
+      if (/^[-/](name|itemtype|encoding|value|inputobject|filter|delimiter)(:|$)/i.test(a)) {
+        const nv = /^[-/]name(:|$)/i.test(a), colon = a.indexOf(":");
+        let val = null;
+        if (colon >= 0 && colon < a.length - 1) val = a.slice(colon + 1);
+        else if (i + 1 < args.length) val = args[++i];
+        if (nv) nameVal = val;
+        continue;
+      }
+      if (a.startsWith("-") || a.startsWith("/")) continue;
+      if (firstPos === null) firstPos = a;
+    }
+    const target = named ?? firstPos;
+    if (cmd === "new-item" && target && nameVal) out.push(target.replace(/[\\/]+$/, "") + "/" + nameVal);
+    else if (target) out.push(target);
+  }
+  if (depth < 3) for (const m of src.matchAll(/\b(?:pwsh|powershell)(?:\.exe)?\b[^\n;|]*?\s-(?:command|c)\s+(?:"([^"]*)"|'([^']*)')/gi)) {
+    const inner = m[1] ?? m[2];
+    if (inner) out.push(...psTargets(inner, depth + 1));
+  }
+  out.push(...psRedirections(src));
   return out;
 }
 
@@ -119,7 +223,10 @@ export function shellCommands(command) {
       }
       i = j;
     }
-    else if (c === "\\") { add(s[i + 1] ?? ""); i++; }
+    else if (c === "\\") {
+      if (IS_WIN && i + 1 < s.length && !/[\s"'\\$`]/.test(s[i + 1])) add("\\"); // Windows paths keep backslashes (PowerShell has no backslash escape)
+      else { add(s[i + 1] ?? ""); i++; }
+    }
     else if (c === "#" && w === null) { const j = s.indexOf("\n", i); i = (j < 0 ? s.length : j) - 1; }
     else if (c === "\n") split();
     else if (/\s/.test(c)) end();
@@ -140,7 +247,7 @@ export function shellCommands(command) {
 export function bareHcSend(command) {
   for (const words of shellCommands(command)) {
     const at = words.findIndex((x) => x === null || !/^(sudo|env|command|exec|nohup|time|\w+=.*)$/.test(x));
-    if (at < 0 || words[at] === null || !/(^|\/)hc$/.test(words[at])) continue;
+    if (at < 0 || words[at] === null || !/(^|[\\/])hc(\.exe)?$/i.test(words[at])) continue;
     const args = words.slice(at + 1), sub = args.findIndex((x) => x === null || !x.startsWith("-"));
     if (sub < 0 || args[sub] !== "send") continue;
     const pos = [];
@@ -161,7 +268,7 @@ export function bareHcSend(command) {
 
 // The files an apply_patch envelope touches; its content lines start with "+", "-" or " ", so they never match.
 const patchTargets = (patch) => [...patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]);
-const shellTargets = (command) => [...bashTargets(command), ...(command.includes("*** Begin Patch") && shellCommands(command).some((w) => w[0] === "apply_patch") ? patchTargets(command) : [])];
+const shellTargets = (command) => [...bashTargets(command), ...powershellTargets(command), ...(command.includes("*** Begin Patch") && shellCommands(command).some((w) => w[0] === "apply_patch") ? patchTargets(command) : [])];
 
 // Claude's tools, then AGY's (edit_file, write_file, run_command) and Codex's (apply_patch; its shell is also Bash).
 function targets(tool, ti) {
@@ -172,6 +279,7 @@ function targets(tool, ti) {
     case "edit_file": case "write_file": return str(ti.Path);
     case "apply_patch": return str(ti.command).flatMap(patchTargets);
     case "Bash": return str(ti.command).flatMap(shellTargets);
+    case "PowerShell": return str(ti.command).flatMap(shellTargets);
     case "run_command": return str(ti.CommandLine).flatMap(shellTargets);
     default: return [];
   }
@@ -179,7 +287,7 @@ function targets(tool, ti) {
 
 export function verdict(input, home) {
   const tool = input.tool_name, cwd = input.cwd || "/";
-  const abs = (p) => resolve(cwd, p.startsWith("~/") ? home + p.slice(1) : p);
+  const abs = (p) => resolve(cwd, msysToWinPath(p.startsWith("~/") ? home + p.slice(1) : p));
   const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
   return path ? "A lead session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
@@ -194,18 +302,132 @@ function armed(text, feedFile, env) {
 
 // Inside an hc terminal (workers and leads alike, armed or not) a bare agent-to-agent `hc send` is refused first.
 export function envelopeVerdict(text, env = {}) {
-  if (!env.HC_TERMINAL_ID || !/\bhc\b[\s\S]*\bsend\b/.test(text)) return null;
+  if (!env.HC_TERMINAL_ID || !/\bhc(?:\.exe)?\b[\s\S]*\bsend\b/.test(text)) return null;
   let input;
   try { input = JSON.parse(text); } catch { return null; }
-  const cmd = input?.tool_name === "Bash" ? input.tool_input?.command : null;
+  const cmd = input?.tool_name === "Bash" || input?.tool_name === "PowerShell" ? input.tool_input?.command : null;
   return typeof cmd === "string" && bareHcSend(cmd) ? ENVELOPE_REASON : null;
 }
 
 export const hook = (text, feedFile, home, env = {}) => { const e = envelopeVerdict(text, env); if (e) return e; const i = armed(text, feedFile, env); return i && verdict(i, home); };
 
+function codexOnWinLine(line) {
+  const m = /(?:^|[\\/\s"'])codex(?:\.exe)?["']?(?:\s+(.*))?$/i.exec(String(line ?? "").trim());
+  if (!m) return null;
+  const rest = m[1] ?? "", args = [];
+  let w = null;
+  for (let i = 0; i < rest.length; i++) {
+    const c = rest[i];
+    if (c === "'" || c === '"') {
+      let j = i + 1;
+      if (w === null) w = "";
+      while (j < rest.length && rest[j] !== c) w += rest[j++];
+      i = j;
+    } else if (/\s/.test(c)) { if (w !== null) { args.push(w); w = null; } }
+    else { if (w === null) w = ""; w += c; }
+  }
+  if (w !== null) args.push(w);
+  return args[0] === "app-server";
+}
+let winApis = null;
+function getWinApis() {
+  if (winApis) return winApis;
+  try {
+    const k32 = dlopen("kernel32.dll", {
+      OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.ptr },
+      CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+      CreateToolhelp32Snapshot: { args: [FFIType.u32, FFIType.u32], returns: FFIType.ptr },
+      Process32FirstW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+      Process32NextW: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+    });
+    const ntdll = dlopen("ntdll.dll", {
+      NtQueryInformationProcess: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
+    });
+    return (winApis = { k32, ntdll });
+  } catch { return null; }
+}
+function winProcessCmdline(api, pid) {
+  const h = api.k32.symbols.OpenProcess(0x1000, 0, pid);
+  if (!h || BigInt(h) === 0n) return null;
+  try {
+    const buf = new Uint8Array(65536), rl = new Uint32Array(1), base = BigInt(ffiPtr(buf));
+    const st = api.ntdll.symbols.NtQueryInformationProcess(h, 60, Number(base), buf.length, ffiPtr(rl));
+    if (st !== 0) return null;
+    const dv = new DataView(buf.buffer), length = dv.getUint16(0, true), ptrVal = dv.getBigUint64(8, true), off = Number(ptrVal - base);
+    if (off < 0 || off + length > buf.length) return null;
+    return Buffer.from(buf.buffer, off, length).toString("utf16le");
+  } finally { api.k32.symbols.CloseHandle(h); }
+}
+function winProcessMap(api) {
+  const snap = api.k32.symbols.CreateToolhelp32Snapshot(2, 0);
+  if (!snap || BigInt(snap) === -1n || BigInt(snap) === 0xffffffffffffffffn) return null;
+  const buf = new Uint8Array(568), dv = new DataView(buf.buffer);
+  dv.setUint32(0, 568, true);
+  const map = new Map();
+  try {
+    let ok = api.k32.symbols.Process32FirstW(snap, ffiPtr(buf));
+    while (ok) {
+      const id = dv.getUint32(8, true), ppid = dv.getUint32(32, true);
+      let end = 44;
+      while (end + 1 < 564 && dv.getUint16(end, true) !== 0) end += 2;
+      map.set(id, { ppid, name: Buffer.from(buf.buffer, 44, end - 44).toString("utf16le") });
+      ok = api.k32.symbols.Process32NextW(snap, ffiPtr(buf));
+    }
+  } finally { api.k32.symbols.CloseHandle(snap); }
+  return map;
+}
+// Fast native ancestor walk (Toolhelp snapshot + NtQueryInformationProcess); null falls back to CIM.
+function inCodexServerWinNative(pid) {
+  try {
+    const api = getWinApis();
+    if (!api) return null;
+    const map = winProcessMap(api);
+    if (!map) return null;
+    let p = Number(pid);
+    for (let i = 0; i < 16 && p > 1; i++) {
+      const row = map.get(p);
+      if (!row) return i === 0 ? null : false;
+      if (p <= 4 || row.name === "System") return false;
+      const cmdline = winProcessCmdline(api, p);
+      if (cmdline === null) return null;
+      const hit = codexOnWinLine(cmdline);
+      if (hit !== null) return hit;
+      if (row.ppid === p) break;
+      p = row.ppid;
+    }
+    return false;
+  } catch { return null; }
+}
+// Walk the Win32 process tree in one PowerShell CIM snapshot call with a hard 1.5s cap; fail open on timeout/error.
+function inCodexServerWin(pid) {
+  const script = "$ErrorActionPreference='SilentlyContinue'; $all=@(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CommandLine); $p=" + (Number(pid) || 0) + "; for($i=0; $i -lt 16 -and $p -gt 1; $i++){ $x=$all | Where-Object { $_.ProcessId -eq $p } | Select-Object -First 1; if(-not $x){ Write-Output 'UNKNOWN'; break }; Write-Output ($x.ParentProcessId.ToString() + [char]9 + [string]$x.CommandLine); $p=[int]$x.ParentProcessId }";
+  let r;
+  try {
+    r = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "pipe", timeout: 1500 });
+  } catch { return true; }
+  if (!r || r.exitCode !== 0) return true;
+  const text = r.stdout?.toString?.() ?? "";
+  if (!text.trim()) return true;
+  let walked = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line === "UNKNOWN") return true;
+    walked = true;
+    const tab = line.indexOf("\t");
+    if (tab < 0) continue;
+    const ppid = Number(line.slice(0, tab)), cmdline = line.slice(tab + 1);
+    const hit = codexOnWinLine(cmdline);
+    if (hit !== null) return hit;
+    if (!(ppid > 1)) break;
+  }
+  return !walked;
+}
+
 // Codex serves most sessions from one background `codex app-server`, whose env is that of the terminal it was first
 // started in: a hook running under it says nothing about the session's own terminal. The nearest codex above us tells.
 export function inCodexServer(pid = process.ppid) {
+  if (IS_WIN) { const fast = inCodexServerWinNative(pid); return fast === null ? inCodexServerWin(pid) : fast; }
   for (let i = 0; i < 16 && pid > 1; i++) {
     const row = Bun.spawnSync(["ps", "-ww", "-o", "ppid=,command=", "-p", String(pid)]).stdout.toString().match(/^\s*(\d+)\s+(.*)/);
     if (!row) return true;   // unknown: an ordinary session is never refused on a guess
@@ -247,8 +469,8 @@ function inherit(text, feedFile, env) {
   const dir = dirname(markerOf(feedFile, input.session_id));
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
     try {
-      if (name === terminal || JSON.parse(readFileSync(dir + "/" + name, "utf8"))?.terminal !== terminal) continue;
-      renameSync(dir + "/" + name, markerOf(feedFile, input.session_id));
+      if (name === terminal || JSON.parse(readFileSync(join(dir, name), "utf8"))?.terminal !== terminal) continue;
+      renameSync(join(dir, name), markerOf(feedFile, input.session_id));
       return input;
     } catch {}
   }
@@ -292,8 +514,8 @@ function writeHooks(path, { text, json }) {
   if (next === text) return false;
   mkdirSync(dirname(path), { recursive: true });
   const real = text === null ? path : realpathSync(path), tmp = real + ".loomr.tmp";
-  writeFileSync(tmp, next, text === null ? {} : { mode: statSync(real).mode & 0o777 });
-  renameSync(tmp, real);
+  writeFileSync(tmp, next, text === null || IS_WIN ? {} : { mode: statSync(real).mode & 0o777 });
+  atomicReplace(tmp, real);
   return true;
 }
 
@@ -301,7 +523,8 @@ function writeHooks(path, { text, json }) {
 // stop", "loomr guard brief" or "loomr guard --agent agy|codex", then the entries and events that held nothing else (and
 // `key` itself if it ends up empty). Every other hook, matcher, key and order is kept. No file, or no loomr hook: nothing
 // written. Bad JSON throws, untouched. `drop` removes a file left with nothing in it.
-const OURS = /\bloomr guard( stop| brief| --agent (agy|codex))?$/;
+const OURS = /(?:^|[\s"'\\/])loomr(?:\.exe)?["']?\s+guard( stop| brief| --agent (agy|codex))?$/i;
+const oursFor = (sub) => new RegExp("(?:^|[\\s\"'\\\\/])loomr(?:\\.exe)?[\"']?\\s+" + sub.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
 const isOurs = (h) => OURS.test(String(h?.command ?? "").trim());
 export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = false } = {}) {
   const doc = readHooks(settingsPath), hooks = doc.json[key], removed = [];
@@ -333,7 +556,7 @@ export function install(settingsPath, bin) {
   const doc = readHooks(settingsPath), settings = doc.json;
   settings.hooks ??= {};
   for (const [event, sub, extra, timeout] of [["PreToolUse", "guard", { matcher: HOOK_MATCHER }, 5], ["Stop", "guard stop", {}, 5], ["SessionStart", "guard brief", { matcher: BRIEF_MATCHER }, 10]]) {
-    const ours = new RegExp("\\bloomr " + sub + "$");
+    const ours = oursFor(sub);
     const kept = (settings.hooks[event] ?? []).map((e) => ({ ...e, hooks: (e.hooks ?? []).filter((h) => !ours.test(h.command ?? "")) })).filter((e) => e.hooks.length);
     kept.push({ ...extra, hooks: [{ type: "command", command: bin + " " + sub, timeout }] });
     settings.hooks[event] = kept;
@@ -359,9 +582,9 @@ export function installAgent(path, bin, agent) {
 
 // Where each CLI on this machine reads its user hooks; a CLI that has never run here has no entry.
 export function agentHookFiles(home, env = {}) {
-  const codex = env.CODEX_HOME || home + "/.codex", gemini = home + "/.gemini";
+  const codex = env.CODEX_HOME || join(home, ".codex"), gemini = join(home, ".gemini");
   return [
-    ...([gemini + "/config", gemini + "/antigravity-cli"].some((d) => existsSync(d)) ? [{ agent: "agy", path: gemini + "/config/hooks.json" }] : []),
-    ...(existsSync(codex) ? [{ agent: "codex", path: codex + "/hooks.json" }] : []),
+    ...([join(gemini, "config"), join(gemini, "antigravity-cli")].some((d) => existsSync(d)) ? [{ agent: "agy", path: join(gemini, "config", "hooks.json") }] : []),
+    ...(existsSync(codex) ? [{ agent: "codex", path: join(codex, "hooks.json") }] : []),
   ];
 }

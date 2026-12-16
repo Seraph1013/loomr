@@ -1,11 +1,12 @@
 // Lead is the one name for what was ORCH / orchestrator: `loomr lead` and LOOMR_LEAD_AGENT lead, `loomr orch` and
 // LOOMR_ORCH_AGENT stay quiet aliases, and the feed, the markers and old logs keep the value they always had.
 import { test, expect } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run, parseEvents } from "../cli/feed.js";
 import { customNames, guardedTerminals, isOrchestrator, markerOf, setRole } from "../cli/guard.js";
+import { IS_WIN, normPath } from "../cli/platform.js";
 
 const ROOT = join(import.meta.dir, ".."), tmp = () => mkdtempSync(join(tmpdir(), "lead-"));
 const TERMS = [
@@ -80,7 +81,7 @@ test("loomr lead rename names a live Lead on its marker, clears it with an empty
 
 test("the skill is skills/lead, and it uses the new words only", () => {
   expect(existsSync(join(ROOT, "skills/orchestrator"))).toBe(false);
-  const skill = readFileSync(join(ROOT, "skills/lead/SKILL.md"), "utf8");
+  const skill = readFileSync(join(ROOT, "skills/lead/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   expect(skill).toMatch(/^---\nname: lead\n/);
   for (const n of ["lead", "loomr"]) expect(readFileSync(join(ROOT, "skills", n, "SKILL.md"), "utf8")).not.toMatch(/orchestrator|loomr orch\b/i);
 });
@@ -95,11 +96,38 @@ cp "$FEED_DIR"/orchestrators/* "$OUT/marker" 2>/dev/null
 read -r line; echo "agent got $line"
 exit 7
 `;
-function launch(cmd, agent, { env = {}, stub = STUB } = {}) {
+// Windows stub: node script run via the npm .cmd shim parser (no cmd.exe); same observations as the POSIX shell stub.
+const WIN_STUB = [
+  'import { writeFileSync, readFileSync, readdirSync } from "node:fs";',
+  'import { join } from "node:path";',
+  'const out = process.env.OUT, dir = process.env.FEED_DIR;',
+  'const lines = ["pid " + process.pid, "ppid " + process.ppid, "cwd " + process.cwd(), "argc " + (process.argv.length - 2)];',
+  'writeFileSync(join(out, "who"), lines.join("\\n") + "\\n");',
+  'try { const od = join(dir, "orchestrators"); const files = readdirSync(od); if (files.length) writeFileSync(join(out, "marker"), readFileSync(join(od, files[0]))); } catch {}',
+  'const chunks = []; for await (const c of process.stdin) chunks.push(c);',
+  'const line = Buffer.concat(chunks).toString("utf8").split(/\\r?\\n/)[0];',
+  'console.log("agent got " + line);',
+  'process.exit(7);',
+].join("\n");
+let winToolsDir = null;
+function winNodeDir() {
+  if (winToolsDir) return winToolsDir;
+  const dir = tmp(), dst = join(dir, "node.exe");
+  try { linkSync(process.execPath, dst); } catch { copyFileSync(process.execPath, dst); }
+  return (winToolsDir = dir);
+}
+function launch(cmd, agent, { env = {}, stub = IS_WIN ? WIN_STUB : STUB } = {}) {
   const dir = tmp(), out = tmp(), bin = tmp(), repo = realpathSync(tmp()), file = join(dir, "feed-v2.jsonl");
-  if (stub) { writeFileSync(join(bin, agent), stub); chmodSync(join(bin, agent), 0o755); }
+  const missingNode = IS_WIN && stub === "missing-node";
+  if (stub) {
+    if (IS_WIN) {
+      writeFileSync(join(bin, "stub.js"), missingNode ? WIN_STUB : stub);
+      writeFileSync(join(bin, agent + ".cmd"), '@echo off\r\n"%_prog%" "%dp0%\\stub.js" %*\r\n');
+    } else { writeFileSync(join(bin, agent), stub); chmodSync(join(bin, agent), 0o755); }
+  }
+  const path = IS_WIN ? (missingNode || !stub ? bin : bin + ";" + winNodeDir()) : bin + ":/usr/bin:/bin";
   const p = Bun.spawn([...cmd, "lead", "--agent", agent, "--dir", repo, "--repo", "alpha"], { stdin: Buffer.from("hello\n"), stdout: "pipe", stderr: "pipe",
-    env: { PATH: bin + ":/usr/bin:/bin", HOME: dir, FEED_FILE: file, FEED_DIR: dir, FEED_LIVE: "t42,t43", OUT: out, ...env } });
+    env: { PATH: path, HOME: dir, FEED_FILE: file, FEED_DIR: dir, FEED_LIVE: "t42,t43", OUT: out, ...env } });
   const done = Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]).then(([code, stdout, stderr]) => ({ code, stdout, stderr }));
   const who = () => Object.fromEntries(readFileSync(join(out, "who"), "utf8").trim().split("\n").map((l) => [l.slice(0, l.indexOf(" ")), l.slice(l.indexOf(" ") + 1)]));
   const marks = () => (existsSync(join(dir, "orchestrators")) ? readdirSync(join(dir, "orchestrators")) : []);
@@ -112,22 +140,27 @@ test("loomr lead becomes the agent: same pid, no loomr left above it, the marker
   for (const [cmd, agent] of [[[process.execPath, SRC], "agy"], ...["agy", "claude", "codex", "pi"].map((a) => [[bin], a])]) {
     const l = launch(cmd, agent, { env: { HC_TERMINAL_ID: "t42" } });
     expect(await l.done).toEqual({ code: 7, stdout: "agent got hello\n", stderr: "" });
-    expect(l.who()).toMatchObject({ pid: String(l.pid), ppid: String(process.pid), cwd: l.repo });
+    const who = l.who();
+    expect(normPath(who.cwd)).toBe(normPath(l.repo));
+    if (IS_WIN) expect(who.ppid).toBe(String(l.pid)); // no execve on Windows: the lead runs the agent as its child
+    else expect(who).toMatchObject({ pid: String(l.pid), ppid: String(process.pid), cwd: l.repo });
     expect(JSON.parse(readFileSync(join(l.out, "marker"), "utf8"))).toMatchObject({ terminal: "t42", agent, repo: "alpha", cwd: l.repo, pid: l.pid });
     expect(existsSync(join(l.out, "sigpipe"))).toBe(false);
     // the agent is gone while its terminal lives on as a shell: no guard, no lead, and the next reader drops the file
-    expect(l.marks()).toEqual(["t42"]);
+    expect(l.marks()).toEqual(IS_WIN ? [] : ["t42"]);
     expect(isOrchestrator(l.file, "t42")).toBe(false);
     expect([[...guardedTerminals(l.file)], l.marks()]).toEqual([[], []]);
   }
   // claude outside a terminal keys its own session, and goes the same way
   const own = launch([bin], "claude");
   expect((await own.done).code).toBe(7);
-  expect(own.who().pid).toBe(String(own.pid));
+  if (IS_WIN) expect(own.who().ppid).toBe(String(own.pid));
+  else expect(own.who().pid).toBe(String(own.pid));
   expect(JSON.parse(readFileSync(join(own.out, "marker"), "utf8"))).toMatchObject({ terminal: null, pid: own.pid });
   expect([[...guardedTerminals(own.file)], own.marks()]).toEqual([[], []]);
   // no such agent, or one the kernel refuses: a clear line, 127, no marker
-  for (const [stub, why] of [[null, /not found on PATH/], ["#!/no/such/interpreter\n", /ENOENT/]]) {
+  const badStubs = IS_WIN ? [[null, /not found on PATH/], ["missing-node", /not found on PATH/]] : [[null, /not found on PATH/], ["#!/no/such/interpreter\n", /ENOENT/]];
+  for (const [stub, why] of badStubs) {
     const l = launch([bin], "agy", { stub, env: { HC_TERMINAL_ID: "t42" } }), r = await l.done;
     expect([r.code, r.stdout, l.marks()]).toEqual([127, "", []]);
     expect(r.stderr).toMatch(/^feed: cannot start agy: /);

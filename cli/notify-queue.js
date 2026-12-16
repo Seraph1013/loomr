@@ -2,14 +2,15 @@
 // (hc status "working") waits in a queue beside the feed log; serve flushes it once that terminal goes idle (or the
 // oldest item waited maxWaitMs), merged into one line per terminal. A terminal that is gone drops its queue, and so does
 // a notice that is moot by flush time (see `moot`): it would only wake the lead.
-import { appendFileSync, existsSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { makeRuntime } from "./runtime.js";
+import { atomicReplace } from "./platform.js";
 
 export const queuePath = (file) => join(dirname(file), "notify-queue.jsonl");
 export const pidPath = (file) => join(dirname(file), "serve.pid");
 
-const readLines = (p) => (existsSync(p) ? readFileSync(p, "utf8") : "").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+const readLines = (p) => (existsSync(p) ? readFileSync(p, "utf8") : "").split("\n").map((l) => l.replace(/\r$/, "")).filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 const appendItems = (p, items) => items.length && appendFileSync(p, items.map((i) => JSON.stringify(i) + "\n").join(""));
 
 export function serveAlive(file) {
@@ -81,7 +82,7 @@ const moot = (t, kind = "evidence") => Boolean(t && (t.retired || (kind === "evi
 export async function flushNotifyQueue({ file, env = process.env, exec, now = Date.now(), maxWaitMs = 5 * 60 * 1000 } = {}) {
   const q = queuePath(file), claim = q + "." + process.pid + ".flushing";
   if (!existsSync(q)) return { sent: 0, dropped: 0, pending: 0 };
-  try { renameSync(q, claim); } catch { return { sent: 0, dropped: 0, pending: 0 }; } // claim the batch; new appends start a fresh file
+  try { atomicReplace(q, claim); } catch { return { sent: 0, dropped: 0, pending: 0 }; } // claim the batch; new appends start a fresh file
   const items = readLines(claim), groups = new Map(), lives = new Map(), keep = [];
   let sent = 0, dropped = 0;
   const threads = items.length ? await feedThreads(file) : new Map();

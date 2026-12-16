@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { agyLogPath, agyLost, conversationOf, openBrains, openConversations, patchCache, presentConversations, recoverAgyLog } from "../mods/loomr/agylog.js";
 import { readOrchFeed } from "../cli/orch-bridge.js";
 import { spawnExec } from "../cli/runtime.js";
+import { IS_WIN } from "../cli/platform.js";
 
 const MODFEED = "/fake/flockbook-modfeed";
 const id = (n) => String(n).repeat(8) + "-1111-4111-8111-" + String(n).repeat(12);
@@ -84,7 +85,7 @@ function box({ argv = ["agy"], logs = [MAIN], open = [MAIN], locks = [], trusts 
   return { home, env, calls, caches, exec, feeds, ran: (name) => calls.filter((c) => c[0] === name).length };
 }
 
-test("readOrchFeed: path:null is looked up, and modfeed asked once more with a cache that names it, gone after", async () => {
+test.skipIf(IS_WIN)("readOrchFeed: path:null is looked up, and modfeed asked once more with a cache that names it, gone after", async () => {
   const b = box({ argv: ["agy", "--conversation=" + MAIN], open: [] });
   const r = await readOrchFeed({ terminal: "t1", env: b.env, exec: b.exec, pictures: true });
   expect(r).toMatchObject({ ok: true, status: "working", total: 1, log: agyLogPath(b.home, MAIN) });
@@ -98,7 +99,7 @@ test("readOrchFeed: path:null is looked up, and modfeed asked once more with a c
   expect(existsSync(b.home + "/.config/herdr-app")).toBe(false); // Herdr's own cache.json is not written: its helpers do that all the time
 });
 
-test("readOrchFeed: without --conversation the open database decides; of several, the log written last", async () => {
+test.skipIf(IS_WIN)("readOrchFeed: without --conversation the open database decides; of several, the log written last", async () => {
   const one = box({ logs: [SUB1, MAIN, SUB2] });
   expect((await readOrchFeed({ terminal: "t1", env: one.env, exec: one.exec })).log).toBe(agyLogPath(one.home, MAIN));
   const two = box({ logs: [MAIN, OTHER], open: [OTHER, MAIN, SUB1] }); // SUB1 has no log
@@ -109,7 +110,7 @@ test("readOrchFeed: without --conversation the open database decides; of several
   expect((await readOrchFeed({ terminal: "t1", env: gone.env, exec: gone.exec })).log).toBe(agyLogPath(gone.home, MAIN));
 });
 
-test("readOrchFeed: an idle AGY, its database closed and three brain folders open, is found by its presence lock", async () => {
+test.skipIf(IS_WIN)("readOrchFeed: an idle AGY, its database closed and three brain folders open, is found by its presence lock", async () => {
   const b = box({ logs: [SUB1, MAIN, SUB2], open: [], locks: [MAIN] });
   utimesSync(agyLogPath(b.home, MAIN), 1000, 1000); // the subagents wrote last
   const r = await readOrchFeed({ terminal: "t1", env: b.env, exec: b.exec });
@@ -118,7 +119,7 @@ test("readOrchFeed: an idle AGY, its database closed and three brain folders ope
   expect(b.feeds()).toHaveLength(2);
 });
 
-test("readOrchFeed: presence lock, then open database, then --conversation; of several locks, the log written last", async () => {
+test.skipIf(IS_WIN)("readOrchFeed: presence lock, then open database, then --conversation; of several locks, the log written last", async () => {
   const stale = ["agy", "--conversation=" + OTHER], logs = [MAIN, SUB1, OTHER];
   for (const [opts, want] of [
     [{ argv: stale, open: [], locks: [MAIN] }, MAIN],           // switched conversations in place
@@ -135,7 +136,7 @@ test("readOrchFeed: presence lock, then open database, then --conversation; of s
   }
 });
 
-test("readOrchFeed: no lock, no database, no --conversation: the open folder of a person's conversation, never a subagent's", async () => {
+test.skipIf(IS_WIN)("readOrchFeed: no lock, no database, no --conversation: the open folder of a person's conversation, never a subagent's", async () => {
   const first = { [SUB1]: "SYSTEM", [SUB2]: "SYSTEM_SDK", [MAIN]: "USER_EXPLICIT" };
   const b = box({ logs: [MAIN, SUB1, SUB2], open: [], first });
   utimesSync(agyLogPath(b.home, MAIN), 1000, 1000); // the subagents wrote last
@@ -179,7 +180,7 @@ test("readOrchFeed: what cannot be resolved stays the first empty answer, withou
   for (const [opts, runs] of [[{ open: [] }, 1], [{ logs: [] }, 1], [{ hc: false }, 1], [{ trusts: false }, 2]]) {
     const b = box(opts);
     expect(await readOrchFeed({ terminal: "t1", env: b.env, exec: b.exec })).toEqual(empty);
-    expect(b.feeds()).toHaveLength(runs);
+    expect(b.feeds()).toHaveLength(IS_WIN && opts.trusts === false ? 1 : runs); // Windows skips AGY log recovery
     for (const c of b.caches) expect(existsSync(c.path)).toBe(false);
   }
   // a lookup that hangs ends with the timeout
@@ -187,7 +188,7 @@ test("readOrchFeed: what cannot be resolved stays the first empty answer, withou
   expect(await readOrchFeed({ terminal: "t1", env: hung.env, exec: slow, timeoutMs: 200 })).toEqual(empty);
 });
 
-test("recoverAgyLog: a cache written meanwhile is read again once; another machine's terminal is left alone", async () => {
+test.skipIf(IS_WIN)("recoverAgyLog: a cache written meanwhile is read again once; another machine's terminal is left alone", async () => {
   const b = box(), texts = ['{"entries":{}}', '{"entries":{"t9":{"kind":"pi"}}}'], wrote = [];
   const opts = { terminal: "t1", home: b.home, exec: b.exec, read: () => texts[Math.min(wrote.length, 1)], write: (text, was) => { wrote.push([text, was]); if (wrote.length === 1) throw new Error("stale"); } };
   expect(await recoverAgyLog(opts)).toBe(true);

@@ -6,13 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
 import { modelMismatch } from "../cli/config.js";
+import { IS_WIN } from "../cli/platform.js";
 
 const ROOT = join(import.meta.dir, ".."), SRC = join(ROOT, "cli/feed.js");
 function rig({ clis = [], config, env = {} } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "config-"))), bin = join(home, "bin"), repo = join(home, "app"), feed = join(home, "feed.jsonl");
   const path = join(home, ".config/loomr/config.json"), runs = [];
   mkdirSync(bin);
-  for (const c of clis) { writeFileSync(join(bin, c), "#!/bin/sh\n"); chmodSync(join(bin, c), 0o755); }
+  for (const c of clis) {
+    if (IS_WIN) writeFileSync(join(bin, c + ".cmd"), "@echo off\r\n");
+    else { writeFileSync(join(bin, c), "#!/bin/sh\n"); chmodSync(join(bin, c), 0o755); }
+  }
   if (config !== undefined) { mkdirSync(join(home, ".config/loomr"), { recursive: true }); writeFileSync(path, typeof config === "string" ? config : JSON.stringify(config)); }
   Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
   Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
@@ -23,7 +27,7 @@ function rig({ clis = [], config, env = {} } = {}) {
   // The worker's own argv, after the env assignments hc run was given.
   const worker = async (...args) => {
     await loomr("post", "--repo", "app", "--title", "One", "--launch", "--runtime", "hc", "--repo-dir", repo, ...args);
-    const a = runs.at(-1), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1;
+    const a = runs.at(-1), at = IS_WIN ? a.indexOf("--", a.indexOf("_exec")) + 1 : a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1;
     return [a[at], ["--model", "-m"].includes(a[at + 1]) ? a[at + 2] : null];
   };
   return { home, bin, path, repo, feed, env: full, runs, loomr, lead, worker, saved: () => JSON.parse(readFileSync(path, "utf8")) };
@@ -131,7 +135,8 @@ test("loomr config set writes one key, keeps the rest, and never saves a mismatc
 
 test("the four setups in each README are valid config files that run as written", async () => {
   for (const [f, heading] of [["README.md", "### Configure your agents & models"], ["README.zh-CN.md", "### \u914d\u7f6e\u4f60\u7684 Agent \u4e0e\u6a21\u578b"]]) {
-    const section = readFileSync(join(ROOT, f), "utf8").split(heading + "\n")[1].split("\n## ")[0];
+    const text = readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+    const section = text.split(heading + "\n")[1].split("\n## ")[0];
     const setups = [...section.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]), got = [];
     for (const config of setups) { const r = rig({ clis: ALL, config }); got.push([await r.lead(), await r.worker()]); }
     expect(got).toEqual([[["claude", "opus"], ["claude", "opus"]], [["codex", null], ["codex", null]], [["agy", null], ["agy", null]], [["agy", null], ["claude", "opus"]]]);
