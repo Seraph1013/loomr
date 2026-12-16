@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { atomicReplace, homeDir, isShellAgent, normPath, resolveWinSpawn, whichBin } from "../platform.js";
+import { withFileLock } from "../lock.js";
 
 export class MfError extends Error {
   constructor(code, message) {
@@ -258,17 +259,48 @@ export function writeCache(cache, path) {
   }
 }
 
-export function saveEntry(cachePath, cache, terminal, entry) {
-  if (!cachePath) return;
-  cache.entries[terminal] = entry;
-  writeCache(cache, cachePath);
+function mergeCacheInto(target, fresh) {
+  if (!target || typeof target !== "object" || !fresh || typeof fresh !== "object") return;
+  target.entries = { ...fresh.entries };
+  target.feeds = { ...fresh.feeds };
 }
 
-export function saveFeeds(cachePath, cache, terminal, state) {
-  if (!cachePath) return;
-  if (state) cache.feeds[terminal] = state;
-  else delete cache.feeds[terminal];
-  writeCache(cache, cachePath);
+// The lock target is a sidecar path: withFileLock opens the target path in append mode on Windows,
+// and an open handle on cache.json itself would block atomicReplace (rename) over it.
+function cacheLockTarget(cachePath) {
+  return cachePath + ".lock";
+}
+
+export async function saveEntry(cachePath, cache, terminal, entry) {
+  if (!cachePath) {
+    if (cache && cache.entries) cache.entries[terminal] = entry;
+    return cache;
+  }
+  await withFileLock(cacheLockTarget(cachePath), async () => {
+    const fresh = readCache(cachePath);
+    fresh.entries[terminal] = entry;
+    writeCache(fresh, cachePath);
+    mergeCacheInto(cache, fresh);
+  });
+  return cache;
+}
+
+export async function saveFeeds(cachePath, cache, terminal, state) {
+  if (!cachePath) {
+    if (cache && cache.feeds) {
+      if (state) cache.feeds[terminal] = state;
+      else delete cache.feeds[terminal];
+    }
+    return cache;
+  }
+  await withFileLock(cacheLockTarget(cachePath), async () => {
+    const fresh = readCache(cachePath);
+    if (state) fresh.feeds[terminal] = state;
+    else delete fresh.feeds[terminal];
+    writeCache(fresh, cachePath);
+    mergeCacheInto(cache, fresh);
+  });
+  return cache;
 }
 
 // ── filesystem log discovery (native Windows, zero lsof) ──────────────────────────────────────────────────────────────
@@ -577,7 +609,7 @@ function samePidSet(a, b) {
 }
 
 // Finds the terminal's agent kind and log. `recheck`: ignore a cached path (send / anything that must see a new log).
-export function locate(terminal, { cache: cachePath = null, env = process.env, home = null, recheck = false } = {}) {
+export async function locate(terminal, { cache: cachePath = null, env = process.env, home = null, recheck = false } = {}) {
   const info = hcGet(terminal, env);
   const kind = detectAgentKind(info);
   if (!kind) throw new MfError("not-agent", `terminal ${terminal} runs no agent`);
@@ -604,13 +636,12 @@ export function locate(terminal, { cache: cachePath = null, env = process.env, h
   const entry = { kind, cwd, pids, process: processId, path, checked: nowS };
   const hadPrev = prev && (prev.kind !== kind || prev.process !== processId || prev.path !== path);
   if (!cachedEntry || hadPrev) {
-    cache.entries[terminal] = entry;
-    writeCache(cache, cachePath);
+    await saveEntry(cachePath, cache, terminal, entry);
   }
   return { info, kind, cwd, pids, process: processId, path, was: prev, cache, fresh: false };
 }
 
 // For send: always re-look the log up and write the cache so the next feed reads a new conversation.
-export function locateForSend(terminal, { cache: cachePath = null, env = process.env, home = null } = {}) {
+export async function locateForSend(terminal, { cache: cachePath = null, env = process.env, home = null } = {}) {
   return locate(terminal, { cache: cachePath, env, home, recheck: true });
 }

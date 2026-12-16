@@ -101,3 +101,57 @@ export async function withFileLock(path, fn) {
     release();
   }
 }
+
+// Non-blocking exclusive interprocess lock on `targetPath`.
+// Returns { acquired: false } immediately when another process holds the lock;
+// otherwise runs fn() and returns { acquired: true, value } after releasing it.
+export async function tryWithFileLock(targetPath, fn) {
+  mkdirSync(dirname(targetPath), { recursive: true });
+  if (process.platform !== "win32") {
+    const fd = openSync(targetPath, "a");
+    try {
+      if (!libc) {
+        const { dlopen, FFIType } = await import("bun:ffi");
+        libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", {
+          flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
+        });
+      }
+      // LOCK_EX (2) | LOCK_NB (4) = 6
+      if (libc.symbols.flock(fd, 6) !== 0) return { acquired: false };
+      try {
+        return { acquired: true, value: await fn() };
+      } finally {
+        try { libc.symbols.flock(fd, 8); } catch {}
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
+  await ensureKernel32();
+  const wide = Buffer.from(targetPath + "\0", "utf16le");
+  const handle = kernel32.symbols.CreateFileW(
+    ffiPtr(wide),
+    GENERIC_READ_WRITE,
+    FILE_SHARE_RW,
+    null,
+    OPEN_ALWAYS,
+    FILE_ATTRIBUTE_NORMAL,
+    null,
+  );
+  if (!handle || BigInt(handle) === INVALID_HANDLE_VALUE || BigInt(handle) === 0xffffffffffffffffn) {
+    throw new Error("CreateFileW failed on lock file: " + targetPath);
+  }
+  const overlapped = new Uint8Array(32);
+  // LOCKFILE_EXCLUSIVE_LOCK (0x2) | LOCKFILE_FAIL_IMMEDIATELY (0x4) = 0x3
+  const ok = kernel32.symbols.LockFileEx(handle, 0x00000003, 0, 1, 0, ffiPtr(overlapped));
+  if (!ok) {
+    try { kernel32.symbols.CloseHandle(handle); } catch {}
+    return { acquired: false };
+  }
+  try {
+    return { acquired: true, value: await fn() };
+  } finally {
+    try { kernel32.symbols.UnlockFileEx(handle, 0, 1, 0, ffiPtr(overlapped)); } catch {}
+    try { kernel32.symbols.CloseHandle(handle); } catch {}
+  }
+}
