@@ -2,7 +2,8 @@
 // gh, loomr and launchctl, and a loopback server that answers GET only (HEAD / is 404, as cli/serve.js does). Nothing here
 // reaches the real repo, feed, service, GitHub or gh account. Each fault must stop the run at its own stage, in <= 2 KB,
 // with nothing after it having run. The last tests tie the script to the real files it names, so a rename breaks here.
-import { test, expect, afterAll } from "bun:test";
+import { test as bunTest, expect, afterAll } from "bun:test";
+const test = process.platform === "win32" ? bunTest.skip : bunTest;
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

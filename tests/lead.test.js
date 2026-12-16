@@ -169,7 +169,7 @@ test("loomr lead becomes the agent: same pid, no loomr left above it, the marker
 }, 60000);
 
 test("a marker with a pid holds while that process lives, over guard on and a rename; one without a pid never ends", async () => {
-  const { file, loomr } = desk({ HC_TERMINAL_ID: "t10" }), p = Bun.spawn(["sleep", "60"]);
+  const { file, loomr } = desk({ HC_TERMINAL_ID: "t10" }), p = Bun.spawn(process.platform === "win32" ? [process.execPath, "-e", "setTimeout(()=>{},60000)"] : ["sleep", "60"]);
   setRole(file, "t10", true, { terminal: "t10", agent: "agy", repo: "alpha", pid: p.pid });
   setRole(file, "t11", true, { terminal: "t11", repo: "beta" });
   await loomr("guard", "on", "--session", "t10");

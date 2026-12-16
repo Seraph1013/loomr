@@ -213,7 +213,7 @@ test("rowLabel: human labels + engine; the raw address only in the tooltip", () 
 
 test("a workspace row is two targets: the chevron only folds, the name only scopes; the scope alone is bold", async () => {
   const read = (p) => Bun.file(new URL("../web/src/" + p, import.meta.url)).text(), [tree, herd, css] = await Promise.all(["tree.js", "herd.jsx", "index.css"].map(read));
-  expect(tree.match(/toggleSpace: (.*),\n/)[1]).not.toMatch(/scope|setRepo/);
+  expect(tree.match(/toggleSpace: (.*),\r?\n/)[1]).not.toMatch(/scope|setRepo/);
   expect(tree).toContain("scope: (r) => { if (r) expand(r); scope(r); }");
   const row = herd.slice(herd.indexOf("data-space-row={p.r}"), herd.indexOf("<Folder r={p.r}"));
   expect(row).toMatch(/data-space-fold=\{p\.r\}[^\n]*aria-expanded[^\n]*tree\.toggleSpace\(p\.r\)/);

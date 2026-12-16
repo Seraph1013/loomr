@@ -30,7 +30,7 @@ test("public surface: skills name no private tool", () => {
 test("public surface: loomr skills --json lists both skills with whole English descriptions", async () => {
   const home = mkdtempSync(join(tmpdir(), "sk-"));
   mkdirSync(join(home, ".claude/skills"), { recursive: true });
-  for (const n of SKILLS) symlinkSync(join(ROOT, "skills", n), join(home, ".claude/skills", n));
+  for (const n of SKILLS) symlinkSync(join(ROOT, "skills", n), join(home, ".claude/skills", n), process.platform === "win32" ? "junction" : "dir");
   const out = JSON.parse((await run(["skills", "--json"], { env: { HOME: home } })).out);
   expect(out.ok).toBe(true);
   expect(out.skills.map((s) => s.name)).toEqual(SKILLS);
@@ -48,7 +48,7 @@ test("public surface: every command in both SKILL.md uses a subcommand and flags
   };
   let checked = 0;
   for (const n of SKILLS) {
-    const sh = read("skills/" + n + "/SKILL.md").match(/```sh\n([\s\S]*?)```/)[1];
+    const sh = read("skills/" + n + "/SKILL.md").match(/```sh\r?\n([\s\S]*?)```/)[1];
     for (const [, sub, rest] of sh.matchAll(/^(?!#).*$/gm).flatMap(([l]) => [...l.matchAll(/\bloomr ([a-z]+)([^;&]*)/g)])) {
       const flags = flagsOf(sub);
       expect([sub, Boolean(flags)]).toEqual([sub, true]);

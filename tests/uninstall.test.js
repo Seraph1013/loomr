@@ -2,7 +2,9 @@
 // never reaches the real .state or bin): dry run changes nothing, uninstall removes every install artifact and the guard
 // hooks while user hooks, Flockbook's own mods/flockbook and every other user file stay byte-identical, a second run is a
 // no-op, and --purge-state brings HOME back to exactly the state before install.
-import { test, expect, beforeAll } from "bun:test";
+import { test as bunTest, expect, beforeAll } from "bun:test";
+const posixTest = process.platform === "win32" ? bunTest.skip : bunTest;
+const test = bunTest;
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,6 +77,7 @@ const AGENT_FILES = [[".gemini/config/hooks.json", "loomr guard --agent agy", "u
 
 let b, baseline, installed, outs = {};
 beforeAll(() => {
+  if (process.platform === "win32") return;
   b = sandbox();
   seedUser(b);
   baseline = snapshot(b.home);
@@ -91,7 +94,7 @@ beforeAll(() => {
   installed = snapshot(b.home);
 }, 120_000);
 
-test("install.sh in the sandbox put every artifact in place (the fixture uninstall must undo)", () => {
+posixTest("install.sh in the sandbox put every artifact in place (the fixture uninstall must undo)", () => {
   expect([outs.install1.code, outs.install2.code]).toEqual([0, 0]);
   for (const l of LINKS) expect([l, installed[l]?.startsWith("L:")]).toEqual([l, true]);
   expect(installed[".config/herdr-app/mods/loomr"]).toBe("L:" + b.mod);
@@ -107,7 +110,7 @@ test("install.sh in the sandbox put every artifact in place (the fixture uninsta
   expect(existsSync(join(b.src, "bin/loomr"))).toBe(true);
 });
 
-test("the old orchestrator skill link: install prunes the one into this checkout, uninstall drops a leftover; a foreign one stays", () => {
+posixTest("the old orchestrator skill link: install prunes the one into this checkout, uninstall drops a leftover; a foreign one stays", () => {
   const s = sandbox(), old = [".claude", ".agents"].map((d) => join(s.home, d, "skills/orchestrator")), theirs = join(s.home, ".claude/skills/theirs");
   const link = () => { for (const p of old) { mkdirSync(join(p, ".."), { recursive: true }); symlinkSync(join(s.src, "skills/orchestrator"), p); } };
   const there = () => [...old, theirs].map((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false);
@@ -122,7 +125,7 @@ test("the old orchestrator skill link: install prunes the one into this checkout
   expect(lstatSync(join(s.home, ".claude/skills/lead"), { throwIfNoEntry: false })).toBeUndefined();
 }, 120_000);
 
-test("--dry-run lists every item and changes nothing", () => {
+posixTest("--dry-run lists every item and changes nothing", () => {
   const r = b.sh("uninstall.sh", "--dry-run");
   expect(r.code).toBe(0);
   expect(snapshot(b.home)).toEqual(installed);
@@ -134,7 +137,7 @@ test("--dry-run lists every item and changes nothing", () => {
   expect(r.out).not.toContain("mods/my-mod");
 });
 
-test("uninstall removes every loomr artifact and guard hook; user hooks, mods/flockbook and user files stay byte-identical", () => {
+posixTest("uninstall removes every loomr artifact and guard hook; user hooks, mods/flockbook and user files stay byte-identical", () => {
   const r = b.sh("uninstall.sh");
   expect([r.code, r.out]).toEqual([0, expect.stringContaining("loomr uninstalled")]);
   const now = snapshot(b.home);
@@ -156,7 +159,7 @@ test("uninstall removes every loomr artifact and guard hook; user hooks, mods/fl
   expect(r.out).toContain("add --purge-state to delete it too");
 });
 
-test("a second uninstall is a no-op that still exits 0", () => {
+posixTest("a second uninstall is a no-op that still exits 0", () => {
   const before = snapshot(b.home), r = b.sh("uninstall.sh");
   expect(r.code).toBe(0);
   expect(snapshot(b.home)).toEqual(before);
@@ -164,7 +167,7 @@ test("a second uninstall is a no-op that still exits 0", () => {
   expect(r.out).toContain("ok     no loomr guard hook in");
 });
 
-test("--purge-state also drops .state, bin and loomr's Herdr mod state: HOME is exactly what it was before install", () => {
+posixTest("--purge-state also drops .state, bin and loomr's Herdr mod state: HOME is exactly what it was before install", () => {
   const r = b.sh("uninstall.sh", "--purge-state");
   expect(r.code).toBe(0);
   expect(snapshot(b.home)).toEqual(baseline);
@@ -174,7 +177,7 @@ test("--purge-state also drops .state, bin and loomr's Herdr mod state: HOME is 
   expect(snapshot(b.home)).toEqual(baseline);
 });
 
-test("look-alikes that are not loomr's are kept: real dirs/files, foreign symlinks, an unmarked loomr-flockbook", () => {
+posixTest("look-alikes that are not loomr's are kept: real dirs/files, foreign symlinks, an unmarked loomr-flockbook", () => {
   const s = sandbox(), h = s.herdr;
   write(join(h, "mods/spec01-pane/main.js"), "mine\n");
   write(join(h, "mods/loomr-flockbook/main.js"), "mine\n");

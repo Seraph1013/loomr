@@ -1,6 +1,7 @@
 // The flockbook-modfeed chat helper in install.sh / uninstall.sh, offline: the release is a file:// folder, and a curl shim
 // on PATH records every request, so "no network" is what the log says. bun is a stub: the build is not under test here.
-import { test, expect } from "bun:test";
+import { test as bunTest, expect } from "bun:test";
+const test = process.platform === "win32" ? bunTest.skip : bunTest;
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

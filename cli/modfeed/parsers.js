@@ -490,7 +490,7 @@ function resultTextCut(v) {
 }
 
 // ── questions from logs ─────────────────────────────────────────────────────────────────────────────────────────────────
-const RECOMMENDED_SUFFIXES = ["(Recommended)", "（Recommended）", "（建議）", "(建議)", "（推薦）", "(推薦)"];
+const RECOMMENDED_SUFFIXES = ["(Recommended)", "\uff08Recommended\uff09", "\uff08\u5efa\u8b70\uff09", "(\u5efa\u8b70)", "\uff08\u63a8\u85a6\uff09", "(\u63a8\u85a6)"];
 
 function stripRecommended(raw) {
   const label = trimText(raw);

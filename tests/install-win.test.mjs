@@ -46,6 +46,9 @@ function baseEnv(home, extra = {}) {
   delete env.LOOMR_BIN_DIR;
   delete env.FLOCKBOOK_RELEASE_URL;
   delete env.HERDR_APP_HOME;
+  if ("PATH" in extra || "Path" in extra) {
+    for (const k of Object.keys(env)) if (k.toLowerCase() === "path") delete env[k];
+  }
   for (const [k, v] of Object.entries(extra)) env[k] = v;
   return env;
 }
@@ -71,9 +74,10 @@ function makeSandbox({ modfeedStub = true, flockbook = true, seed = true } = {})
   const binDir = join(home, ".local", "bin");
   mkdirSync(src, { recursive: true });
   for (const item of COPY_ITEMS) cpSync(join(REPO, item), join(src, item), { recursive: true });
-  if (existsSync(join(REPO, "cli", "modfeed.js"))) {
-    // The real W2 sidecar ships with the branch: use it. Stub says "version" exits 0 regardless.
-  } else if (modfeedStub) {
+  if (!modfeedStub) {
+    rmSync(join(src, "cli", "modfeed.js"), { force: true });
+    rmSync(join(src, "cli", "modfeed"), { recursive: true, force: true });
+  } else if (!existsSync(join(src, "cli", "modfeed.js"))) {
     write(join(src, "cli", "modfeed.js"), STUB_MODFEED);
   }
   mkdirSync(join(home, "AppData", "Local", "Temp"), { recursive: true });
@@ -134,8 +138,9 @@ function snapshotTree(root) {
   const out = {};
   const walk = (rel) => {
     const abs = rel ? join(root, rel) : root;
-    // Windows PowerShell writes its own startup cache under LOCALAPPDATA\Microsoft on every launch; not ours.
-    if (rel.toLowerCase().includes("\\appdata\\local\\microsoft")) return;
+    // Windows PowerShell and Bun write their own runtime caches under LOCALAPPDATA\Microsoft and .bun; not ours.
+    const low = rel.toLowerCase();
+    if (low.includes("\\appdata\\local\\microsoft") || low === "home\\.bun" || low.startsWith("home\\.bun\\")) return;
     const st = lstatSync(abs);
     if (st.isSymbolicLink()) { out[rel] = "L:" + readlinkSync(abs); return; }
     if (st.isDirectory()) {
