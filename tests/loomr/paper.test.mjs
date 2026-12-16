@@ -64,7 +64,7 @@ test("no view goes round the palette: theme() from paper.js, only its tokens, no
 
 test("red and green stay on small marks: never words, borders, or a large fill; the one badge is top.js alertMark", () => {
   let dots = 0, badges = 0;
-  for (const [f, src] of sources) for (const line of src.split("\n")) {
+  for (const [f, src] of sources) for (const line of src.split(/\r?\n/)) {
     if (!/\bt\.(blocked|done)\b/.test(line)) continue;
     if (f === "top.js" && /\.h\(16\)\.min_w\(16\).*\.rounded\(8\)\.bg\(t\.blocked\)$/.test(line)) { badges++; continue; }
     assert.doesNotMatch(line, /border_color\([^)]*t\.(blocked|done)/, `${f}: ${line.trim()}`);

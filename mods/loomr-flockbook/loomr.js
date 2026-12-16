@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, setShared, terminals, agents, openOverlay, exec, checking } from "herdr";
+import { shared, setShared, terminals, agents, openOverlay, exec, checking, appHome, readTextFile, window } from "herdr";
 import { spaceTabs, tabAgents, showTab, closeTab, openTerminal, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar } from "./state.js";
 import { statusMark, lightsRoom, resourcesButton } from "./top.js";
 import { openMenu, tabItems } from "./menu.js";
@@ -12,12 +12,56 @@ export const SIDE_HEAD_H = 56;
 const KEY_GUARDED = "loomr-flockbook.guarded";
 const GUARD_SH = 'd="${FEED_FILE:+$(dirname "$FEED_FILE")}"; cat "${d:-$HOME/loomr/.state}"/orchestrators/* 2>/dev/null; true';
 
+// Platform and path helpers (pure JS; this mod also runs inside QuickJS).
+const isWin = (p) => { const w = typeof window === "function" ? window() : null; if (w) return w.platform === "windows"; const s = String(p ?? ""); return /^[A-Za-z]:/.test(s) || s.includes("\\"); };
+const join = (base, ...parts) => {
+  const sep = isWin(base) ? "\\" : "/";
+  const raw = String(base ?? "");
+  let out = raw.replace(/[\\/]+$/, "");
+  if (!out && /^[\\/]/.test(raw)) out = sep;
+  if (sep === "\\") out = out.replace(/\//g, "\\"); else out = out.replace(/\\/g, "/");
+  for (const part of parts) {
+    const p = String(part ?? "").replace(/[\\/]+/g, sep).replace(/^[\\/]+|[\\/]+$/g, "");
+    if (!p) continue;
+    out = out === sep ? `${sep}${p}` : out ? `${out}${sep}${p}` : p;
+  }
+  return out;
+};
+let binCache = { home: null, bin: null };
+export const forgetLoomrBin = () => { binCache = { home: null, bin: null }; };
+// The loomr CLI: <appHome>/loomr/paths.json names it after install; else "loomr" on PATH.
+export async function loomrBin() {
+  const home = appHome();
+  if (binCache.home === home && binCache.bin !== null) return binCache.bin;
+  let bin = "loomr";
+  try {
+    const raw = await readTextFile(join(home, "loomr", "paths.json"));
+    if (raw) { const j = JSON.parse(raw); if (typeof j?.loomr === "string" && j.loomr) bin = j.loomr; }
+  } catch { /* fall back to PATH */ }
+  binCache = { home, bin };
+  return bin;
+}
+if (typeof globalThis !== "undefined") globalThis.__loomrFlockbookForgetBin = forgetLoomrBin;
+
+let reading = 0;
+async function readGuard() {
+  const turn = ++reading;
+  try {
+    let r = null;
+    try { r = await exec(await loomrBin(), ["guard", "markers"], { timeout: 3000 }); } catch { r = null; }
+    let text = r?.code === 0 ? r.stdout : null;
+    if (text == null && !isWin(appHome())) {
+      try { const sh = await exec("sh", ["-c", GUARD_SH], { timeout: 3000 }); if (sh?.code === 0) text = sh.stdout; } catch {}
+    }
+    if (turn !== reading || text == null) return;
+    setShared(KEY_GUARDED, { at: Date.now(), ids: [...guardedTerminals(text)] });
+  } catch { /* keep the previous markers */ }
+}
 function guarded() {
   const g = shared(KEY_GUARDED);
   if (!checking() && (!g || Date.now() - g.at > 30_000)) {
     setShared(KEY_GUARDED, { at: Date.now(), ids: g?.ids ?? [] });
-    exec("sh", ["-c", GUARD_SH], { timeout: 3000 })
-      .then((r) => setShared(KEY_GUARDED, { at: Date.now(), ids: [...guardedTerminals(r.stdout)] }), () => {});
+    readGuard();
   }
   return g?.ids ?? [];
 }
@@ -117,7 +161,7 @@ export function watchComposerQuote(composer, cx) {
 // Every local Skill for a folder, from `loomr skills`; [] when it is missing or fails.
 export async function skillList(cwd) {
   try {
-    const r = await exec("loomr", ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
+    const r = await exec(await loomrBin(), ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
     const j = JSON.parse(r.stdout);
     return j.ok ? j.skills : [];
   } catch { return []; }

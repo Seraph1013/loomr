@@ -4,8 +4,12 @@ export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "You",
 export const ROLE_TAG = { orchestrator: "LEAD", worker: "WORKER", human: "YOU", system: "SYS" };
 export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved" };
 
-export const feedBin = (h) => `${h}/loomr/bin/loomr`;
-export const stateDir = (h) => `${h}/loomr/.state`;
+export const isWinPath = (h) => /^[A-Za-z]:/.test(String(h ?? "")) || String(h ?? "").includes("\\");
+export const feedBin = (h) => (isWinPath(h) ? "loomr" : `${h}/loomr/bin/loomr`);
+export const stateDir = (h) => {
+  const s = String(h ?? "").replace(/[\\/]+$/, "");
+  return isWinPath(h) ? `${s}\\loomr\\.state` : `${s}/loomr/.state`;
+};
 export const firstLine = (s) => String(s ?? "").trim().split("\n")[0];
 export const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
@@ -39,7 +43,8 @@ export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: S
 const lowKey = (s) => String(s ?? "").trim().toLowerCase();
 export function scopeRepo(space, repos = []) {
   const known = [...new Set(repos)];
-  const names = [space?.name, String(space?.folder ?? "").replace(/\/+$/, "").split("/").pop()].map(lowKey).filter((n) => n && n !== "~");
+  const folder = String(space?.folder ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  const names = [space?.name, folder].map(lowKey).filter((n) => n && n !== "~");
   for (const n of names) { const hit = known.find((r) => lowKey(r) === n); if (hit) return hit; }
   for (const n of names) { const hits = known.filter((r) => lowKey(r).startsWith(n + "-")); if (hits.length === 1) return hits[0]; }
   return null;
@@ -122,7 +127,17 @@ export function pinsOf(tree) {
   return all.length ? pinArtifacts(all) : [];
 }
 export const hrefOf = (url) => (/^https?:\/\/[^\s]+$/i.test(String(url ?? "")) ? url : null);
-export const openTarget = (url, home) => { const u = String(url ?? ""); return hrefOf(u) ?? (u.startsWith("/") ? u : u.startsWith("~/") ? home + u.slice(1) : null); };
+export const openTarget = (url, home) => {
+  const u = String(url ?? "");
+  if (hrefOf(u)) return u;
+  if (u.startsWith("/") || /^[A-Za-z]:[\\/]/.test(u)) return u;
+  if (u.startsWith("~/") || u.startsWith("~\\")) {
+    const win = isWinPath(home), base = String(home ?? "").replace(/[\\/]+$/, "");
+    const rest = u.slice(2).replace(/^[\\/]+/, "").replace(/[\\/]/g, win ? "\\" : "/");
+    return base + (win ? "\\" : "/") + rest;
+  }
+  return null;
+};
 export const pinText = (a) => (a.label ? clip(a.label, 40) + " · " : "") + a.url;
 
 const walkSub = (byId, id) => {
@@ -383,7 +398,7 @@ export const ACTIVE_WINDOW_MS = 24 * 3600 * 1000;
 export const GROUP_ROWS = 5, RECENT_WINDOW_MS = 48 * 3600 * 1000, STALLED_WINDOW_MS = 24 * 3600 * 1000;
 export const SNOOZE_1D_MS = 24 * 3600 * 1000, SNOOZE_3D_MS = 3 * 24 * 3600 * 1000;
 export const QUOTE_SHARED_KEY = "loomr.composer.quote";
-export const snoozeFile = (h) => `${stateDir(h)}/snooze.json`;
+export const snoozeFile = (h) => `${stateDir(h)}${isWinPath(h) ? "\\" : "/"}snooze.json`;
 export const isVerified = (t) => String(t?.status ?? "").startsWith("VERIFIED");
 
 export function parseSnooze(raw) {

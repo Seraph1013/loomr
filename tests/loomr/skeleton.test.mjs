@@ -18,10 +18,10 @@ test("every layout block shows the loomr mod with a known view, the spec01-panel
   assert.deepEqual(blocks(layout).filter((b) => !b.content.mod).map((b) => [b.id, b.content.tab]), [["tab-panes", "active"]]);
 });
 
-test("only the sidebar moves the window: no 56px top bar and no screen block has window_drag (#16)", () => {
+test("sidebar, chat and panel blocks move the window: frameless controls reachable whichever pane is visible (#16, Q3)", () => {
   const drag = []; const walk = (n) => { if (n.window_drag) drag.push(n.id); (n.children || []).forEach(walk); };
   walk(layout);
-  assert.deepEqual(drag, ["side"]);
+  assert.deepEqual(drag, ["side", "chat", "panel"]);
   const work = layout.children.find((c) => c.id === "work");
   assert.deepEqual(work.children.map((c) => c.id), ["screen"], "no top bar above the screen stack");
 });

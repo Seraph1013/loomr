@@ -46,11 +46,22 @@ export function stripHit(layout, x, y) {
 
 // The one path rule: the helper's file → what `image()` is given. image() draws files under the app's home only,
 // by a path relative to it. Null when the file is not under it (then the tile says the picture is not available).
+// Windows paths strip \\?\, use forward slashes and compare their drive prefix case-insensitively.
 export function imageSource(path, home) {
-  const p = String(path ?? ""), h = String(home ?? "").replace(/\/+$/, "");
-  if (!h || !p.startsWith(h + "/")) return null;
-  const rel = p.slice(h.length + 1);
-  return rel.split("/").some((s) => s === ".." || s === "") ? null : rel;
+  const norm = (s) => String(s ?? "").replace(/^\\\\\?\\/, "").replace(/\\/g, "/");
+  const p = norm(path), h = norm(home).replace(/\/+$/, "");
+  if (!h || !p) return null;
+  const drive = (s) => /^[A-Za-z]:\//.test(s);
+  let rest;
+  if (drive(p) || drive(h)) {
+    if (!drive(p) || !drive(h)) return null;
+    if (!p.toLowerCase().startsWith(h.toLowerCase() + "/")) return null;
+    rest = p.slice(h.length + 1);
+  } else {
+    if (!p.startsWith(h + "/")) return null;
+    rest = p.slice(h.length + 1);
+  }
+  return rest.split("/").some((s) => s === ".." || s === "") ? null : rest;
 }
 
 // Thumbnails asked of the helper. The drawing names what it needs (`want`, no handlers or notify in a list row);

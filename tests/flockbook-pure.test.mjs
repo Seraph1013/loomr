@@ -4,11 +4,12 @@ import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, 
 import { createHash } from "node:crypto";
 import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { visibleRows, foldLabel, shownIndexOf, pureFor, FOLD, orchestrators, guardedTerminals, realName, engineOf, agentTitle, tabTitle,
   orchestratorFirst, mergeQuoteText } from "../mods/loomr-flockbook/pure.js";
 import { patchFiles, STEPS, withKeys } from "../mods/loomr-flockbook/patch.js";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const me = (id, text) => ({ id, k: "user", text });
 const note = (id, from = "t2 docs-worker") => ({ id, k: "user", from, text: "<hc from> 协作 " + id });
 const tools = (id, calls = 1) => ({ id, k: "tools", chips: [{ text: "Bash", calls: Array.from({ length: calls }, (_, i) => ({ name: "Bash", done: true, i })) }] });

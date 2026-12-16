@@ -28,6 +28,7 @@ import { theme } from "./paper.js";
 import { currentAgent, machineOf, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
 import { bare } from "./pure.js";
 import * as sidecar from "./sidecar.js";
+import { isAbsPath, isWindows, loomrBin } from "./platform.js";
 import { GUTTER, columnWidth } from "./estimate.js";
 
 export const KEY_DATA = "flockbook.res.data";
@@ -226,10 +227,11 @@ export function openPlan(item, address, platform = window()?.platform) {
   const path = String(item.target ?? "");
   const m = machineOf(address);
   if (m) return { why: `This file is on ${m}. Open it there.` };
-  if (!path.startsWith("/")) return { why: "Not a full path." };
-  const ext = (path.split("/").pop().split(".").pop() ?? "").toLowerCase();
+  if (!isAbsPath(path)) return { why: "Not a full path." };
+  const ext = extOf(path);
   if (!OPENS.includes(ext)) return { why: "Flockbook does not open this kind of file." };
   if (item.exists !== true) return { why: "File not found." };
+  if (platform === "windows" || (platform == null && isWindows(path))) return { openLocal: path };
   return { cmd: platform === "macos" ? "open" : "xdg-open", args: [path] };
 }
 
@@ -237,15 +239,22 @@ export function openPlan(item, address, platform = window()?.platform) {
 // above) and the real file opens; `exists` in the list may be old. `run`: how a file opens (tests pass their
 // own). Resolves the plan that ran, or { why }.
 export async function openItem(item, address, cx, run = exec) {
-  const p = openPlan(item, address);
+  const platform = window()?.platform;
+  const p = openPlan(item, address, platform);
   if (p.url) { cx?.open_url?.(p.url); return p; }
   if (p.copy) { cx?.write_to_clipboard?.(p.copy); return p; }
-  if (!p.cmd) return p;
+  if (!p.cmd && !p.openLocal) return p;
   if (!(await sidecar.hasCommand("open-check"))) return { why: "Update the Flockbook helper to open files." };
-  const a = await sidecar.openCheck(p.args[0]);
+  const a = await sidecar.openCheck(p.openLocal ?? p.args[0]);
   const o = a.lines?.find((l) => l.type === "openable");
   if (a.error || !o) return { why: a.error?.message ?? "Could not look at the file." };
-  if (o.ok !== true || typeof o.path !== "string" || !o.path.startsWith("/")) return { why: o.why || "Flockbook does not open this file." };
+  if (o.ok !== true || typeof o.path !== "string" || !isAbsPath(o.path)) return { why: o.why || "Flockbook does not open this file." };
+  if (p.openLocal) {
+    // Windows: the CLI validates and opens the canonical path through ShellExecuteW (no shell).
+    const bin = await loomrBin(), args = ["open", "--kind", "doc", "--path", o.path];
+    run(bin, args);
+    return { cmd: bin, args };
+  }
   const plan = { cmd: p.cmd, args: [o.path] };
   run(plan.cmd, plan.args);
   return plan;
@@ -308,6 +317,7 @@ let busy = 0, busyAt = 0, busyMs = BUSY_MS, last = 0, lastT = null, wantFull = f
 export const forgetResources = () => { busy = 0; busyAt = 0; busyMs = BUSY_MS; last = 0; lastT = null; wantFull = false; };
 // The lists in memory gone, as after a restart (tests).
 export const forgetCache = () => cache.clear();
+if (typeof globalThis !== "undefined") globalThis.__loomrForgetResources = () => { forgetResources(); forgetCache(); };
 // `full`: no cursor, so docs are looked at again (a file written after it was mentioned, a new title). A load in
 // parts not done goes on from its cursor instead (its answers are all of the list so far, docs looked at again).
 export async function pollResources(cx, force = false, full = false) {

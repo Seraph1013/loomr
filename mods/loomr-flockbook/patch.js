@@ -1,6 +1,20 @@
 // Builds mods/loomr-flockbook from the installed Flockbook without modifying the original.
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Atomic replace: Windows antivirus/indexers can hold a freshly written file briefly (EPERM/EBUSY).
+function renameRetry(from, to) {
+  let err;
+  for (let i = 0; i < 50; i++) {
+    try { renameSync(from, to); return; } catch (e) {
+      err = e;
+      if (!["EPERM", "EBUSY", "EACCES", "ENOTEMPTY", "EEXIST"].includes(e?.code)) throw e;
+      try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); } catch {}
+    }
+  }
+  throw err;
+}
 
 export const NAME = "loomr-flockbook";
 const MARK = ".loomr-flockbook";
@@ -81,7 +95,7 @@ export function patchFiles(files) {
   return out;
 }
 
-export function build(base, dst, here = dirname(new URL(import.meta.url).pathname)) {
+export function build(base, dst, here = dirname(fileURLToPath(import.meta.url))) {
   if (existsSync(dst) && !existsSync(join(dst, MARK))) throw Object.assign(new Error(`refuse: ${dst} exists and was not built by loomr`), { refuse: true });
   const files = Object.fromEntries(readdirSync(base).filter((f) => f.endsWith(".js")).map((f) => [f, readFileSync(join(base, f), "utf8")]));
   const patched = patchFiles(files), tmp = `${dst}.tmp-${process.pid}`;
@@ -91,7 +105,7 @@ export function build(base, dst, here = dirname(new URL(import.meta.url).pathnam
   for (const f of ["pure.js", "loomr.js"]) cpSync(join(here, f), join(tmp, f));
   writeFileSync(join(tmp, "mod.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(base, "mod.json"), "utf8")), title: "Loomr Flockbook" }) + "\n");
   writeFileSync(join(tmp, MARK), "built from " + base + "\n");
-  rmSync(dst, { recursive: true, force: true }); renameSync(tmp, dst);
+  rmSync(dst, { recursive: true, force: true }); renameRetry(tmp, dst);
 }
 
 export function withKeys(keys) {
@@ -106,6 +120,6 @@ if (import.meta.main) {
   catch (e) { console.error(e.message); if (e.refuse) process.exit(1); console.error(`skip   ${dst}: kept the last good build`); }
   try {
     const next = withKeys(JSON.parse(readFileSync(path, "utf8")));
-    if (next) { writeFileSync(path + ".tmp", JSON.stringify(next, null, 2) + "\n"); renameSync(path + ".tmp", path); console.log(`keys   ${path}: added layout:${NAME}`); }
+    if (next) { writeFileSync(path + ".tmp", JSON.stringify(next, null, 2) + "\n"); renameRetry(path + ".tmp", path); console.log(`keys   ${path}: added layout:${NAME}`); }
   } catch {}
 }

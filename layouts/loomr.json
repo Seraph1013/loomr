@@ -20,7 +20,7 @@
         {
           "id": "screen", "type": "stack", "active": "chat",
           "children": [
-            { "id": "chat", "type": "block", "content": { "mod": "loomr", "props": { "view": "chat" } } },
+            { "id": "chat", "type": "block", "window_drag": true, "content": { "mod": "loomr", "props": { "view": "chat" } } },
             {
               "id": "tab", "type": "column",
               "children": [
@@ -38,7 +38,7 @@
       ]
     },
     {
-      "id": "panel", "type": "block", "hidden": false, "size": { "px": 380 }, "min": 300, "max": 560,
+      "id": "panel", "type": "block", "window_drag": true, "hidden": false, "size": { "px": 380 }, "min": 300, "max": 560,
       "background": "chrome",
       "content": { "mod": "spec01-panel", "props": { "skin": "linear-light" } }
     }

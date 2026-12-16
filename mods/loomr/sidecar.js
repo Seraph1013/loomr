@@ -1,10 +1,12 @@
 // Calls the sidecar (docs/protocol.md): one command per exec, JSON Lines back.
 import { exec, hc, home, appHome, window, readTextFile, writeTextFile } from "herdr";
 import { agyLost, findAgyLog, recoverAgyLog } from "./agylog.js";
+import { isAbsPath, isWindows, joinPath, loomrBin } from "./platform.js";
 
 export const PROTOCOL = 1;
-export const sidecarPath = () => `${appHome()}/flockbook/bin/flockbook-modfeed`;
-export const cachePath = () => `${appHome()}/flockbook/cache.json`;
+// The native sidecar binary; Windows uses the compiled .exe directly (no .cmd shim).
+export const sidecarPath = () => joinPath(appHome(), "flockbook", "bin", isWindows(appHome()) ? "flockbook-modfeed.exe" : "flockbook-modfeed");
+export const cachePath = () => joinPath(appHome(), "flockbook", "cache.json");
 
 // Splits an answer into its header, end, error and the lines between. Unknown types stay in `lines`.
 export function parseAnswer(stdout) {
@@ -70,6 +72,8 @@ async function read(terminal, ask, lost) {
 }
 const moved = (a) => a.error?.code === "moved";
 const placed = new Map();   // terminal → { path, process }: the AGY log last read, and the process it was read for
+export const forgetSidecar = () => { forgetCommands(); placed.clear(); };
+if (typeof globalThis !== "undefined") globalThis.__loomrForgetSidecar = forgetSidecar;
 
 // The commands, with the cache file the sidecar keeps.
 // `pictures`: rows with pictures say where they are (`pics`); only for a terminal on this machine, when the helper has `picture`.
@@ -79,11 +83,13 @@ export async function feed(terminal, cursor, pictures = false) {
   const ask = () => call("feed", ["--terminal", terminal, "--cache", cachePath(), ...(cursor ? ["--cursor", cursor] : []), ...(pictures ? ["--pictures"] : [])]);
   const first = await ask();
   if (first.error) return first;
+  // Windows has no local AGY log lookup (no lsof): the native helper owns recovery, so never hold a stale path.
+  const win = isWindows(appHome()) || /^[A-Za-z]:/.test(String(home() ?? "")) || String(home() ?? "").includes("\\");
   let a = first;
-  if (agyLost(first.lines) && (await recover(terminal))) { const again = await ask(); if (!again.error && !agyLost(again.lines)) a = again; }
+  if (!win && agyLost(first.lines) && (await recover(terminal))) { const again = await ask(); if (!again.error && !agyLost(again.lines)) a = again; }
   const log = a.lines.find((l) => l.type === "log"), was = placed.get(terminal);
   if (agyLost(a.lines)) {
-    if (!was?.process) return a;
+    if (win || !was?.process) return a;
     const now = await entryOf(terminal);   // none: the helper is writing it
     return !now || now.process === was.process ? { ...a, held: true } : a;
   }
@@ -102,7 +108,7 @@ export const search = (terminal, q, before = null, path = null) => read(terminal
   ...(before != null ? ["--before", String(before)] : []), ...(path ? ["--path", path] : []), "--cache", cachePath()]), (a) => !a.error && (a.end?.path ?? null) === null);
 // One row picture as a file (docs/protocol.md, picture): a thumbnail that fits `box` ({ w, h } px), the viewer's
 // size (`box` "view"), or the picture as it is (`box` null). Resolves the `picture` line, or null when the helper did not answer.
-export const picturesDir = () => `${appHome()}/flockbook/pictures`;
+export const picturesDir = () => joinPath(appHome(), "flockbook", "pictures");
 export async function picture(log, pic, box = null) {
   const a = await call("picture", ["--log", log, "--pic", JSON.stringify(pic), "--dir", picturesDir(), ...(box === "view" ? ["--view"] : box ? ["--box", `${box.w}x${box.h}`] : ["--full"])]);
   return a.error ? null : a.lines.find((l) => l.type === "picture") ?? null;
@@ -110,10 +116,13 @@ export async function picture(log, pic, box = null) {
 // Opens a row picture at full size in the default app. Resolves { path } or { why }.
 export async function openPicture(log, pic, run = exec, platform = window()?.platform) {
   const l = await picture(log, pic, null);
-  if (l?.ok !== true || typeof l.path !== "string" || !l.path.startsWith("/")) return { why: l?.why || "The picture could not be opened." };
+  if (l?.ok !== true || typeof l.path !== "string" || !isAbsPath(l.path)) return { why: l?.why || "The picture could not be opened." };
+  const win = platform === "windows" || (platform == null && isWindows(l.path));
+  const cmd = win ? await loomrBin() : platform === "macos" ? "open" : "xdg-open";
+  const args = win ? ["open", "--kind", "picture", "--path", l.path] : [l.path];
   let r = null;
-  try { r = await run(platform === "macos" ? "open" : "xdg-open", [l.path]); } catch { r = null; }
-  if (!r || r.code !== 0) return { why: platform === "macos" ? "No app opened the picture." : "No app opened the picture (xdg-open)." };
+  try { r = await run(cmd, args); } catch { r = null; }
+  if (!r || r.code !== 0) return { why: win ? "No app opened the picture (loomr open)." : platform === "macos" ? "No app opened the picture." : "No app opened the picture (xdg-open)." };
   return { path: l.path };
 }
 export const status = (terminal) => call("status", ["--terminal", terminal, "--cache", cachePath()]);
@@ -135,7 +144,7 @@ export const updateCheck = (dismiss = null) => call("update-check", dismiss ? ["
 export const phone = (what) => call("phone", [what]);
 // A Claude Code terminal's "/" commands (read from files; nothing goes to the agent).
 export const commands = (terminal) => call("commands", ["--terminal", terminal, "--cache", cachePath()]);
-export const pasteImage = () => call("paste-image", ["--dir", `${appHome()}/flockbook/paste`]);
+export const pasteImage = () => call("paste-image", ["--dir", joinPath(appHome(), "flockbook", "paste")]);
 // `seen`: the agent kind and the log the chat last showed; the sidecar refuses another agent or conversation.
 // `--cache`: the sidecar looks the log up again and writes it there, so the next `feed` reads a new conversation at once.
 // That look does not find every AGY agent's log, and then nothing is sent: the log is looked up here, and the text goes out
@@ -147,6 +156,8 @@ export async function send(terminal, text, files = [], seen = null) {
     "--cache", cachePath()]);
   const a = await post(seen?.path);
   if (!seen?.path || a.error || a.lines.find((l) => l.type === "done")?.result !== "changed" || !(await unplaced(terminal))) return a;
+  const win = isWindows(appHome()) || /^[A-Za-z]:/.test(String(home() ?? "")) || String(home() ?? "").includes("\\");
+  if (win) return a;
   const found = await findAgyLog(local(terminal));
   if (!found) return a;
   if (found.path !== seen.path) return { ...a, lines: a.lines.map((l) => (l.type === "done" ? { ...l, message: NEW_CONVERSATION } : l)) };
