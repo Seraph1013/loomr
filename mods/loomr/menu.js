@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, run, openOverlay, closeOverlay, agents, shared, setShared } from "herdr";
 import { theme } from "./paper.js";
+import { uiFont } from "./fonts.js";
 import { openTerminal, showScreen, shownScreen, showAgent, openTab, showSettings, KEY_REMOVE, machineOf } from "./state.js";
 import { setting } from "./config.js";
 import { openPicture } from "./sidecar.js";
@@ -55,7 +56,7 @@ export function takeOpenPicture(seen, open = openPicture) {
   if (!o?.at || o.at === seen) return null;
   setShared(KEY_OPEN_PIC, null);
   if (Date.now() - o.at < 10000) {
-    Promise.resolve(open(o.log, o.pic)).then((r) => { if (r?.why) notify({ title: "Could not open the picture", body: r.why, level: "info", timeout: 4000 }); });
+    Promise.resolve(open(o.log, o.pic)).then((r) => { if (r?.why) notify({ title: "无法打开图片", body: r.why, level: "info", timeout: 4000 }); });
   }
   return o.at;
 }
@@ -73,7 +74,7 @@ export function takeChatQuote() {
 
 // "Rename Lead…" asks the sidebar the same way: its row turns into the field (leadname.js).
 export const KEY_LEAD_RENAME = "loomr.lead.rename";
-export const renameItem = (id) => ({ label: "Rename Lead…", act: "rename-lead", args: { id } });
+export const renameItem = (id) => ({ label: "重命名 Lead…", act: "rename-lead", args: { id } });
 // Called by the sidebar on each tick: the Lead to rename once, else null. An old ask is dropped.
 export function takeLeadRename() {
   const q = shared(KEY_LEAD_RENAME);
@@ -88,28 +89,28 @@ export function tabItems(tab, { lead = null, agent = null, spaceId = null, list 
   const machine = machineOf(agent?.address);
   const shown = tab.active && !spaceId;   // the bar's shown tab: the screen and split items apply
   return [
-    spaceId && !tab.active ? { label: "Open", act: "open-tab", args: { space: spaceId, tab: tab.id } } : null,
-    lead ? renameItem(lead) : { label: "Rename…", cmd: "tab.rename", args: { id: tab.id } },
-    i > 0 ? { label: "Move left", cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null,
-    i >= 0 && i < list.length - 1 ? { label: "Move right", cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null,
-    agent ? { label: "Open terminal", act: "terminal", args: { address: agent.address }, sep: true } : null,
-    shown && agent ? (shownScreen() === "tab" ? { label: "Show chat", act: "chat" } : { label: "Show panes", act: "panes" }) : null,
-    shown ? { label: "Split right", cmd: "pane.split", args: { direction: "right" } } : null,
-    shown ? { label: "Split down", cmd: "pane.split", args: { direction: "down" } } : null,
+    spaceId && !tab.active ? { label: "打开", act: "open-tab", args: { space: spaceId, tab: tab.id } } : null,
+    lead ? renameItem(lead) : { label: "重命名…", cmd: "tab.rename", args: { id: tab.id } },
+    i > 0 ? { label: "左移", cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null,
+    i >= 0 && i < list.length - 1 ? { label: "右移", cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null,
+    agent ? { label: "打开终端", act: "terminal", args: { address: agent.address }, sep: true } : null,
+    shown && agent ? (shownScreen() === "tab" ? { label: "显示对话", act: "chat" } : { label: "显示分屏", act: "panes" }) : null,
+    shown ? { label: "向右拆分", cmd: "pane.split", args: { direction: "right" } } : null,
+    shown ? { label: "向下拆分", cmd: "pane.split", args: { direction: "down" } } : null,
     // Never: nothing runs there, and nothing is removed from here either; the line says where to change that.
     machine ? (setting("remote_helper") !== "never"
-      ? { label: `Remove helper from ${machine}…`, act: "remove-helper", args: { machine }, sep: true }
-      : { label: "Remove helper: choose Ask in Flockbook settings first…", act: "settings", sep: true }) : null,
-    { label: "Put away", cmd: "tab.settle", args: { id: tab.id }, sep: true },
-    { label: "Close tab", cmd: "tab.close", args: { id: tab.id }, danger: true },
+      ? { label: `从 ${machine} 移除辅助程序…`, act: "remove-helper", args: { machine }, sep: true }
+      : { label: "移除辅助程序：请先在 Flockbook 设置中选择“询问”…", act: "settings", sep: true }) : null,
+    { label: "收起", cmd: "tab.settle", args: { id: tab.id }, sep: true },
+    { label: "关闭标签页", cmd: "tab.close", args: { id: tab.id }, danger: true },
   ];
 }
 
 export function spaceItems(space) {
   return [
-    { label: "New tab here", cmd: "tab.new", args: { space: space.id } },
-    { label: "Rename…", cmd: "space.rename", args: { id: space.id } },
-    { label: "Close workspace…", cmd: "space.close", args: { id: space.id }, danger: true, sep: true },
+    { label: "在此新建标签页", cmd: "tab.new", args: { space: space.id } },
+    { label: "重命名…", cmd: "space.rename", args: { id: space.id } },
+    { label: "关闭工作区…", cmd: "space.close", args: { id: space.id }, danger: true, sep: true },
   ];
 }
 
@@ -127,6 +128,6 @@ export class MenuView {
         .on_click((_e, cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); })
         .child(div().truncate().child(item.label)));
     }
-    return v_flex().size_full().p(PAD).gap(0).children(rows);
+    return v_flex().size_full().p(PAD).gap(0).font_family(uiFont()).children(rows);
   }
 }

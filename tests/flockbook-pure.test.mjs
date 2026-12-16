@@ -25,9 +25,9 @@ test("orchestrator: <hc> notes and tool calls fold into one row; every owner mes
   assert.deepEqual(ids(out), ["q1", FOLD + "n1", "a1", "q2", "a2"]);
   const f = out[1];
   assert.deepEqual([f.k, f.count, f.notes, f.tools, ids(f.items)], ["fold", 5, 2, 5, ["n1", "t1", "n2", "t2", "t3"]]);
-  assert.equal(foldLabel(f), "2 quiet worker notes · 5 tool calls ▾");
-  assert.equal(foldLabel(f, true), "2 quiet worker notes · 5 tool calls ▴");
-  assert.equal(foldLabel({ notes: 0, tools: 4 }), "4 quiet tool calls ▾");
+  assert.equal(foldLabel(f), "2 条 worker 备注 · 5 次工具调用 ▾");
+  assert.equal(foldLabel(f, true), "2 条 worker 备注 · 5 次工具调用 ▴");
+  assert.equal(foldLabel({ notes: 0, tools: 4 }), "4 次后台工具调用 ▾");
 });
 
 test("interleaved: owner asks, an <hc> lands mid-answer, the answer still shows, in order", () => {
@@ -204,7 +204,7 @@ test("patch.js fits the installed Flockbook and leaves no block on the original 
   // Lead mode: a setting, on by default, first under Chat; no on-screen switch anywhere in the build.
   assert.match(out["config.js"], /orchestrator_mode: true \};/);
   assert.match(out["config.js"], /orchestrator_mode: \[true, false\] \};/);
-  assert.match(out["settings.js"], /\{ key: "orchestrator_mode", title: "Lead mode"/);
+  assert.match(out["settings.js"], /\{ key: "orchestrator_mode", title: "静默 Lead 对话"/);
   assert.match(out["settings.js"], /\["CHAT", \["orchestrator_mode", "text_size", "status_row"\]\]/);
   for (const [f, s] of Object.entries(out)) assert.ok(!s.includes("纯 1v1"), f);
   // Real names everywhere Flockbook names a tab or an agent.

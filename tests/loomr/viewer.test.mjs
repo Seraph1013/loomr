@@ -121,7 +121,7 @@ test("ViewerView: asks the helper for --view, draws it, ← → Esc, a click on 
   let el = v.render(cx);
   el._h.on_size_change({ width: 1200, height: 800 }, cx);
   el = v.render(cx);
-  assert.match(textOf(byId(el, "viewer-pic")), /Loading/);
+  assert.match(textOf(byId(el, "viewer-pic")), /加载中/);
   await cx.settle(); await cx.settle();
   const asks = log.exec.filter(([, a]) => a[0] === "picture");
   assert.ok(asks.length >= 1 && asks.every(([, a]) => a.includes("--view") && !a.includes("--full")));
@@ -134,7 +134,7 @@ test("ViewerView: asks the helper for --view, draws it, ← → Esc, a click on 
   el._h.on_key_down({ key: "right" }, cx); await cx.settle(); await cx.settle();
   el = v.render(cx);
   assert.equal(textOf(byId(el, "viewer-count")), "2 / 3");
-  assert.match(textOf(byId(el, "viewer-pic")), /Picture not available/);
+  assert.match(textOf(byId(el, "viewer-pic")), /图片不可用/);
   el._h.on_key_down({ key: "left" }, cx);
   assert.equal(v.v.i, 0);
   // A click on the picture does not close; on the scrim it does.

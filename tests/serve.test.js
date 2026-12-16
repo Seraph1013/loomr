@@ -58,7 +58,7 @@ test("GET / serves the built web/dist page whole: scripts, styles and fonts inli
   expect(r.headers.get("content-type")).toStartWith("text/html");
   const html = await r.text();
   expect(html).toBe(readFileSync(join(import.meta.dir, "../web/dist/index.html"), "utf8"));
-  for (const s of ['<div id="root">', "Inbox", "Threads", "apple-mobile-web-app-capable", "theme-color", "loomr.theme", "data:font/woff2"]) expect(html).toContain(s);
+  for (const s of ['<div id="root">', "收件箱", "线程", "apple-mobile-web-app-capable", "theme-color", "loomr.theme", "data:font/woff2"]) expect(html).toContain(s);
   expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+rel="stylesheet"/);
   expect((await fetch(base + "/panel.js")).status).toBe(404);
 });
@@ -180,30 +180,30 @@ const until = async (cond, ms = 5000) => {
   throw new Error("timed out waiting for " + cond);
 };
 
-test("GET / holds the pure Lead chat pane beside the Inbox | Threads workbench (no OKR, no 动态), English UI copy, 3 tabs on a phone and a terminal drawer", async () => {
+test("GET / holds the pure Lead chat pane beside the Inbox | Threads workbench (no OKR, no 动态), Chinese UI copy, 3 tabs on a phone and a terminal drawer", async () => {
   const { base } = await setup();
   const html = await (await fetch(base + "/")).text();
-  for (const s of ["OKR", "动态", "data-okr-card", "搜索线程"]) expect(html).not.toContain(s);
-  for (const s of ["Search threads…", "Active", "Recent", "Stalled", "Snoozed", "Older", "Show more", "Show less", "Unsnooze", "Quote", "Quoted", "Recommended", "No pending decisions", "No threads yet", SNOOZE_KEY]) expect(html).toContain(s);
+  for (const s of ["OKR", "动态", "data-okr-card"]) expect(html).not.toContain(s);
+  for (const s of ["搜索线程…", "进行中", "最近", "已停滞", "已暂缓", "更早", "显示更多", "收起", "取消暂缓", "引用", "已引用", "推荐", "没有待处理的决策", "还没有线程", SNOOZE_KEY]) expect(html).toContain(s);
   for (const s of ["Lead · 1v1", "1v1 · "]) expect(html).not.toContain(s); // bare "1v1" also occurs in SVG paths and font base64
-  for (const s of ["Projects", "Live", "Lead", "Show shell", "New", "Connected", "Ask Lead…", "to send", "for newline", "Needs input", "Approval", "Verified", "Re: "]) expect(html).toContain(s);
-  for (const s of ["待决", "交付物", "引用", "延后", "编排者", "搜索说过没"]) expect(html).not.toContain(s);
-  for (const s of ["Chat", "agy", "/api/chat/stream?repo=", "/api/chat/history?repo=", "/api/chat/", "chat_repo", "loomr.chat.repo", "(min-width: 1024px)", "/api/terminal?id=", "/api/terminal/send", "/api/body?id=", "/api/reply"]) expect(html).toContain(s);
+  for (const s of ["项目与在线终端", "在线", "Lead", "显示 shell", "新建", "已连接", "向 Lead 提问…", "Enter 发送", "Shift+Enter 换行", "需要输入", "待审批", "已验证", "Re: "]) expect(html).toContain(s);
+  for (const s of ["Search threads…", "No pending decisions", "No threads yet", "Unsnooze", "Recommended", "Ask Lead…", "待决", "交付物", "编排者", "搜索说过没"]) expect(html).not.toContain(s);
+  for (const s of ["对话", "agy", "/api/chat/stream?repo=", "/api/chat/history?repo=", "/api/chat/", "chat_repo", "loomr.chat.repo", "(min-width: 1024px)", "/api/terminal?id=", "/api/terminal/send", "/api/body?id=", "/api/reply"]) expect(html).toContain(s);
   expect(html).not.toContain("/api/chat/ipc");
 });
 
 test("GET / Chat prefers the live Herdr lead: /api/orch/list → /api/orch/feed (ETag) → /api/orch/send, capsules replace claude|agy + New", async () => {
   const { base } = await setup();
   const html = await (await fetch(base + "/")).text();
-  for (const s of ["/api/orch/list?repo=", "/api/orch/list", "/api/orch/feed?terminal=", "&limit=", "/api/orch/send", "if-none-match", "visibilitychange", "Live agents", "loomr.orch.", "quiet tool call", "data-quiet", "Looking for a live lead", "Herdr feed unavailable"]) expect(html).toContain(s);
+  for (const s of ["/api/orch/list?repo=", "/api/orch/list", "/api/orch/feed?terminal=", "&limit=", "/api/orch/send", "if-none-match", "visibilitychange", "在线 Agent", "loomr.orch.", "次后台工具调用", "data-quiet", "正在查找在线的 Lead", "Herdr 对话流不可用"]) expect(html).toContain(s);
   // the local /api/chat/* session stays as the fallback
-  for (const s of ["/api/chat/stream?repo=", "Lead agent", "New session?"]) expect(html).toContain(s);
+  for (const s of ["/api/chat/stream?repo=", "Lead 使用的 Agent", "新建会话？"]) expect(html).toContain(s);
 });
 
 test("web/src/orch.js: a failed poll over a shown conversation is a quiet Retrying status, never the bottom note", () => {
   const err = { note: "", error: "flockbook-modfeed timed out after 15000ms" };
   expect([orchStale(err, 3), orchNote(err, 3)]).toEqual([true, ""]);
-  expect([orchStale(err, 0), orchNote(err, 0)]).toEqual([false, "Herdr feed unavailable · flockbook-modfeed timed out after 15000ms"]);
+  expect([orchStale(err, 0), orchNote(err, 0)]).toEqual([false, "Herdr 对话流不可用 · flockbook-modfeed timed out after 15000ms"]);
   expect(orchNote({ ...err, note: "Send failed → t1 · x" }, 3)).toBe("Send failed → t1 · x");
   expect([orchStale({ note: "", error: null }, 3), orchNote({ note: "", error: null }, 0)]).toEqual([false, ""]);
 });
@@ -220,10 +220,10 @@ test("web/src/orch.js: guarded-first pick that sticks, mode gate, quiet chip cop
   expect(chatMode({ repo: "a", loaded: false, list: [] })).toBe("loading");
   expect(chatMode({ repo: "a", loaded: true, list: [] })).toBe("local");
   expect(chatMode({ repo: "a", loaded: true, list })).toBe("herdr");
-  expect(quietText({ count: 3, notes: 0, tools: 3 })).toBe("3 quiet tool calls");
-  expect(quietText({ count: 4, notes: 2, tools: 4 })).toBe("2 notes · 4 quiet tool calls");
-  expect(quietText({ count: 1, notes: 1, tools: 0 })).toBe("1 note");
-  expect(quietDetail({ count: 4, notes: 2, tools: 1 })).toEqual(["1 tool call (read, edit, shell…) done without a reply", "2 collaboration notes from <loomr> / <hc> (worker evidence, idle nudges)", "4 folded rows"]);
+  expect(quietText({ count: 3, notes: 0, tools: 3 })).toBe("3 次后台工具调用");
+  expect(quietText({ count: 4, notes: 2, tools: 4 })).toBe("2 条备注 · 4 次后台工具调用");
+  expect(quietText({ count: 1, notes: 1, tools: 0 })).toBe("1 条备注");
+  expect(quietDetail({ count: 4, notes: 2, tools: 1 })).toEqual(["1 次工具调用（读取、编辑、shell 等）无需回复即已完成", "2 条协作备注，来自 <loomr> / <hc>（worker 证据、空闲提醒）", "4 行已折叠"]);
   // an identical earlier message does not settle a new send; the orchestrator's echo (whitespace-normalized) does
   const rows = [{ id: "u1", k: "user", text: "继续" }, { id: "a1", k: "assistant", text: "好" }];
   const p = pendingOf(rows, " 继续 ", 1000);
@@ -437,11 +437,11 @@ test("state() carries hc terminal_status blocked: the thread stays Active and ba
   };
   const stuck = await at("blocked");
   expect(stuck.t).toMatchObject({ status: "LIVE:t9", terminal_status: "blocked" });
-  expect(cardStatus(stuck.card, "inProgress")).toEqual({ label: "Blocked", tone: "blocked", terminal: true });
+  expect(cardStatus(stuck.card, "inProgress")).toEqual({ label: "已阻塞", tone: "blocked", terminal: true });
   const fine = await at("working");
-  expect(cardStatus(fine.card, "inProgress")).toEqual({ label: "Live", tone: "working" });
+  expect(cardStatus(fine.card, "inProgress")).toEqual({ label: "进行中", tone: "working" });
   expect(isCompactGroup("inProgress")).toBe(false);
-  expect(compactRow(fine.card, "recent").label).toBe("Done");
+  expect(compactRow(fine.card, "recent").label).toBe("已完成");
   const html = readFileSync(join(import.meta.dir, "../web/dist/index.html"), "utf8");
-  for (const s of ["data-compact-row", "data-row-time", "data-terminal-blocked", "Terminal blocked: @"]) expect(html).toContain(s);
+  for (const s of ["data-compact-row", "data-row-time", "data-terminal-blocked", "终端阻塞：@"]) expect(html).toContain(s);
 });

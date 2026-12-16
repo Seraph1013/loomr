@@ -144,7 +144,7 @@ test("pinned agents lead in their own group, in both sort modes", () => {
   ]);
   const bySpace = orderRoots(roots, { sort: "space" });
   assert.deepEqual(bySpace.map((g) => [g.id, g.roots.map((r) => r.address)]), [
-    ["pinned", ["c"]], ["space-No space", ["a", "b"]],
+    ["pinned", ["c"]], ["space-无工作区", ["a", "b"]],
   ]);
 });
 
@@ -156,10 +156,10 @@ test("priority sort groups Needs you, Done, Working, Idle and breaks ties by new
   const changed = { w1: { s: "working", at: 100 }, w2: { s: "working", at: 300 }, b1: { s: "blocked", at: 1 } };
   const groups = orderRoots(roots, { sort: "priority", changed });
   assert.deepEqual(groups.map((g) => [g.id, g.label, g.roots.map((r) => r.address)]), [
-    ["status-blocked", "Needs you", ["b1"]],
-    ["status-done", "Done", ["d1"]],
-    ["status-working", "Working", ["w2", "w1"]],
-    ["status-idle", "Idle", ["i1"]],
+    ["status-blocked", "待你处理", ["b1"]],
+    ["status-done", "已完成", ["d1"]],
+    ["status-working", "进行中", ["w2", "w1"]],
+    ["status-idle", "空闲", ["i1"]],
   ]);
 });
 
@@ -198,10 +198,10 @@ test("trackStatus records the time a status last changed and keeps it while it s
 
 test("space menu builds rename, new tab, new space and close commands for that space", () => {
   assert.deepEqual(spaceMenu("s1").map((i) => [i.label, i.run]), [
-    ["Rename", ["space.rename", { id: "s1" }]],
-    ["New tab", ["tab.new", { space: "s1" }]],
-    ["New space", ["space.new", {}]],
-    ["Close", ["space.close", { id: "s1" }]],
+    ["重命名", ["space.rename", { id: "s1" }]],
+    ["新建标签页", ["tab.new", { space: "s1" }]],
+    ["新建工作区", ["space.new", {}]],
+    ["关闭", ["space.close", { id: "s1" }]],
   ]);
   assert.equal(spaceMenu("s1")[3].separated, true);
 });
@@ -210,13 +210,13 @@ test("process menu pins only top-level agents, offers rename only with a pane, a
   const root = { address: "t1", pane: "p-t1", agent: true, children: [{}], forced: false };
   const labels = (items) => items.map((i) => i.label);
   assert.deepEqual(labels(processMenu(root, { root: true, pinned: false, open: true })),
-    ["Focus", "Pin to top", "Rename", "Collapse", "Interrupt", "Close"]);
+    ["聚焦", "置顶", "重命名", "折叠", "中断", "关闭"]);
   assert.deepEqual(processMenu(root, { root: true, pinned: true, open: false })[1],
-    { label: "Unpin", run: ["terminal.pin", { terminal: "t1", pinned: false }] });
+    { label: "取消置顶", run: ["terminal.pin", { terminal: "t1", pinned: false }] });
   const sub = { address: "t3", pane: null, agent: false, children: [], forced: false };
-  assert.deepEqual(processMenu(sub, { root: false }).map((i) => i.label), ["Focus", "Interrupt", "Close"]);
+  assert.deepEqual(processMenu(sub, { root: false }).map((i) => i.label), ["聚焦", "中断", "关闭"]);
   assert.deepEqual(processMenu(sub, { root: false })[2].run, ["terminal.kill", { terminal: "t3" }]);
   const forced = { ...root, forced: true };
-  assert.ok(!labels(processMenu(forced, { root: true })).includes("Collapse"));
-  assert.deepEqual(processMenu(root, { root: false, open: false }).find((i) => "fold" in i), { label: "Expand", fold: "t1" });
+  assert.ok(!labels(processMenu(forced, { root: true })).includes("折叠"));
+  assert.deepEqual(processMenu(root, { root: false, open: false }).find((i) => "fold" in i), { label: "展开", fold: "t1" });
 });

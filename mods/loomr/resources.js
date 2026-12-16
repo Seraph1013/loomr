@@ -25,9 +25,11 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
 import { theme } from "./paper.js";
+import { uiFont, monoFont } from "./fonts.js";
 import { currentAgent, machineOf, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
 import { bare } from "./pure.js";
 import * as sidecar from "./sidecar.js";
+import { uiCliText, sidecarText } from "./cli-text.js";
 import { isAbsPath, isWindows, loomrBin } from "./platform.js";
 import { GUTTER, columnWidth } from "./estimate.js";
 
@@ -68,14 +70,14 @@ export const RUN = `${Date.now().toString(36)}-${Math.random().toString(36).slic
 // another kind of file is in Other docs. `icon`: its rows' icon.
 export const GROUPS = [
   { id: "markdown", label: "Markdown", kinds: ["doc"], exts: ["md"], icon: "doc" },
-  { id: "web", label: "Web pages", kinds: ["doc"], exts: ["html", "htm"], icon: "globe" },
-  { id: "pdfs", label: "PDFs", kinds: ["doc"], exts: ["pdf"], icon: "file-text" },
-  { id: "images", label: "Images", kinds: ["doc"], exts: ["png", "svg"], icon: "image" },
-  { id: "otherdocs", label: "Other docs", kinds: ["doc"], icon: "doc" },
-  { id: "artifacts", label: "Artifacts", kinds: ["artifact"] },
-  { id: "github", label: "PRs & CI", kinds: ["pr", "issue", "ci"] },
-  { id: "commands", label: "Commands", kinds: ["cmd"] },
-  { id: "links", label: "Links", kinds: ["link", "local"] },
+  { id: "web", label: "网页", kinds: ["doc"], exts: ["html", "htm"], icon: "globe" },
+  { id: "pdfs", label: "PDF", kinds: ["doc"], exts: ["pdf"], icon: "file-text" },
+  { id: "images", label: "图片", kinds: ["doc"], exts: ["png", "svg"], icon: "image" },
+  { id: "otherdocs", label: "其他文档", kinds: ["doc"], icon: "doc" },
+  { id: "artifacts", label: "产物", kinds: ["artifact"] },
+  { id: "github", label: "PR 与 CI", kinds: ["pr", "issue", "ci"] },
+  { id: "commands", label: "命令", kinds: ["cmd"] },
+  { id: "links", label: "链接", kinds: ["link", "local"] },
 ];
 // The row actions' icons (Lucide, ISC: RECIPE.md "Art").
 export const ACT_ICONS = { jump: "message", copy: "copy", remove: "eye-off" };
@@ -208,29 +210,29 @@ export function toggleGroup(id) {
 export function ago(ms, now = Date.now()) {
   if (!ms) return "";
   const s = Math.max(0, (now - ms) / 1000);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
+  if (s < 60) return "刚刚";
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  return `${Math.floor(s / 86400)} 天前`;
 }
 
 // What a click does: { copy } for a command (copied, never run); { url } for http(s); { cmd, args } for a file this computer may open (a doc of the
 // kinds above, listed as there, an absolute path, an agent on this computer; openItem asks the helper
 // again); else { why }.
 export function openPlan(item, address, platform = window()?.platform) {
-  if (!item) return { why: "Nothing to open." };
+  if (!item) return { why: "没有可打开的内容。" };
   // A command is copied, never run.
-  if (item.kind === "cmd") return typeof item.target === "string" && item.target ? { copy: item.target } : { why: "Nothing to copy." };
+  if (item.kind === "cmd") return typeof item.target === "string" && item.target ? { copy: item.target } : { why: "没有可复制的内容。" };
   if (item.kind !== "doc") {
-    return /^https?:\/\//i.test(item.target ?? "") ? { url: item.target } : { why: "Only web addresses open from here." };
+    return /^https?:\/\//i.test(item.target ?? "") ? { url: item.target } : { why: "此处只能打开网页地址。" };
   }
   const path = String(item.target ?? "");
   const m = machineOf(address);
-  if (m) return { why: `This file is on ${m}. Open it there.` };
-  if (!isAbsPath(path)) return { why: "Not a full path." };
+  if (m) return { why: `此文件位于 ${m}，请在那里打开。` };
+  if (!isAbsPath(path)) return { why: "不是完整路径。" };
   const ext = extOf(path);
-  if (!OPENS.includes(ext)) return { why: "Flockbook does not open this kind of file." };
-  if (item.exists !== true) return { why: "File not found." };
+  if (!OPENS.includes(ext)) return { why: "Flockbook 无法打开此类文件。" };
+  if (item.exists !== true) return { why: "找不到文件。" };
   if (platform === "windows" || (platform == null && isWindows(path))) return { openLocal: path };
   return { cmd: platform === "macos" ? "open" : "xdg-open", args: [path] };
 }
@@ -244,11 +246,11 @@ export async function openItem(item, address, cx, run = exec) {
   if (p.url) { cx?.open_url?.(p.url); return p; }
   if (p.copy) { cx?.write_to_clipboard?.(p.copy); return p; }
   if (!p.cmd && !p.openLocal) return p;
-  if (!(await sidecar.hasCommand("open-check"))) return { why: "Update the Flockbook helper to open files." };
+  if (!(await sidecar.hasCommand("open-check"))) return { why: "更新 Flockbook 辅助程序以打开文件。" };
   const a = await sidecar.openCheck(p.openLocal ?? p.args[0]);
   const o = a.lines?.find((l) => l.type === "openable");
-  if (a.error || !o) return { why: a.error?.message ?? "Could not look at the file." };
-  if (o.ok !== true || typeof o.path !== "string" || !isAbsPath(o.path)) return { why: o.why || "Flockbook does not open this file." };
+  if (a.error || !o) return { why: a.error ? sidecarText(a.error) : "无法检查该文件。" };
+  if (o.ok !== true || typeof o.path !== "string" || !isAbsPath(o.path)) return { why: uiCliText(o.why) || "Flockbook 无法打开此文件。" };
   if (p.openLocal) {
     // Windows: the CLI validates and opens the canonical path through ShellExecuteW (no shell).
     const bin = await loomrBin(), args = ["open", "--kind", "doc", "--path", o.path];
@@ -444,7 +446,7 @@ export const panelOpen = () => Boolean(shared(KEY_OPEN)) && shared(KEY_RUN) === 
 // The Resources button: accent while its window is open; a badge with the count of newer ones.
 export function resourcesButton(t, cur, button) {
   const on = panelOpen(), n = badgeFor(cur.address);
-  return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, "Resources (⌘⇧R)").relative()
+  return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, "资源 (⌘⇧R)").relative()
     .when(on, (b) => b.bg(t.selected).text_color(t.accent))
     .when(n > 0, (b) => b.child(div().id("resources-badge").absolute().top(2).right(1).min_w(15).h(15).px(3).rounded(8).flex().items_center().justify_center()
       .bg(t.accent).text_color(t.background).text_size(9.5).font_weight(600).child(n > 99 ? "99+" : String(n))));
@@ -462,19 +464,19 @@ export function toggleResources() {
 // The empty window's title and line: no agent, the helper there cannot list them (`error`), or nothing yet.
 // `d`: the agent's list (null: no answer yet). "No resources yet" only once all of the log is read.
 export function emptyText(address, error = null, d = undefined) {
-  const m = machineOf(address) ?? "this machine";
-  if (!address) return ["No agent here", "Open an agent's tab to see what it pointed you to."];
-  if (error === "old") return ["Helper too old", `The Flockbook helper on ${m} is too old to list resources. Update it to see them here.`];
-  if (error === "missing") return ["No helper there", `${m} has no Flockbook helper yet. Install it from the chat to see resources here.`];
-  if (error === "nolog") return ["Can't find this chat's log", "Resources show up here once the agent's conversation has a log."];
-  if (error === "unreadable") return ["Can't read this chat's log", "Flockbook could not open the agent's log. It tries again in a moment."];
-  if (d?.loading) return ["Reading this chat…", loadingText(d.loading)];
-  if (d === null) return ["Reading this chat…", "Docs, artifacts and links show up here as they are found."];
-  return ["No resources yet", "Docs, artifacts and links the agent mentions in its replies show up here."];
+  const m = machineOf(address) ?? "本机";
+  if (!address) return ["这里没有 Agent", "打开一个 Agent 的标签页，查看它引用的内容。"];
+  if (error === "old") return ["辅助程序版本过旧", `${m} 上的 Flockbook 辅助程序版本过旧，无法列出资源。请更新后再查看。`];
+  if (error === "missing") return ["那里没有辅助程序", `${m} 上还没有 Flockbook 辅助程序。请在对话中安装后再查看资源。`];
+  if (error === "nolog") return ["找不到此对话的日志", "当 Agent 的对话有日志后，资源会显示在这里。"];
+  if (error === "unreadable") return ["无法读取此对话的日志", "Flockbook 无法打开该 Agent 的日志，稍后会自动重试。"];
+  if (d?.loading) return ["正在读取此对话…", loadingText(d.loading)];
+  if (d === null) return ["正在读取此对话…", "找到文档、产物和链接后会显示在这里。"];
+  return ["暂无资源", "Agent 在回复中提到的文档、产物和链接会显示在这里。"];
 }
 
 // How far a load in parts is: "Loading earlier… 35%" (bytes read of the log, rounded down).
-export const loadingText = (loading) => `Loading earlier… ${Math.min(99, Math.floor((loading.read * 100) / loading.size))}%`;
+export const loadingText = (loading) => `正在加载较早内容… ${Math.min(99, Math.floor((loading.read * 100) / loading.size))}%`;
 
 export class ResourcesView {
   constructor(cx) {
@@ -547,18 +549,18 @@ export class ResourcesView {
       .on_mouse_down("left", stop).on_click((e, cx) => { cx?.stop_propagation?.(); action(e, cx); }).child(svg(icon(name)).size(13));
 
     const header = h_flex().id("res-head").h(46).flex_none().px(14).gap(8).items_center()
-      .child(div().text_size(13).font_weight(600).text_color(t.foreground).child("Resources"))
-      .child(div().id("res-scope").h(22).px(8).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child("This agent"))
+      .child(div().text_size(13).font_weight(600).text_color(t.foreground).child("资源"))
+      .child(div().id("res-scope").h(22).px(8).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child("此 Agent"))
       .child(div().flex_1())
       // The count (owner 11-25: here, not in a footer, so the list has the room).
       .child(div().id("res-count").flex_none().text_size(11.5).text_color(t.muted)
-        .child(`${items.length} item${items.length === 1 ? "" : "s"}${hidden ? ` · ${hidden} removed` : ""}`))
-      .child(iconBtn("res-close", "close", "Close (Esc)", () => this.closeSelf()));
+        .child(`${items.length} 项${hidden ? ` · ${hidden} 项已移除` : ""}`))
+      .child(iconBtn("res-close", "close", "关闭 (Esc)", () => this.closeSelf()));
 
     const row = (it) => {
       const gone = it.kind === "doc" && it.exists !== true;
       const fresh = isNew(it, this.seenAtOpen);
-      const sub = gone ? `${it.detail} · File not found` : it.detail;
+      const sub = gone ? `${it.detail} · 找不到文件` : it.detail;
       return h_flex().id(`res-${it.id}`).relative().px(10).py(7).mx(4).gap(10).items_start().rounded(8)
         .hover((s) => s.bg(t.hover))
         .on_hover((inside, cx) => { const was = this.hover; this.hover = inside ? it.id : this.hover === it.id ? null : this.hover; if (was !== this.hover) cx?.notify?.(); })
@@ -566,7 +568,7 @@ export class ResourcesView {
         .on_click((_e, cx) => {
           // Started here: a web address opens with the click's cx, before the first await.
           const pending = openItem(it, address, cx);
-          cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: "Copied.", ok: true } : null; acx?.notify?.(); });
+          cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: "已复制。", ok: true } : null; acx?.notify?.(); });
         })
         .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(6).rounded(3).bg(t.accent)))
         .child(div().size(22).flex_none().mt(1).rounded(6).bg(t.raised).flex().items_center().justify_center()
@@ -576,13 +578,13 @@ export class ResourcesView {
             .child(div().flex_1().min_w(0).truncate().text_size(13).font_weight(550).text_color(gone ? t.dim : t.foreground)
               .when(gone, (el) => el.line_through()).child(it.title || it.target))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(it.last_ts, now))))
-          .child(div().truncate().text_size(11.5).text_color(t.muted).when(it.kind === "doc" || it.kind === "cmd", (el) => el.font_family("mono")).child(sub || it.target))
+          .child(div().truncate().text_size(11.5).text_color(t.muted).when(it.kind === "doc" || it.kind === "cmd", (el) => el.font_family(monoFont())).child(sub || it.target))
           .when(this.note?.id === it.id, (el) => el.child(div().text_size(11.5).text_color(this.note.ok ? t.muted : t.foreground).child(this.note.text))))
         .when(this.hover === it.id, (el) => el.child(h_flex().id(`res-acts-${it.id}`).gap(2).flex_none()
-          .child(iconBtn(`res-jump-${it.id}`, ACT_ICONS.jump, "Show in chat", () => jumpTo(it, tk)))
+          .child(iconBtn(`res-jump-${it.id}`, ACT_ICONS.jump, "在对话中显示", () => jumpTo(it, tk)))
           // A command's click copies it already.
-          .when(it.kind !== "cmd", (a) => a.child(iconBtn(`res-copy-${it.id}`, ACT_ICONS.copy, "Copy", (_e, cx) => cx?.write_to_clipboard?.(it.target))))
-          .child(iconBtn(`res-remove-${it.id}`, ACT_ICONS.remove, "Remove from list", (_e, cx) => { removeItem(it, tk); cx?.notify?.(); }))));
+          .when(it.kind !== "cmd", (a) => a.child(iconBtn(`res-copy-${it.id}`, ACT_ICONS.copy, "复制", (_e, cx) => cx?.write_to_clipboard?.(it.target))))
+          .child(iconBtn(`res-remove-${it.id}`, ACT_ICONS.remove, "从列表中移除", (_e, cx) => { removeItem(it, tk); cx?.notify?.(); }))));
     };
 
     // A group's title folds it (a click anywhere on it); a long one draws ROW_LIMIT rows, then "Show N more".
@@ -597,7 +599,7 @@ export class ResourcesView {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx?.stop_propagation?.(); this.expanded.add(g.id); cx?.notify?.(); })
-      .child(`Show ${g.rest} more`);
+      .child(`显示其余 ${g.rest} 项`);
     const body = items.length
       ? v_flex().id("res-list").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(layoutGroups(items, shared(KEY_COLLAPSED), [...this.expanded]).map((g) => v_flex().id(`res-group-${g.id}`)
         .child(title(g))
@@ -611,7 +613,7 @@ export class ResourcesView {
         .child(div().text_size(13).font_weight(600).text_color(t.foreground).child(emptyText(address, d?.error, d)[0]))
         .child(div().text_size(12).text_color(t.muted).text_center().child(emptyText(address, d?.error, d)[1]));
 
-    const root = v_flex().id("res-root").size_full().bg(t.background).border(1).border_color(t.border).shadow_lg()
+    const root = v_flex().id("res-root").size_full().font_family(uiFont()).bg(t.background).border(1).border_color(t.border).shadow_lg()
       .when(props()?.drawer !== true, (el) => el.rounded(14))
       .on_hover((inside) => { this.inside = Boolean(inside); })
       // A press it does not stop drags the window: every press is stopped, so it stays where the chat made room.

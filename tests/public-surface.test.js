@@ -13,14 +13,16 @@ const filesIn = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true, rec
   .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(ROOT.length + 1)).filter((p) => !p.includes("node_modules/"));
 const hits = (p, text, re) => text.split("\n").flatMap((l, i) => (re.test(l) ? [p + ":" + (i + 1) + ": " + l.trim().slice(0, 80)] : []));
 
-test("public surface: no CJK in skills, cli, mods, web sources, AGENT.md or README.md (its one language switch aside)", () => {
-  const dirs = ["skills", "cli", "mods", "web/src"].map((d) => [d, filesIn(d)]);
+test("public surface: skills, cli, AGENT.md and README.md stay English; the localized UI mods and web page are zh-CN", () => {
+  const dirs = ["skills", "cli"].map((d) => [d, filesIn(d)]);
   for (const [d, files] of dirs) expect([d, files.length > 0]).toEqual([d, true]); // an empty scan proves nothing
   const readme = read("README.md");
   expect(readme.split(SWITCH).length - 1).toBeLessThanOrEqual(1);
-  const found = [...dirs.flatMap(([, files]) => files), "web/index.html", "AGENT.md"].flatMap((p) => hits(p, read(p), CJK));
+  const found = [...dirs.flatMap(([, files]) => files), "AGENT.md"].flatMap((p) => hits(p, read(p), CJK));
   expect([...found, ...hits("README.md", readme.replace(SWITCH, ""), CJK)]).toEqual([]);
-  for (const p of ["web/index.html", "web/dist/index.html"]) expect(read(p)).toMatch(/<html lang="en"/);
+  // The Simplified Chinese UI copy lives in the mods and the web workbench (sources and built page).
+  for (const p of ["mods/loomr/settings.js", "mods/spec01-panel/panel.js", "web/src/App.jsx"]) expect(read(p)).toMatch(CJK);
+  for (const p of ["web/index.html", "web/dist/index.html"]) expect(read(p)).toMatch(/<html lang="zh-CN"/);
 });
 
 test("public surface: skills name no private tool", () => {

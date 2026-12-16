@@ -212,13 +212,13 @@ test("messages for a missing sidecar, a wrong protocol and a non-agent terminal"
   const show = async (exec) => { reset(); fake.spaces = [space()]; fake.agents = [agent("t1", "idle")]; fake.exec = exec;
     const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); return textOf(v.render(cx)); };
   const missing = await show(null);
-  assert.match(missing, /sidecar did not answer/);
-  assert.match(missing, /helper is missing\. Get it from github\.com\/minchenlee\/flockbook\/releases\./);
-  assert.match(await show(() => jl({ ...header, protocol: 2 }, end)), /protocol 2; this mod needs 1/);
-  assert.match(await show(() => jl(header, { type: "error", code: "not-agent", message: "t1 runs no agent" }, { type: "end", ok: false })), /runs no agent/);
+  assert.match(missing, /Flockbook 辅助程序没有响应/);
+  assert.match(missing, /缺少 Flockbook 辅助程序。请从 github\.com\/minchenlee\/flockbook\/releases 获取。/);
+  assert.match(await show(() => jl({ ...header, protocol: 2 }, end)), /辅助程序使用协议 2；此 mod 需要 1/);
+  assert.match(await show(() => jl(header, { type: "error", code: "not-agent", message: "t1 runs no agent" }, { type: "end", ok: false })), /终端 t1 没有运行 Agent/);
   // Issue #17: no log found is not an empty conversation; say the log was not found.
   const nolog = await show(() => jl(header, logLine("c1", null), { type: "splice", at: 0, count: 0 }, end));
-  assert.match(nolog, /^Loomr has not found this agent's log yet\./);
+  assert.match(nolog, /^Loomr 尚未找到此 Agent 的日志。/);
   assert.doesNotMatch(nolog, /Flockbook/);
   assert.doesNotMatch(nolog, /No conversation yet|Send the first message/);
 });
@@ -239,7 +239,7 @@ test("a call without a result shows as running, not as an approval", async () =>
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
   v.render(cx);
   const text = textOf(lastList._args.render({ start: 0, end: 1 })[0]);
-  assert.match(text, /Running · Bash command/);
+  assert.match(text, /运行中 · Bash command/);
   assert.doesNotMatch(text, /approval/i);
 });
 
@@ -400,7 +400,7 @@ test("right-click on a code box opens a menu with Copy code (that box as written
   press("a1", 8 + yOf("echo two"));
   const o = log.overlays.at(-1);
   assert.equal(log.overlays.length, n0 + 1);
-  assert.deepEqual(o.props.items.map((i) => i.label), ["Copy code", "Copy message", "Quote"]);
+  assert.deepEqual(o.props.items.map((i) => i.label), ["复制代码", "复制消息", "引用"]);
   fake.props = { view: "menu", items: o.props.items, overlay: "o1" };
   let copied = null;
   const m = new MenuView(fakeCx()).render(fakeCx());
@@ -410,9 +410,9 @@ test("right-click on a code box opens a menu with Copy code (that box as written
   assert.equal(log.overlays.at(-1).props.items[0].args.text, "  tailscale serve 8787");
   // On the prose, or on a user bubble without code: only Copy message and Quote. On an unknown row: no menu.
   press("a1", 8 + 4);
-  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["Copy message", "Quote"]);
+  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["复制消息", "引用"]);
   press("u1", BAR_H + 20);
-  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["Copy message", "Quote"]);
+  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["复制消息", "引用"]);
   const n1 = log.overlays.length;
   press("gone", 10);
   assert.equal(log.overlays.length, n1);
@@ -434,7 +434,7 @@ test("Copy message copies the row's markdown as written, for user, assistant and
     fake.props = { view: "menu", items, overlay: "o1" };
     let copied = null;
     const m = new MenuView(fakeCx()).render(fakeCx());
-    byId(m, `menu-${items.findIndex((i) => i.label === "Copy message")}`)._h.on_click({}, { ...fakeCx(), write_to_clipboard: (s) => { copied = s; } });
+    byId(m, `menu-${items.findIndex((i) => i.label === "复制消息")}`)._h.on_click({}, { ...fakeCx(), write_to_clipboard: (s) => { copied = s; } });
     return copied;
   };
   assert.equal(copy("u1"), "Fix `a.rs`, please");
@@ -458,7 +458,7 @@ test("links in a reply: drawn as Markdown links; the row's height, Copy message 
   const plain = rowHeight({ ...asst("a1", text) }, v.colWidth());
   assert.equal(v.height(v.feed().rows.find((r) => r.id === "a1")), plain, "the height is guessed from the text as written");
   lastList._h.on_item_secondary_click("a1", { button: "right", position: { x: 0, y: 10 }, local_position: { x: 50, y: 10 } }, cx);
-  assert.equal(log.overlays.at(-1).props.items.find((i) => i.label === "Copy message").args.text, text, "Copy message copies the text as written");
+  assert.equal(log.overlays.at(-1).props.items.find((i) => i.label === "复制消息").args.text, text, "Copy message copies the text as written");
 });
 
 
@@ -508,7 +508,7 @@ test("pictures: a local feed asks for them; a tile waits, then draws the thumbna
   v.render(cx);
   let row = lastList._args.render({ start: 0, end: 1 })[0];
   assert.equal(find(row, "image").length, 0, "loading: a box, no picture yet");
-  assert.doesNotMatch(textOf(row), /1 image/);
+  assert.doesNotMatch(textOf(row), /1 张图片/);
   v.lastPoll = Date.now(); await v.tick(cx); await cx.settle();
   const ask = log.exec.find(([, a]) => a[0] === "picture");
   assert.ok(ask[1].includes("--box"));
@@ -543,7 +543,7 @@ test("pictures: a right-click on one puts Open picture first", async () => {
   const b = pictureBox(row, w), pad = Math.max(GUTTER, Math.floor((900 - w) / 2));
   lastList._h.on_item_secondary_click("u1", { local_position: { x: pad + b.x + 5, y: b.y + 5 } });
   const menu = log.overlays.at(-1);
-  assert.equal(menu.props.items[0].label, "Open picture");
+  assert.equal(menu.props.items[0].label, "打开图片");
   assert.equal(menu.props.items[0].args.pic.digest, "d1");
 });
 

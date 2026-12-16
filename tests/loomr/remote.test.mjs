@@ -46,12 +46,12 @@ test("no helper there: a card says which machine, where, how big and the checksu
   const { cx, v } = await open();
   const el = v.render(cx);
   const text = textOf(el);
-  assert.match(text, /Install the Flockbook helper on box\?/);
+  assert.match(text, /要在 box 上安装 Flockbook 辅助程序吗？/);
   assert.match(text, /~\/\.local\/share\/flockbook\/helper\/0\.1\.0\/flockbook-modfeed/);
   assert.match(text, /4\.4 MB/);
   assert.match(text, /x86_64-unknown-linux-musl/);
   assert.match(text, new RegExp(SHA), "the full sha256 is on the card");
-  assert.doesNotMatch(text, /development source/i);
+  assert.doesNotMatch(text, /开发源/);
   assert.ok(byId(el, "helper-install") && byId(el, "helper-cancel"));
   assert.ok(!calls.some((a) => a[0] === "helper"), "nothing goes to the machine before a press");
   for (const t of cx.timers) await t.f(cx);
@@ -62,7 +62,7 @@ test("no helper there: a card says which machine, where, how big and the checksu
 test("Install puts the helper there with the card's checksum, then the chat loads", async () => {
   const { cx, v } = await open();
   byId(v.render(cx), "helper-install")._h.on_click({}, cx);
-  assert.match(textOf(v.render(cx)), /Installing on box/);
+  assert.match(textOf(v.render(cx)), /正在 box 上安装…/);
   await cx.settle();
   assert.deepEqual(calls.find((a) => a[0] === "helper"), ["helper", "install", "--machine", "box", "--sha256", SHA, "--cache", "/home/test/.config/herdr-app/flockbook/cache.json", "--home", "/home/test/.config/herdr-app"]);
   await v.tick(cx); await cx.settle();
@@ -75,7 +75,7 @@ test("Cancel installs nothing; the card can come back", async () => {
   byId(v.render(cx), "helper-cancel")._h.on_click({}, cx);
   await cx.settle();
   const el = v.render(cx);
-  assert.match(textOf(el), /Not installed/);
+  assert.match(textOf(el), /未安装。此机器的对话保持关闭。/);
   assert.equal(byId(el, "helper-install"), null);
   assert.ok(!calls.some((a) => a[0] === "helper"));
   byId(el, "helper-again")._h.on_click({}, cx);
@@ -90,49 +90,49 @@ test("a failed install shows why and installs nothing more", async () => {
   byId(v.render(cx), "helper-install")._h.on_click({}, cx);
   await cx.settle();
   const text = textOf(v.render(cx));
-  assert.match(text, /Nothing was installed/);
-  assert.match(text, /not the one you said yes to/);
+  assert.match(text, /未安装任何内容/);
+  assert.match(text, /文件与确认时的不一致/);
 });
 
 test("a development source is marked on the card", async () => {
   fake.why = missing(install({ source: "dev" }));
   const { cx, v } = await open();
-  assert.match(textOf(v.render(cx)), /Development source/);
+  assert.match(textOf(v.render(cx)), /开发源/);
 });
 
 test("another version there: the card says it replaces it", async () => {
   fake.why = { type: "error", code: "remote_helper_outdated", message: "The helper on box is 0.0.9.", remote: { protocol: 1, sidecar: "0.0.9" }, install: install() };
   const { cx, v } = await open();
   const text = textOf(v.render(cx));
-  assert.match(text, /another version \(0\.0\.9\)/);
-  assert.match(text, /Install the Flockbook helper on box\?/);
+  assert.match(text, /另一个版本（0\.0\.9）/);
+  assert.match(text, /要在 box 上安装 Flockbook 辅助程序吗？/);
 });
 
 test("no helper for that platform, Windows, a bad address, a failed call: clear words, no card", async () => {
   const show = async (why) => { fake.why = why; const { cx, v } = await open(); const el = v.render(cx); return { text: textOf(el), card: byId(el, "helper-install") }; };
   let r = await show(missing(null));
-  assert.match(r.text, /This Flockbook has no helper for that machine/); assert.equal(r.card, null);
+  assert.match(r.text, /这个 Flockbook 没有适配那台机器的辅助程序/); assert.equal(r.card, null);
   r = await show({ type: "error", code: "remote_helper_unsupported", message: "box runs Windows" });
-  assert.match(r.text, /cannot run on box yet/); assert.equal(r.card, null);
+  assert.match(r.text, /无法在 box 上运行/); assert.equal(r.card, null);
   r = await show({ type: "error", code: "bad_terminal", message: "x" });
-  assert.match(r.text, /not a terminal address/i);
+  assert.match(r.text, /无法识别这个终端地址/);
   r = await show({ type: "error", code: "remote_failed", message: "timed out" });
-  assert.match(r.text, /did not answer/);
+  assert.match(r.text, /另一台机器没有响应/);
 });
 
 test("a remote tab's menu offers Remove helper; the chat asks before it removes", async () => {
   const t = { id: "tb-box/t7", index: 1, name: "1", active: true, panes: 1 };
   const items = tabItems(t, { agent: fake.agents[0], list: [t] }).filter(Boolean);
-  const item = items.find((i) => i.label === "Remove helper from box…");
+  const item = items.find((i) => i.label === "从 box 移除辅助程序…");
   assert.ok(item, "remote tab has the item");
-  assert.ok(!tabItems(t, { agent: agent("t1", "idle"), list: [t] }).filter(Boolean).some((i) => /Remove helper/.test(i.label)), "a local tab has not");
+  assert.ok(!tabItems(t, { agent: agent("t1", "idle"), list: [t] }).filter(Boolean).some((i) => /移除辅助程序/.test(i.label)), "a local tab has not");
   there = true;
   const { cx, v } = await open();
   act(item);
   assert.equal(fake.shared[KEY_REMOVE], "box");
   await v.tick(cx); await cx.settle();
   let el = v.render(cx);
-  assert.match(textOf(el), /Remove the Flockbook helper from box\?/);
+  assert.match(textOf(el), /要从 box 移除 Flockbook 辅助程序吗？/);
   assert.ok(!calls.some((a) => a[0] === "helper"), "nothing removed before a press");
   byId(el, "helper-remove")._h.on_click({}, cx); await cx.settle();
   assert.deepEqual(calls.find((a) => a[0] === "helper"), ["helper", "remove", "--machine", "box", "--cache", "/home/test/.config/herdr-app/flockbook/cache.json", "--home", "/home/test/.config/herdr-app"]);

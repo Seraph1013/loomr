@@ -12,6 +12,7 @@ import { openWindow, closeWindow, liveRows } from "./feedstate.js";
 import { icon, shownScreen, KEY_FIND } from "./state.js";
 import { findColumn, KEY_FIND_ON, FIND_PILL_H } from "./resources.js";
 import { BAR_H } from "./top.js";
+import { uiFont } from "./fonts.js";
 
 export const FIND_CONTEXT = "FlockbookFind";
 export const FIND_CLOSE = "flockbook_find_close";
@@ -39,7 +40,7 @@ export class FindBar {
     this.can = null;         // the helper has `search` (null: not asked yet)
     this.reading = null;     // the search whose jump window is being read
     this.seenKey = shared(KEY_FIND)?.at ?? null;
-    this.input = InputState.new({ placeholder: "Find in chat" });
+    this.input = InputState.new({ placeholder: "在对话中查找" });
     bindClose(cx);
     // A new text stops the search under way: its answers and jumps are for the old text.
     this.input.on("change", (_e, cx) => { this.dirty = true; this.typedAt = Date.now(); this.s = null; cx.notify(); });
@@ -154,7 +155,7 @@ export class FindBar {
       } finally { if (this.reading === s) this.reading = null; cx.notify(); }
       if (this.s !== s) return;
       if (current(s) !== m) this.show(cx);
-      else if (!ok) notify({ title: "Could not show the match", body: "This part of the conversation could not be read.", level: "info", timeout: 4000 });
+      else if (!ok) notify({ title: "无法显示匹配项", body: "无法读取这段对话。", level: "info", timeout: 4000 });
     });
   }
 
@@ -164,7 +165,7 @@ export class FindBar {
   view(t, stop) {
     if (!this.on) return null;
     const s = this.s, l = s ? label(s) : { count: "", searching: "" };
-    const count = this.can === false ? "Update the Flockbook helper to search" : l.count;
+    const count = this.can === false ? "更新 Flockbook 辅助程序以搜索" : l.count;
     // A floating pill (DESIGN.md: pills are height / 2 round; e2 = hairline + shadow), as the chat's other
     // overlays ("Back to newest", "Loading older"), at the reading column's right edge.
     const button = (id, child, act) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(12)
@@ -175,12 +176,12 @@ export class FindBar {
       // In the Resources column, on top (resources.js findColumn); chat.js draws it last, over the list.
       ? div().id("find").absolute().top(col.y - BAR_H).right(col.right).w(col.width)
       : h_flex().id("find").w_full().pl(pad).pr(pad).pt(8).justify_end();
-    return wrap.on_mouse_down("left", stop)
+    return wrap.font_family(uiFont()).on_mouse_down("left", stop)
       .child(h_flex().id("find-bar").when(Boolean(col), (el) => el.w_full()).when(!col, (el) => el.w(340).max_w_full()).h(FIND_PILL_H).pl(12).pr(4).gap(4).items_center().rounded(16)
         .bg(t.raised).border(1).border_color(t.border).shadow_sm().text_size(13)
         .key_context(FIND_CONTEXT).on_action(FIND_CLOSE, (_e, cx) => this.close(cx))
         .child(svg(icon("search")).size(13).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h_full().text_size(13).text_color(t.foreground)))
+        .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h_full().text_size(13).font_family(uiFont()).text_color(t.foreground)))
         .when(Boolean(l.searching), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(l.searching)))
         .when(Boolean(count), (el) => el.child(div().id("find-count").flex_none().text_size(12).text_color(t.muted).child(count)))
         // The newest is at the bottom: ↑ goes up the chat (older, as Enter), ↓ down (newer, as ⇧Enter).

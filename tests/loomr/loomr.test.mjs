@@ -71,11 +71,11 @@ test("pure.js: lead folds <hc> notes and tool calls; owner messages and assistan
   const f = out[1];
   assert.equal(isFoldId(f.id), true);
   assert.deepEqual([f.k, f.count, f.notes, f.tools, ids(f.items)], ["fold", 5, 2, 5, ["n1", "t1", "n2", "t2", "t3"]]);
-  assert.equal(foldLabel(f), "2 quiet worker notes · 5 tool calls ▾");
-  assert.equal(foldLabel(f, true), "2 quiet worker notes · 5 tool calls ▴");
-  assert.equal(foldLabel({ notes: 0, tools: 15 }), "15 quiet tool calls ▾");
-  assert.equal(foldLabel({ notes: 0, tools: 1 }), "1 quiet tool call ▾");
-  assert.equal(foldLabel({ notes: 1, tools: 0 }), "1 quiet worker note ▾");
+  assert.equal(foldLabel(f), "2 条 worker 备注 · 5 次工具调用 ▾");
+  assert.equal(foldLabel(f, true), "2 条 worker 备注 · 5 次工具调用 ▴");
+  assert.equal(foldLabel({ notes: 0, tools: 15 }), "15 次后台工具调用 ▾");
+  assert.equal(foldLabel({ notes: 0, tools: 1 }), "1 次后台工具调用 ▾");
+  assert.equal(foldLabel({ notes: 1, tools: 0 }), "1 条 worker 备注 ▾");
 });
 
 test("pure.js: interleaved <hc> notes, blank assistant placeholders, and in-place fold expansion", () => {
@@ -330,15 +330,15 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   const root = chat.render(cx);
   assert.ok(byId(root, "side-open"), "floating sidebar open button appears when sidebar is hidden");
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "a1"]);
-  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /1 quiet worker note · 1 tool call ▾/);
+  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /1 条 worker 备注 · 1 次工具调用 ▾/);
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
   // Settings shows its title and puts Quiet Lead chat first under CHAT.
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
   const setEl = new SettingsView(fakeCx()).render(fakeCx());
-  assert.match(textOf(setEl), /^Loomr Settings .*Quiet Lead chat/);
-  assert.doesNotMatch(textOf(setEl), /Lead mode/, "that name is the sidebar's filter");
+  assert.match(textOf(setEl), /^Loomr 设置 .*静默 Lead 对话/);
+  assert.doesNotMatch(textOf(setEl), /Lead 模式/, "that name is the sidebar's filter");
 });
 
 test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per depth, Lead first, clicks focus the right tab/agent", () => {
@@ -407,12 +407,23 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   assert.deepEqual(log.run, [["tab.select", { id: "tb-orch" }], ["agent.focus", { terminal: "hc:t-kid" }], ["layout.select", { stack: "screen", child: "chat" }]]);
   // Its right-click menu only opens that agent's terminal (closing the tab would close its parent too).
   byId(render(), "side-agent-t-kid")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-kid" } }]);
+  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "打开终端", act: "terminal", args: { address: "hc:t-kid" } }]);
 });
 
-test("zero CJK UI copy left in mods/loomr", () => {
+test("mods/loomr UI copy is Simplified Chinese: key files carry Chinese copy and old English UI strings are gone", () => {
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-  for (const f of walk(modDir)) assert.doesNotMatch(readFileSync(f, "utf8"), /\p{Script=Han}/u, f);
+  const files = walk(modDir).filter((f) => f.endsWith(".js"));
+  const code = (src) => src.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
+  const all = files.map((f) => [f, code(readFileSync(f, "utf8"))]);
+  const text = all.map(([, src]) => src).join("\n");
+  // Old English UI copy that used to live in the display code must be gone from mods/loomr.
+  for (const old of ['"Loomr Settings"', '"Open terminal"', '"Copy message"', '"No resources yet"', '"Quiet Lead chat"', '"Rename Lead…"', '"Close tab"']) {
+    assert.ok(!text.includes(old), `${old} still present in mods/loomr`);
+  }
+  for (const f of ["chat.js", "composer.js", "cards.js", "menu.js", "resources.js", "settings.js", "side.js", "viewer.js", "helpercard.js"]) {
+    const src = all.find(([p]) => p.endsWith(f))?.[1] ?? "";
+    assert.match(src, /\p{Script=Han}/u, f);
+  }
 });
 
 test("red lines & packaging: MIT LICENSE intact, mod named loomr, dead modules gone, resources.js kept, zero legacy mod refs, herdr-app check passes", () => {

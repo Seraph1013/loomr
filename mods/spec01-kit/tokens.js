@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { layout, props, theme } from "herdr";
 import { SKINS, inkOf } from "./skins.js";
+import { uiFont, monoFont } from "./fonts.js";
 
 export const INK = { ...SKINS.spec01 };
 export const skin = () => Object.assign(INK, inkOf(layout(), props()?.skin, theme()));
@@ -14,10 +15,10 @@ export const hwLed = (status, on = true, size = 7) => {
   const dot = div().size(size).flex_none().rounded_full().bg(color);
   return INK.pill && color.length === 7 ? div().size(size + 4).flex_none().flex().items_center().justify_center().rounded_full().bg(color + "2e").child(dot) : dot;
 };
-export const hwSilk = (text, color = INK.dim) => div().flex_none().text_size(10).font_family(MONO).text_color(color).child(text);
+export const hwSilk = (text, color = INK.dim) => div().flex_none().text_size(10).font_family(monoFont()).text_color(color).child(text);
 export const hwKey = (content, { lit = false } = {}) =>
   lift(shape(div().flex_none().h(INK.clean ? 26 : 24).px(10).flex().items_center().gap(6), 5).bg(lit ? INK.keyLit : INK.keyFace).border(1).border_color(INK.edge))
-    .text_size(INK.clean ? 11.5 : 11).when(!INK.clean, (el) => el.font_family(MONO)).when(INK.clean && lit, (el) => el.font_medium())
+    .text_size(INK.clean ? 11.5 : 11).font_family(uiFont()).when(INK.clean && lit, (el) => el.font_medium())
     .text_color(lit ? INK.foreground : INK.muted).hover((s) => s.text_color(INK.foreground).when(INK.clean, (h) => h.bg(INK.hover))).child(content);
 export const hwNav = (label, on, led = INK.accent) =>
   div().flex_none().h(24).flex().items_center().gap(INK.clean ? 6 : 7).text_size(12).text_color(on ? INK.foreground : INK.muted).when(on, (el) => el.font_medium())
@@ -30,6 +31,6 @@ export const hwSegment = (label, on, led = INK.accent, { badge = false } = {}) =
     .when(on, (el) => lift(el.bg(INK.keyLit).border(1).border_color(INK.edge)).text_color(INK.foreground).font_medium())
     .when(!on, (el) => el.text_color(INK.muted).hover((s) => s.text_color(INK.foreground)))
     .child(hwLed(on || badge ? led : "ledOff", true, 5)).child(label);
-export const hwReadout = (content) => shape(div().flex_none().px(8).py(3), 4).bg(INK.well).text_size(10.5).font_family(MONO).text_color(INK.muted).child(content);
+export const hwReadout = (content) => shape(div().flex_none().px(8).py(3), 4).bg(INK.well).text_size(10.5).font_family(monoFont()).text_color(INK.muted).child(content);
 export const hwGroove = (input) => shape(input.w_full(), 5).bg(INK.groove).border(1).border_color(INK.grooveEdge).text_color(INK.foreground).text_size(12);
 export const hwRule = () => div().w_full().h(1).flex_none().bg(INK.hair);

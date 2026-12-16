@@ -42,7 +42,7 @@ const nodes = (el) => { const all = []; (function walk(n) { if (!n || typeof n !
 
 test("no config.json: every setting is its default, and nothing is written", async () => {
   await loadConfig();
-  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask" });
+  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask", ui_font: "Microsoft YaHei", mono_font: "Maple Mono NF CN" });
   for (const [k, v] of Object.entries(DEFAULTS)) assert.equal(setting(k), v, k);
   assert.equal(configBad(), false);
   assert.equal(log.writes.length, 0, "opening Flockbook never creates the file");
@@ -63,7 +63,7 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
   assert.equal(configBad(), true);
   assert.equal(setting("orchestrator_mode"), true);
   const el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "set-bad")), /could not be read/);
+  assert.match(textOf(byId(el, "set-bad")), /无法读取 config.json/);
   assert.equal(await setSetting("orchestrator_mode", false), false);
   assert.equal(file, "{ orchestrator_mode: false", "a file the person broke is theirs to fix");
 });
@@ -74,7 +74,7 @@ test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in
   assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);
+  assert.match(textOf(byId(el, "set-orchestrator_mode")), /^静默 Lead 对话 Lead 的对话会把后台工作/);
   assert.equal(opt(el, "orchestrator_mode", "on")._a.bg, "#selected");
   press(opt(el, "orchestrator_mode", "off"));
   await new Promise((r) => setTimeout(r, 5));
@@ -137,15 +137,15 @@ test("settings layout: one column (title and round close, sections, footer note)
   assert.equal(byId(el, "set-nav"), null, "no side column for one page");
   assert.deepEqual([el.tag, el.kids.length], ["v", 3]);
   const head = byId(el, "settings-head");
-  assert.equal(textOf(head), "Loomr Settings");
+  assert.equal(textOf(head), "Loomr 设置");
   const x = byId(head, "settings-close")._a;
   assert.deepEqual([x.size, x.rounded], [28, 14], "a round close button");
-  assert.equal(textOf(byId(el, "settings-foot")), `Saved in ${CONFIG}. Changes apply at once.`);
+  assert.equal(textOf(byId(el, "settings-foot")), `保存在 ${CONFIG}。更改立即生效。`);
   for (const n of nodes(el).filter((n) => /^set-(orchestrator_mode|text_size|status_row|remote_helper)-/.test(n._a?.id ?? ""))) assert.deepEqual([n._a.h, n._a.rounded], [26, 13], n._a.id);
   assert.equal(nodes(el).filter((n) => n._a?.rounded === 15 && n._a.p === 2).length, 4, "each choice group is a pill around its pills");
   const pane = byId(el, "settings-root");
-  assert.ok(byId(pane, "set-orchestrator_mode") && byId(pane, "set-text_size") && byId(pane, "set-status_row") && byId(pane, "set-remote_helper"));
-  for (const h of ["CHAT", "OTHER MACHINES"]) assert.ok(nodes(pane).some((n) => n.kids?.[0] === h), `heading ${h}`);
+  assert.ok(byId(pane, "set-orchestrator_mode") && byId(pane, "set-text_size") && byId(pane, "set-status_row") && byId(pane, "set-ui_font") && byId(pane, "set-ui_font-input") && byId(pane, "set-ui_font-apply") && byId(pane, "set-mono_font") && byId(pane, "set-remote_helper"));
+  for (const h of ["对话", "字体", "其他机器"]) assert.ok(nodes(pane).some((n) => n.kids?.[0] === h), `heading ${h}`);
   const stops = [];
   for (const [k, a, b] of [["orchestrator_mode", "on", "off"], ["status_row", "show", "hide"], ["remote_helper", "ask", "never"]]) {
     for (const x of [a, b]) {
@@ -227,12 +227,12 @@ test("every sidecar call names this app's home, so the helper reads the same con
 test("helper on other machines, Never: the chat says it is off in one plain line, no install card", async () => {
   fake.spaces = [space("sp1", { machine: "box" })];
   fake.agents = [agent("box/t7", "idle")];
-  const OFF = "Flockbook does not run its helper on other machines. To change it: Flockbook settings, Helper on other machines: Ask.";
+  const OFF = "此机器上的 Loomr 不会运行辅助程序。";
   fake.exec = (_c, args) => jl(header(args[0]), { type: "error", code: "remote-off", message: OFF }, end(false));
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900;
   const text = textOf(v.render(cx));
-  assert.match(text, /Flockbook does not run its helper on other machines/);
-  assert.doesNotMatch(text, /Install/);
+  assert.match(text, /此机器上的 Loomr 不会运行辅助程序/);
+  assert.doesNotMatch(text, /安装 Flockbook 辅助程序/);
 });
 
 test("helper on other machines, Never: the tab menu has no Remove helper", async () => {
@@ -245,15 +245,15 @@ test("helper on other machines, Never: the tab menu has no Remove helper", async
   const items = tabItems(tab, { agent: fake.agents[0], list: [tab] });
   assert.ok(!items.some((i) => i?.act === "remove-helper"));
   const hint = items.find((i) => i?.act === "settings");
-  assert.match(hint.label, /choose Ask in Flockbook settings first/);
+  assert.match(hint.label, /请先在 Flockbook 设置中选择“询问”/);
   act(hint);
   assertDialog(log.overlays.at(-1));
 });
 
 test("the words: Status row names model, effort and context; Never says how to remove a helper", () => {
   const about = Object.fromEntries(SETTINGS.map((s) => [s.key, s.about]));
-  assert.match(about.status_row, /^The model, effort and context above/);
-  assert.match(about.remote_helper, /installs the chat helper there/);
+  assert.match(about.status_row, /^回复框上方显示的模型、推理强度和上下文信息/);
+  assert.match(about.remote_helper, /安装聊天辅助程序前询问/);
   assert.doesNotMatch(about.remote_helper, /Flockbook/);
-  assert.match(about.remote_helper, /To remove a helper that is already there, choose Ask first\./);
+  assert.match(about.remote_helper, /若要移除已经安装的辅助程序，请先选择“询问”。/);
 });

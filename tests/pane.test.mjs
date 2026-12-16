@@ -28,8 +28,8 @@ test("LEDs stay readable on the #141412 bezel and unknown status is an unlit LED
 test("SPLIT, ZOOM and CLOSE target this pane and ZOOM lights while zoomed", () => {
   const keys = paneKeys({ pane: "p9", zoomed: true });
   assert.deepEqual(keys.map((k) => [k.label, k.command, k.args, k.lit]), [
-    ["SPLIT", "pane.split", { direction: "right", pane: "p9" }, false],
-    ["ZOOM", "pane.zoom", { pane: "p9" }, true],
-    ["CLOSE", "pane.close", { pane: "p9" }, false],
+    ["分屏", "pane.split", { direction: "right", pane: "p9" }, false],
+    ["缩放", "pane.zoom", { pane: "p9" }, true],
+    ["关闭", "pane.close", { pane: "p9" }, false],
   ]);
 });

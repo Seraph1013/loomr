@@ -7,9 +7,11 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, appHome } from "herdr";
 import { theme } from "./paper.js";
+import { uiFont } from "./fonts.js";
 import { icon, appZoom } from "./state.js";
 import { drawable, fitSize, imageSource } from "./pictures.js";
 import * as sidecar from "./sidecar.js";
+import { uiCliText } from "./cli-text.js";
 
 export const KEY_VIEWER = "flockbook.viewer";   // the open viewer's overlay id
 // The viewer's file: the picture fitted in VIEW_SIDE × VIEW_SIDE (the helper's --view).
@@ -80,7 +82,7 @@ export class ViewerState {
     let line = null;
     try { line = await this.ask(this.pics[j]); } catch { line = null; }
     const src = line?.ok === true ? imageSource(line.path, this.home?.()) : null;
-    Object.assign(f, src ? { state: "ok", src } : { state: "fail", why: line?.why ?? null });
+    Object.assign(f, src ? { state: "ok", src } : { state: "fail", why: line?.why ? uiCliText(line.why) : null });
     done?.();
   }
 }
@@ -146,18 +148,18 @@ export class ViewerView {
         .on_mouse_down("left", keep).on_click((_e, cx) => cx?.stop_propagation?.());
       kids.push(s.src ? box.child(image(s.src).w(fit.w).h(fit.h))
         : box.bg(t.chrome).border(1).border_color(t.border).flex().items_center().justify_center().text_size(13).text_color(t.muted)
-          .child(s.failed ? div().px(12).text_center().child(s.why ? `Picture not available. ${s.why}` : "Picture not available") : "Loading…"));
+          .child(s.failed ? div().px(12).text_center().child(s.why ? `图片不可用。${s.why}` : "图片不可用") : "加载中…"));
     }
     if (this.v.n > 1 && w > 0) {
       const mid = Math.round(h / 2 - BTN / 2);
-      kids.push(div().absolute().left(Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-prev", "chevron-left", "Previous (←)", this.v.atStart(), (cx) => this.move(-1, cx))));
-      kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-next", "chevron-right", "Next (→)", this.v.atEnd(), (cx) => this.move(1, cx))));
+      kids.push(div().absolute().left(Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-prev", "chevron-left", "上一张 (←)", this.v.atStart(), (cx) => this.move(-1, cx))));
+      kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-next", "chevron-right", "下一张 (→)", this.v.atEnd(), (cx) => this.move(1, cx))));
       kids.push(h_flex().absolute().left(0).w(w).top(h - BOTTOM + 14).justify_center()
         .child(pill("viewer-count", counterText(this.v.i, this.v.n))));
     }
     if (w > 0) kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(Math.round((TOP - BTN) / 2))
-      .child(btn("viewer-close", "close", "Close (Esc)", false, () => this.closeSelf())));
-    const root = div().id("viewer").size_full().relative()
+      .child(btn("viewer-close", "close", "关闭 (Esc)", false, () => this.closeSelf())));
+    const root = div().id("viewer").size_full().relative().font_family(uiFont())
       .on_size_change((sz, cx) => { const n = layoutSize(sz, appZoom()); if (n.w !== this.size.w || n.h !== this.size.h) { this.size = n; cx?.notify?.(); } })
       .on_mouse_down("left", (_e, cx) => { cx?.stop_propagation?.(); this.h?.focus?.(); })
       // A click beside the picture (on the scrim) closes.

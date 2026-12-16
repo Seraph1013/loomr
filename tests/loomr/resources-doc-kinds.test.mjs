@@ -49,12 +49,12 @@ test("the window: Markdown, Web pages, PDFs, Images, Other docs in that order be
   const ids = (byId(el, "res-list").kids ?? []).map((k) => k._a.id);
   assert.deepEqual(ids, ["res-group-markdown", "res-group-web", "res-group-images", "res-group-otherdocs", "res-group-links"], "no PDFs group: none");
   assert.match(textOf(byId(el, "res-group-head-markdown")), /Markdown\s*1/);
-  assert.match(textOf(byId(el, "res-group-head-web")), /Web pages\s*1/);
-  assert.match(textOf(byId(el, "res-group-head-images")), /Images\s*1/);
-  assert.match(textOf(byId(el, "res-group-head-otherdocs")), /Other docs\s*1/);
+  assert.match(textOf(byId(el, "res-group-head-web")), /网页\s*1/);
+  assert.match(textOf(byId(el, "res-group-head-images")), /图片\s*1/);
+  assert.match(textOf(byId(el, "res-group-head-otherdocs")), /其他文档\s*1/);
   assert.equal(byId(el, "res-group-docs"), null, "no Docs group any more");
   const pdf = open([doc("p", "/p/x.PDF")]).render(fakeCx());
-  assert.match(textOf(byId(pdf, "res-group-head-pdfs")), /PDFs\s*1/);
+  assert.match(textOf(byId(pdf, "res-group-head-pdfs")), /PDF\s*1/);
 });
 
 test("each doc group has its own icon on its rows", () => {

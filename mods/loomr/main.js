@@ -2,6 +2,7 @@
 import { View, div } from "gpui-kit";
 import { props } from "herdr";
 import { theme } from "./paper.js";
+import { uiFont } from "./fonts.js";
 import { SideView } from "./side.js";
 import { ChatView } from "./chat.js";
 import { TermBar } from "./termbar.js";
@@ -26,7 +27,7 @@ export default class Loomr extends View {
   render(cx) {
     if (this.view) return this.view.render(cx);
     const t = theme();
-    return div().size_full().p(12).text_color(t.muted)
-      .child(`loomr: unknown view "${this.name}". Use one of ${Object.keys(VIEWS).join(", ")}.`);
+    return div().size_full().p(12).font_family(uiFont()).text_color(t.muted)
+      .child(`loomr: 未知视图 "${this.name}"。请使用以下视图之一：${Object.keys(VIEWS).join(", ")}。`);
   }
 }

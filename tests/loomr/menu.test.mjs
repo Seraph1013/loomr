@@ -20,9 +20,9 @@ test("a tab's menu: rename, move, terminal, panes, splits, put away, close; ends
   const list = fake.spaces[0].tabs;
   const labels = (items) => items.filter(Boolean).map((i) => i.label);
   assert.deepEqual(labels(tabItems(list[0], { agent: fake.agents[0], list })),
-    ["Rename…", "Move right", "Open terminal", "Show panes", "Split right", "Split down", "Put away", "Close tab"]);
-  assert.deepEqual(labels(tabItems(list[1], { list, spaceId: "sp1" })), ["Open", "Rename…", "Move left", "Put away", "Close tab"]);
-  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["New tab here", "Rename…", "Close workspace…"]);
+    ["重命名…", "右移", "打开终端", "显示分屏", "向右拆分", "向下拆分", "收起", "关闭标签页"]);
+  assert.deepEqual(labels(tabItems(list[1], { list, spaceId: "sp1" })), ["打开", "重命名…", "左移", "收起", "关闭标签页"]);
+  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["在此新建标签页", "重命名…", "关闭工作区…"]);
 });
 
 test("right-click on a sidebar tab opens the menu at the pointer; a menu row runs its command and closes", () => {
@@ -34,7 +34,7 @@ test("right-click on a sidebar tab opens the menu at the pointer; a menu row run
   assert.equal(o.kind, "popup"); assert.equal(o.at, "pointer"); assert.equal(o.props.view, "menu");
   fake.props = { view: "menu", items: o.props.items, overlay: "o1" };
   const m = new MenuView(fakeCx()).render(fakeCx());
-  const i = o.props.items.findIndex((x) => x.label === "Close tab");
+  const i = o.props.items.findIndex((x) => x.label === "关闭标签页");
   byId(m, `menu-${i}`)._h.on_click({}, fakeCx());
   assert.deepEqual(log.closed, ["o1"]);
   assert.deepEqual(log.run.at(-1), ["tab.close", { id: "tb2" }]);

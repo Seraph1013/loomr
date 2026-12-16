@@ -165,9 +165,9 @@ test("chat: a log lost for one poll does not blank the conversation; another pro
   w.stale = true; w.wipe();      // the helper looked again, and its cache cannot be patched
   await v.poll(cx);
   assert.deepEqual([f.path, f.rows.map((r) => r.text)], [LOG, ["hello"]]);
-  assert.doesNotMatch(textOf(v.render(cx)), /has not found this agent's log/);
+  assert.doesNotMatch(textOf(v.render(cx)), /Loomr 尚未找到此 Agent 的日志/);
   w.pid = 43; w.wipe();          // another AGY in the same terminal
   await v.poll(cx);
   assert.equal(f.path, null);
-  assert.match(textOf(v.render(cx)), /has not found this agent's log/);
+  assert.match(textOf(v.render(cx)), /Loomr 尚未找到此 Agent 的日志/);
 });

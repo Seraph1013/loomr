@@ -76,14 +76,14 @@ test("an agent on a machine whose helper is older: the window says so, not just 
   fake.props = { view: "resources", overlay: "o7" };
   const el = new R.ResourcesView(fakeCx()).render(fakeCx());
   const empty = textOf(byId(el, "res-empty"));
-  assert.match(empty, /helper on box is too old/i);
-  assert.doesNotMatch(empty, /No resources yet/);
+  assert.match(empty, /box 上的 Flockbook 辅助程序版本过旧/);
+  assert.doesNotMatch(empty, /暂无资源/);
   // Updated there: the next answer clears it.
   helper(() => [end("c1", true)]);
   R.forgetResources();
   await R.pollResources(fakeCx(), true);
   assert.equal(R.dataFor("box/t1")?.error ?? null, null);
-  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /No resources yet/);
+  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /暂无资源/);
 });
 
 test("no helper there: its own hint; another error keeps what was there and is not called too old", async () => {
@@ -92,7 +92,7 @@ test("no helper there: its own hint; another error keeps what was there and is n
   await R.pollResources(fakeCx(), true);
   assert.equal(R.dataFor("box/t1")?.error, "missing");
   fake.props = { view: "resources", overlay: "o7" };
-  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /box has no Flockbook helper/);
+  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /box 上还没有 Flockbook 辅助程序/);
   // A passing failure (the machine did not answer): the hint stays as it was, nothing is written.
   log.shared.length = 0;
   helper(() => [err("remote_failed", "box did not answer"), { type: "end", ok: false, ms: 1 }]);
@@ -142,7 +142,7 @@ test("Show in chat for a row the chat cannot find: a hint, not nothing", async (
   fake.shared[R.KEY_JUMP] = { terminal: "t1", row: "r-gone", at: 6 };
   await ticks(v, cx);
   assert.equal(log.notify.length, 1);
-  assert.match(log.notify[0].title + " " + (log.notify[0].body ?? ""), /not .*in the chat|could not find/i);
+  assert.match(log.notify[0].title + " " + (log.notify[0].body ?? ""), /找不到这条消息/);
   await ticks(v, cx, 3);
   assert.equal(log.notify.length, 1, "once");
 });
@@ -155,7 +155,7 @@ test("Show in chat when the chat cannot read further back: the 'older than loade
   fake.shared[R.KEY_JUMP] = { terminal: "t1", row: "r-old", at: 7 };
   await ticks(v, cx);
   assert.equal(log.notify.length, 1);
-  assert.match(log.notify[0].body, /older than .*loaded/i);
+  assert.match(log.notify[0].body, /早于对话已加载的范围/);
 });
 
 test("Show in chat waits for the chat's first read before it looks", async () => {
@@ -231,7 +231,7 @@ test("Show in chat when the chat gets no log: a hint after a while, not waiting 
   clock += 60000;
   await ticks(v, cx, 2);
   assert.equal(log.notify.length, 1);
-  assert.match(log.notify[0].title + " " + log.notify[0].body, /could not|not .*open|not found/i);
+  assert.match(log.notify[0].title + " " + log.notify[0].body, /无法显示消息/);
   assert.equal(v.pendingJump, null);
   await ticks(v, cx, 2);
   assert.equal(log.notify.length, 1, "once");
@@ -249,7 +249,7 @@ test("an older helper there (before resources) answers usage: the window says it
   await R.pollResources(fakeCx(), true);
   assert.equal(R.dataFor("box/t1")?.error, "old");
   fake.props = { view: "resources", overlay: "o7" };
-  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /helper on box is too old/i);
+  assert.match(textOf(byId(new R.ResourcesView(fakeCx()).render(fakeCx()), "res-empty")), /box 上的 Flockbook 辅助程序版本过旧/);
   // On this machine the helper has the command (version says so): usage is not "too old".
   assert.equal(R.applyAnswer(null, "t1", { error: { code: "usage" }, lines: [] }), null);
 });

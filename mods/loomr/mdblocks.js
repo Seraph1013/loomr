@@ -6,6 +6,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { colWidths, markdownHeight } from "./estimate.js";
 import { splitBlocks, tableCells } from "./blocks.js";
 import { MARK, MARK_CURRENT } from "./paper.js";
+import { uiFont, monoFont } from "./fonts.js";
 
 export { splitBlocks, tableCells };
 
@@ -131,7 +132,7 @@ function codeBox(key, b, t, k, marks) {
   const src = marks && b.start != null ? [] : null;
   const md = codeMarkdown(b.text, src, b.start ?? 0);
   return v_flex().w_full().my(6).px(14).py(10).rounded(12).bg(t.raised).border(1).border_color(t.raised)
-    .font_family("Menlo").text_size(13 * k).text_color(t.foreground)
+    .font_family(monoFont()).text_size(13 * k).text_color(t.foreground)
     .child(marked(TextView.markdown(key, md).selectable(true), src, marks));
 }
 
@@ -156,7 +157,7 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     .when(head, (el) => el.bg(t.raised).rounded_t(11))
     .when(!head, (el) => el.border_t(1).border_color(t.border))
     .children(Array.from({ length: n }, (_v, c) => cell(`${id}-c${r}-${c}`, cells[c], c, head, r)));
-  return v_flex().w_full().my(6).rounded(12).border(1).border_color(t.border).text_size(13.5 * k).overflow_hidden()
+  return v_flex().w_full().my(6).rounded(12).border(1).border_color(t.border).font_family(uiFont()).text_size(13.5 * k).overflow_hidden()
     .child(row(b.head, "h", true))
     .children(b.rows.map((r, i) => row(r, i, false)));
 }
@@ -172,7 +173,7 @@ export function markdownView(id, text, t, width, k = 1, links = null, marks = nu
   const blocks = splitBlocks(whole);
   const prose = (key, b) => {
     const src = marks ? [] : null;
-    const view = marked(TextView.markdown(key, linkedMarkdown(b.text, links, b.start ?? 0, src)).selectable(true), src, marks);
+    const view = marked(TextView.markdown(key, linkedMarkdown(b.text, links, b.start ?? 0, src)).selectable(true), src, marks).font_family(uiFont());
     return k === 1 ? view : view.text_size(16 * k);
   };
   if (blocks.length === 1 && blocks[0].k === "md") return prose(`md-${id}-0`, blocks[0]);

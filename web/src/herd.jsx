@@ -10,8 +10,8 @@ import { agentOf, countNeeds, foldKey, isShell, needKey, needsOf, rowLabel } fro
 import { LOCAL } from "./tree.js";
 import { Evidence } from "./work.jsx";
 
-const ASK = { awaiting_approval: "Approval", needs_input: "Needs input" };
-const LED_LABEL = { blocked: "Blocked", busy: "Running", ok: "Idle", idle: "Idle" };
+const ASK = { awaiting_approval: "待审批", needs_input: "需要输入" };
+const LED_LABEL = { blocked: "已阻塞", busy: "运行中", ok: "空闲", idle: "空闲" };
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export { agentOf, isShell };
 export const termLed = (t, byId) => (byId.get(t.thread)?.status?.startsWith("BLOCKED") || t.status === "blocked" ? "blocked" : t.status === "working" ? "busy" : t.status === "done" ? "ok" : "idle");
@@ -30,7 +30,7 @@ export function SyncState(props) {
   return (
     <span id="count" class="inline-flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] tabular-nums text-ink-3">
       <span class={cn("dot", props.error ? "red" : props.data ? "green" : "pulse")} />
-      {props.error ? "Feed error" : props.data ? (props.data.threads?.length ?? 0) + " threads · synced" : "Syncing…"}
+      {props.error ? "读取 feed 失败" : props.data ? (props.data.threads?.length ?? 0) + " 个线程 · 已同步" : "同步中…"}
     </span>
   );
 }
@@ -65,7 +65,7 @@ function NameField(props) {
   });
   return (
     <span class="relative flex min-w-0 flex-1 items-center">
-      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="Lead name" title={props.error || undefined}
+      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="Lead 名称" title={props.error || undefined}
         aria-invalid={props.error ? "true" : undefined} autocomplete="off" spellcheck={false} enterkeyhint="done"
         onBlur={() => { if (document.activeElement !== el) end(true, false); }}
         class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-[560] text-ink outline-none placeholder:font-normal placeholder:text-ink-3 max-lg:text-[16px]" />
@@ -91,7 +91,7 @@ export function Sidebar(props) {
 
   const Row = (p) => {
     const r = () => rowLabel(p.x.t, { threads: byId(), orchs: orchIds() }), id = () => p.x.t.address;
-    const bare = () => r().label === "Session"; // a nameless session shows its engine
+    const bare = () => r().label === "会话"; // a nameless session shows its engine
     // A top-level session keeps the fold column its Lead siblings have, empty; a worker sits in its Lead's branch.
     const left = () => (p.base ? "12px" : "var(--row-x)"), deep = () => Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px";
     return (
@@ -107,7 +107,7 @@ export function Sidebar(props) {
   };
   const Rows = (p) => <For each={p.rows} keyed={(x) => x.t.address}>{(x) => <Row x={x()} repo={p.repo} base={p.base} />}</For>;
   // A fold's badge only shows while it hides the blocked rows themselves.
-  const Inside = (p) => <Bang n={p.shut ? waiting(p.rows) : 0} title="Blocked inside" />;
+  const Inside = (p) => <Bang n={p.shut ? waiting(p.rows) : 0} title="内部有阻塞项" />;
 
   // The Lead row: the chevron on its left folds its workers, the rest of it opens the Chat; their count ends it. A double click, or the pencil that only a pointer, the
   // keyboard or (on a touch screen) the row in use brings out, turns the name into a NameField.
@@ -125,14 +125,14 @@ export function Sidebar(props) {
       if (byKey) row?.querySelector(".srow-main")?.focus({ preventScroll: true, focusVisible: false });
       const name = text?.replace(/\s+/g, " ").trim();
       if (text === null || name === (p.o.name ?? "")) return;
-      try { await renameOrch(id(), name); } catch (err) { if (row?.isConnected && !edit()) rename(name, "Not saved · " + err.message); }
+      try { await renameOrch(id(), name); } catch (err) { if (row?.isConnected && !edit()) rename(name, "未保存 · " + err.message); }
     };
     return (
       <div class="flex min-w-0 flex-col gap-px">
         <div ref={(el) => (row = el)} data-orch-row={id()} class={cn("srow srow-split group/orch", on(id()) && "on")}>
           <Show when={p.o.workers.length}>
-            <button type="button" class="srow-chev" data-fold={key()} aria-expanded={shut() ? "false" : "true"} title={shut() ? "Show workers" : "Hide workers"} onClick={() => tree.toggleFold(key())}
-              aria-label={(shut() ? "Show " : "Hide ") + p.o.workers.length + " workers" + (shut() && waiting(p.o.workers) ? ", " + waiting(p.o.workers) + " blocked inside" : "")}>
+            <button type="button" class="srow-chev" data-fold={key()} aria-expanded={shut() ? "false" : "true"} title={shut() ? "显示 worker" : "隐藏 worker"} onClick={() => tree.toggleFold(key())}
+              aria-label={(shut() ? "显示 " : "隐藏 ") + p.o.workers.length + " 个 worker" + (shut() && waiting(p.o.workers) ? "，其中 " + waiting(p.o.workers) + " 项已阻塞" : "")}>
               <ChevronRight class={cn("chev", !shut() && "open")} />
             </button>
           </Show>
@@ -140,7 +140,7 @@ export function Sidebar(props) {
             <div class={cn(main(), "cursor-text")}>
               <Dot led={led()} />
               <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
-              <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"Default (" + engine() + ")"} onEnd={save} />
+              <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"默认 (" + engine() + ")"} onEnd={save} />
             </div>
           }>
             <button type="button" class={main()} aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
@@ -157,7 +157,7 @@ export function Sidebar(props) {
               <Bang n={!p.o.local && led() === "blocked" ? 1 : 0} />
             </button>
             <Show when={!p.o.local}>
-              <button type="button" data-rename-orch aria-label={"Rename Lead " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
+              <button type="button" data-rename-orch aria-label={"重命名 Lead " + (p.o.name ?? engine())} title="重命名" onClick={() => rename()}
                 class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
                   active() && "[@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100")}>
                 <Pencil class="size-3" />
@@ -180,8 +180,8 @@ export function Sidebar(props) {
       <div data-folder={p.r} class="branch mb-1.5">
         <For each={leads()} keyed={(o) => o.id}>{(o) => <Orch o={o()} repo={p.r} />}</For>
         <Rows rows={p.s.sessions} repo={p.r} base={0} />
-        <Show when={away().length}><p data-away class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
-        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
+        <Show when={away().length}><p data-away class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} 个 worker 归属于 {away().join(", ")} 中的 Lead</p></Show>
+        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">没有在线 Agent</p></Show>
       </div>
     );
   };
@@ -194,7 +194,7 @@ export function Sidebar(props) {
     return (
       <>
         <div data-space-row={p.r} class={cn("srow srow-space h-8 text-[13.5px] max-lg:h-11", scoped() && "scoped font-[640] text-ink")}>
-          <button type="button" data-space-fold={p.r} class="srow-chev" aria-expanded={open() ? "true" : "false"} aria-label={(open() ? "Fold " : "Unfold ") + p.r} title={open() ? "Fold workspace" : "Unfold workspace"} onClick={() => tree.toggleSpace(p.r)}>
+          <button type="button" data-space-fold={p.r} class="srow-chev" aria-expanded={open() ? "true" : "false"} aria-label={(open() ? "折叠工作区 " : "展开工作区 ") + p.r} title={open() ? "折叠工作区" : "展开工作区"} onClick={() => tree.toggleSpace(p.r)}>
             <ChevronRight class={cn("chev", open() && "open")} />
           </button>
           <button type="button" data-space={p.r} data-scope={scoped() ? "true" : undefined} aria-current={scoped() ? "location" : undefined} class="srow-name" onClick={() => tree.scope(p.r)}>
@@ -207,14 +207,14 @@ export function Sidebar(props) {
       </>
     );
   };
-  const Running = (p) => <Show when={p.n > 0}><span class="m inline-flex items-center gap-1.5 font-normal tabular-nums" title={p.n + " running"}><span class="dot green" />{p.n}</span></Show>;
+  const Running = (p) => <Show when={p.n > 0}><span class="m inline-flex items-center gap-1.5 font-normal tabular-nums" title={p.n + " 个运行中"}><span class="dot green" />{p.n}</span></Show>;
 
   return (
-    <aside aria-label="Projects and live terminals" class={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", props.class)}>
+    <aside aria-label="项目与在线终端" class={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", props.class)}>
       <Show when={props.brand !== false}>
         <Brand class="mb-1.5 max-lg:h-10">
-          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label={"Lead mode" + (buried() ? ", " + buried() + " blocked in hidden workspaces" : "")} title={buried() ? buried() + " blocked in hidden workspaces · Show all" : tree.orchMode() ? "Show all workspaces" : "Only Leads and their workers"} class="ml-auto max-lg:h-10">Lead<Bang n={buried()} title="Blocked in a hidden workspace" /></Toggle>
-          <Show when={props.onCollapse}><button type="button" class="icon-btn size-7" onClick={() => props.onCollapse()} aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><PanelLeftClose /></button></Show>
+          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label={"Lead 模式" + (buried() ? "，" + buried() + " 项阻塞位于隐藏的工作区" : "")} title={buried() ? "隐藏的工作区中有 " + buried() + " 项阻塞 · 显示全部" : tree.orchMode() ? "显示全部工作区" : "仅显示 Lead 及其 worker"} class="ml-auto max-lg:h-10">Lead<Bang n={buried()} title="隐藏的工作区中有阻塞项" /></Toggle>
+          <Show when={props.onCollapse}><button type="button" class="icon-btn size-7" onClick={() => props.onCollapse()} aria-label="折叠侧边栏" aria-expanded="true" title="折叠侧边栏"><PanelLeftClose /></button></Show>
         </Brand>
       </Show>
       <ScrollArea class="min-h-0 flex-1">
@@ -222,19 +222,19 @@ export function Sidebar(props) {
           <button type="button" data-space="*" data-scope={props.repo ? undefined : "true"} aria-current={here("*")} onClick={() => tree.scope("")}
             class={cn("srow h-8 text-[13.5px] max-lg:h-11", !props.repo && "font-[560] text-ink", on("*") && "on")}>
             <Layers class="size-3.5 shrink-0 text-ink-3" />
-            <span class="min-w-0 flex-1 truncate">All Workspaces</span>
+            <span class="min-w-0 flex-1 truncate">全部工作区</span>
             <Running n={tree.terms().filter((t) => !isShell(t) && t.status === "working").length} />
             <Bang n={countNeeds(needs())} />
           </button>
           <div class="side-h mt-3">
-            <span class="min-w-0 flex-1 truncate">Workspaces</span>
-            <Show when={!tree.orchMode()}><Toggle on={tree.shells()} onToggle={tree.toggleShells} class="max-lg:py-2">Show shell{hidden() ? " " + hidden() : ""}</Toggle></Show>
+            <span class="min-w-0 flex-1 truncate">工作区</span>
+            <Show when={!tree.orchMode()}><Toggle on={tree.shells()} onToggle={tree.toggleShells} class="max-lg:py-2">显示 shell{hidden() ? " " + hidden() : ""}</Toggle></Show>
           </div>
           <For each={tree.repos()}>{(r) => <Space r={r} />}</For>
           <Show when={tree.noOrch()}>
             <div data-no-orch class="flex min-w-0 flex-col items-start px-3 py-1.5">
-              <p class="text-[12px] leading-relaxed text-ink-3">No live Lead</p>
-              <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>Show all workspaces</button>
+              <p class="text-[12px] leading-relaxed text-ink-3">没有在线的 Lead</p>
+              <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>显示全部工作区</button>
             </div>
           </Show>
         </div>
@@ -244,7 +244,7 @@ export function Sidebar(props) {
   );
 }
 
-const STEP_LABEL = { evidence: "Evidence", progress: "Progress" };
+const STEP_LABEL = { evidence: "证据", progress: "进展" };
 const TL_DOT = { blocked: "red", evidence: "ink", decision: "ink", reply: "ink" };
 
 const Top = (props) => (
@@ -272,18 +272,18 @@ function Step(props) {
         </>
       }>
         <Match when={e().kind === "dispatch"}>
-          <Top e={e()} act={props.act} action="Dispatched" />
+          <Top e={e()} act={props.act} action="已派发" />
           <div class="tl-txt">
             <span class="font-mono text-[12px] text-ink">→ {e().assignee?.worker ?? "?"}{e().assignee?.terminal ? " @" + e().assignee.terminal : ""}</span>
-            <Show when={e().body}><span class="text-ink-3" title={plain(e().body)}> · accept {clip(plain(e().body), 120)}</span></Show>
+            <Show when={e().body}><span class="text-ink-3" title={plain(e().body)}> · 接收 {clip(plain(e().body), 120)}</span></Show>
           </div>
         </Match>
         <Match when={e().kind === "reply" && e().role === "human"}>
-          <Top e={e()} act={props.act} by="You" action="Reply" />
+          <Top e={e()} act={props.act} by="你" action="回复" />
           <div class="mt-1.5 w-fit max-w-[88%] min-w-0 rounded-[18px_18px_18px_6px] bg-bubble px-3.5 py-2 text-[13.5px] leading-relaxed break-words text-ink"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm" /></div>
         </Match>
         <Match when={e().kind === "blocked"}>
-          <Top e={e()} act={props.act} action={props.open ? "Waiting on you · " + (ASK[e().blocked_kind] ?? "Needs input") : "Answered"} />
+          <Top e={e()} act={props.act} action={props.open ? "等待你处理 · " + (ASK[e().blocked_kind] ?? "需要输入") : "已回复"} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
           <Show when={props.open && options().length}>
             <DecisionOptions choices={options()} disabled={props.act.busy} pick={pick} class="mt-1" />
@@ -291,7 +291,7 @@ function Step(props) {
           </Show>
         </Match>
         <Match when={e().kind === "decision" || e().kind === "reply"}>
-          <Top e={e()} act={props.act} action={e().kind === "reply" ? "Reply" : e().role === "orchestrator" ? "Lead decision" : "Decision"} />
+          <Top e={e()} act={props.act} action={e().kind === "reply" ? "回复" : e().role === "orchestrator" ? "Lead 决定" : "决定"} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
         </Match>
         <Match when={STEP_LABEL[e().kind]}>
@@ -320,14 +320,14 @@ export function WorkerView(props) {
     else if (view && n > seen.n) view.scrollTo({ top: view.scrollHeight, behavior: "smooth" });
     seen = { id, n };
   });
-  const procRows = () => [["address", term().address], ["agent", agentOf(term().agent)], ["status", term().status], ["cwd", term().cwd], ["turn", term().turn], ["where", term().where]].filter(([, v]) => v != null && v !== "");
+  const procRows = () => [["地址", term().address], ["Agent", agentOf(term().agent)], ["状态", term().status], ["工作目录", term().cwd], ["回合", term().turn], ["位置", term().where]].filter(([, v]) => v != null && v !== "");
   const name = () => term().name || props.id;
 
   return (
-    <section aria-label="Worker view" data-worker={props.id} class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section aria-label="Worker 视图" data-worker={props.id} class="flex min-h-0 min-w-0 flex-1 flex-col">
       <div class="flex h-13 shrink-0 items-center gap-2 px-3 lg:px-4">
         {props.lead}
-        <button type="button" onClick={() => props.onBack()} aria-label="Back to Chat" class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />Chat</button>
+        <button type="button" onClick={() => props.onBack()} aria-label="返回对话" class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />对话</button>
         <span aria-hidden="true" class="shrink-0 text-ink-4 max-sm:hidden">/</span>
         <div class="flex min-w-0 flex-1 items-center gap-2" title={term().cwd ? name() + " · " + term().cwd : name()}>
           <span class="shrink-0 font-mono text-[12px] text-ink-2">@{props.id}</span>
@@ -335,7 +335,7 @@ export function WorkerView(props) {
           <Show when={term().agent}><span class="hidden shrink-0 text-[12px] text-ink-3 sm:inline">· {agentOf(term().agent)}</span></Show>
         </div>
         <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-[560] text-ink-2"><Dot led={led()} />{LED_LABEL[led()]}</span>
-        <button type="button" onClick={() => props.act.term(props.id)} class="ghost h-8 max-lg:h-10"><SquareTerminal />Terminal</button>
+        <button type="button" onClick={() => props.act.term(props.id)} class="ghost h-8 max-lg:h-10"><SquareTerminal />终端</button>
       </div>
 
       <ScrollArea ref={(el) => (view = el)} class="fade-y min-h-0 flex-1">
@@ -343,29 +343,29 @@ export function WorkerView(props) {
           <Show when={th()} fallback={
             <div data-process class="flex min-w-0 flex-col gap-4">
               <div class="flex min-w-0 flex-col gap-1.5">
-                <div class="kick"><Dot led={termLed(term(), new Map())} /><b>{term().state ?? "live"}</b><span class="sep">·</span><span>Process</span></div>
+                <div class="kick"><Dot led={termLed(term(), new Map())} /><b>{term().state === "live" ? "在线" : (term().state ?? "在线")}</b><span class="sep">·</span><span>进程</span></div>
                 <h2 class="min-w-0 truncate text-[18px] leading-snug font-[640] tracking-[-0.01em] text-ink">{term().name || term().address}</h2>
               </div>
               <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 rounded-xl bg-fill px-4 py-3.5 text-[13px]">
                 <For each={procRows()}>{([k, v]) => <><dt class="font-mono text-[12px] leading-5 text-ink-3">{k}</dt><dd class="min-w-0 truncate font-mono text-[12px] leading-5 text-ink" title={String(v)}>{String(v)}</dd></>}</For>
               </dl>
-              <p class="text-[12.5px] leading-relaxed text-ink-3">Runs on its own in Herdr Core, not bound to a Loomr thread. The box below types straight into its terminal; open Terminal for the raw screen.</p>
-              <button type="button" class="btn-soft w-fit" onClick={() => props.act.term(term().address)}><SquareTerminal />Terminal</button>
+              <p class="text-[12.5px] leading-relaxed text-ink-3">它独立运行在 Herdr Core 中，不隶属于任何 Loomr 线程。下方输入框会把内容直接键入它的终端；打开“终端”可查看原始屏幕。</p>
+              <button type="button" class="btn-soft w-fit" onClick={() => props.act.term(term().address)}><SquareTerminal />终端</button>
             </div>
           }>
             <div data-goal class="flex min-w-0 flex-col gap-2">
-              <div class="kick mb-0"><span class={cn("dot", statusLed(th().status) === "blocked" ? "red" : statusLed(th().status) === "working" ? "green" : "")} /><b>Goal</b><span class="sep">·</span><span class="font-mono">{th().status}</span></div>
+              <div class="kick mb-0"><span class={cn("dot", statusLed(th().status) === "blocked" ? "red" : statusLed(th().status) === "working" ? "green" : "")} /><b>目标</b><span class="sep">·</span><span class="font-mono">{th().status}</span></div>
               <h2 class="text-[18px] leading-snug font-[640] tracking-[-0.01em] text-ink break-words [overflow-wrap:anywhere]">{th().title ?? th().thread}</h2>
               <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
                 <span class="font-mono text-ink-2">{th().thread}</span><span class="text-ink-4">·</span><span>#{th().repo}</span>
                 <Show when={term().agent}><span class="text-ink-4">·</span><span>{agentOf(term().agent)}</span></Show>
-                <span class="text-ink-4">·</span><span>updated {age(th().updated, props.act.now)}</span>
+                <span class="text-ink-4">·</span><span>更新于 {age(th().updated, props.act.now)}</span>
               </div>
               <Show when={intent()?.body}><div class="mt-1.5 min-w-0 text-ink-2"><Body e={intent()} shown={intent().body} act={props.act} mdClass="md-sm" /></div></Show>
             </div>
             <section class="flex min-w-0 flex-col gap-3">
-              <div class="text-[12px] font-[560] text-ink-3">Timeline</div>
-              <ol aria-label="Timeline" class="tl">
+              <div class="text-[12px] font-[560] text-ink-3">时间线</div>
+              <ol aria-label="时间线" class="tl">
                 <For each={events().filter((e) => e !== intent())} keyed={(e) => e.id}>{(e) => <Step e={e()} th={th()} open={e() === open()} act={props.act} />}</For>
               </ol>
             </section>
@@ -375,7 +375,7 @@ export function WorkerView(props) {
 
       <div class="shrink-0 px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:px-8 lg:pb-[18px]">
         <div class="mx-auto w-full max-w-[720px]">
-          <Composer label={"Message " + name()} placeholder={th() ? "Reply to " + th().thread + " · sent to the terminal and logged" : "Send to terminal " + props.id}
+          <Composer label={"给 " + name() + " 发消息"} placeholder={th() ? "回复 " + th().thread + " · 发送到终端并记入日志" : "发送到终端 " + props.id}
             onSend={(text) => (th() ? props.act.send(th().thread, text) : props.act.sendTerm(props.id, text))} />
         </div>
       </div>

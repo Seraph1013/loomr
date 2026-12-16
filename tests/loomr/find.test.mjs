@@ -87,10 +87,10 @@ test("the find bar counts newest first while the parts come in, from the top onc
   const s = newFind("  word ", 1);
   assert.equal(s.q, "word");
   assert.deepEqual(searchFrom(s), { before: null, path: null });
-  assert.equal(label(s).searching, "Searching… 0%");
+  assert.equal(label(s).searching, "搜索中… 0%");
   assert.equal(applySearch(s, part([hit("r9", [[0, 4], [10, 14]]), hit("r5", [[3, 7]])], { before: 600, size: 1000, more: true }), { before: null, path: null }), 3);
   assert.deepEqual(s.matches.map((m) => [m.row, m.start]), [["r9", 10], ["r9", 0], ["r5", 3]]);
-  assert.deepEqual(label(s), { count: "1 / 3", searching: "Searching… 40%" });
+  assert.deepEqual(label(s), { count: "1 / 3", searching: "搜索中… 40%" });
   // An answer for another part is dropped.
   assert.equal(applySearch(s, part([hit("x", [[0, 1]])], { before: 0, size: 1000, more: false }), { before: 999, path: "/l" }), 0);
   assert.deepEqual(searchFrom(s), { before: 600, path: "/l" });
@@ -123,10 +123,10 @@ test("the find bar stops at 500 matches, says so, and reads nothing for an empty
   assert.deepEqual(label(e), { count: "", searching: "" });
   const none = newFind("zz");
   applySearch(none, part([], { before: 0, size: 10, more: false }), { before: null, path: null });
-  assert.equal(label(none).count, "No results");
+  assert.equal(label(none).count, "无结果");
   const bad = newFind("zz");
   applySearch(bad, { error: { code: "read" }, lines: [] }, { before: null, path: null });
-  assert.equal(label(bad).count, "Search failed");
+  assert.equal(label(bad).count, "搜索失败");
 });
 
 test("the same log rewritten shorter closes the window; a tail that only grows keeps it", () => {

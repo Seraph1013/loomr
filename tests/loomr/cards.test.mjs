@@ -62,7 +62,7 @@ test("Deny sends --deny; a changed card shows the new one with a note", async ()
   assert.ok(acts[0].includes("--deny"));
   const el = c.view("t1", T);
   assert.match(textOf(el), /git push/);
-  assert.match(textOf(byId(el, "card-note")), /changed on screen/);
+  assert.match(textOf(byId(el, "card-note")), /屏幕内容已变化/);
 });
 
 test("question card: one question at a time; a one-choice pick goes on; Back; Send answer on the last", async () => {
@@ -70,12 +70,12 @@ test("question card: one question at a time; a one-choice pick goes on; Back; Se
   const cx = fakeCx(); const c = new Cards();
   await c.poll(cx, "t1", true);
   let el = c.view("t1", T);
-  assert.match(textOf(el), /question 1 of 2.*Pick a color\?.*Red.*Recommended/);
+  assert.match(textOf(el), /第 1 \/ 2 题.*Pick a color\?.*Red.*推荐/);
   assert.doesNotMatch(textOf(el), /Which sizes/);
   assert.equal(byId(el, "card-next")._h.on_click, undefined, "Next is off until the question has an answer");
   byId(el, "card-q0-o1")._h.on_click({}, cx);
   el = c.view("t1", T);
-  assert.match(textOf(el), /question 2 of 2.*Which sizes\?/);
+  assert.match(textOf(el), /第 2 \/ 2 题.*Which sizes\?/);
   byId(el, "card-back")._h.on_click({}, cx); await cx.settle();
   assert.match(textOf(c.view("t1", T)), /Pick a color/);
   byId(c.view("t1", T), "card-dot-1")._h.on_click({}, cx);
@@ -94,14 +94,14 @@ test("a question with unread ones: Show all reads every question (card --all), t
   cardNow = first;
   const cx = fakeCx(); const c = new Cards(); await c.poll(cx, "t1", true);
   let el = c.view("t1", T);
-  assert.match(textOf(el), /Show all 2 questions.*1 more question follows/);
+  assert.match(textOf(el), /显示全部 2 个问题.*还有 1 个问题/);
   assert.equal(byId(el, "card-answer"), null);
   fake.exec = ((prev) => (cmd, args) => args.includes("--all") ? (acts.push(args), jl(header("card"), question, end)) : prev(cmd, args))(fake.exec);
   byId(el, "card-all")._h.on_click({}, cx); await cx.settle();
   assert.ok(acts.some((a) => a.includes("--all")));
   await c.poll(cx, "t1", true, true);   // the screen still shows one question; the full card stays
   el = c.view("t1", T);
-  assert.match(textOf(el), /question 1 of 2/);
+  assert.match(textOf(el), /第 1 \/ 2 题/);
   assert.ok(byId(el, "card-next"));
 });
 
@@ -178,7 +178,7 @@ test("two views of one card: Show all in one, both show every question", async (
   byId(a.view("t1", T), "card-all")._h.on_click({}, cx); await cx.settle();
   await b.poll(cx, "t1", true, true); await cx.settle();
   assert.equal(alls, 1);
-  assert.match(textOf(b.view("t1", T)), /question 1 of 2/);
+  assert.match(textOf(b.view("t1", T)), /第 1 \/ 2 题/);
 });
 
 test("own answer: a row like the options; clicks and keys in it stay in the text box", async () => {
@@ -206,7 +206,7 @@ test("another agent in the pane: the card says so, nothing sent", async () => {
   fake.result = "changed"; fake.message = "another agent is in this pane now; nothing was sent";
   const cx = fakeCx(); const c = new Cards(); await c.poll(cx, "t1", true);
   byId(c.view("t1", T), "card-allow")._h.on_click({}, cx); await cx.settle();
-  assert.match(textOf(byId(c.view("t1", T), "card-note")), /Another agent is in this pane now/);
+  assert.match(textOf(byId(c.view("t1", T), "card-note")), /此窗格现在由另一个 agent 占用/);
 });
 
 test("another agent after some keys went in: the card keeps the message, not 'Nothing was sent'", async () => {
@@ -215,8 +215,8 @@ test("another agent after some keys went in: the card keeps the message, not 'No
   const cx = fakeCx(); const c = new Cards(); await c.poll(cx, "t1", true);
   byId(c.view("t1", T), "card-allow")._h.on_click({}, cx); await cx.settle();
   const note = textOf(byId(c.view("t1", T), "card-note"));
-  assert.match(note, /Some keys may already be in: check the terminal/);
-  assert.doesNotMatch(note, /Nothing was sent/);
+  assert.match(note, /部分按键可能已经输入，请检查终端/);
+  assert.doesNotMatch(note, /未发送任何内容/);
 });
 
 test("an approval already answered and still on screen: buttons off, 1 and 2 do nothing, it says so", async () => {
@@ -228,10 +228,10 @@ test("an approval already answered and still on screen: buttons off, 1 and 2 do 
   byId(c.view("t1", T), "card-allow")._h.on_click({}, cx); await cx.settle();
   assert.equal(acts.length, 1);
   const el = c.view("t1", T);
-  assert.match(textOf(el), /may still arrive/);
+  assert.match(textOf(el), /按键可能仍会送达/);
   assert.equal(byId(el, "card-allow")._h.on_click, undefined, "Allow is off");
   assert.equal(byId(el, "card-deny")._h.on_click, undefined, "Deny is off");
-  assert.match(textOf(el), /Answer sent/);
+  assert.match(textOf(el), /回答已发送/);
   assert.equal(c.key_down({ key: "1", keystroke: { key: "1" } }, cx, "t1"), false);
   await cx.settle();
   assert.equal(acts.length, 1, "no second approve");
@@ -244,8 +244,8 @@ test("an agent Flockbook cannot tell apart: the card shows the sidecar's reason,
   fake.result = "no-identity"; fake.message = "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.";
   byId(c.view("t1", T), "card-allow")._h.on_click({}, cx); await cx.settle();
   const note = textOf(byId(c.view("t1", T), "card-note"));
-  assert.match(note, /cannot tell this agent/);
-  assert.doesNotMatch(note, /Another agent/);
+  assert.match(note, /无法区分此终端里的这个 Agent 和其他程序/);
+  assert.doesNotMatch(note, /此窗格现在由另一个 agent 占用/);
   fake.result = undefined; fake.message = undefined;
 });
 
@@ -256,8 +256,8 @@ test("another press was being handled at the same moment: it says press again, a
   fake.result = "busy"; fake.message = "Another press was being handled at the same moment, so this one sent nothing. Press again.";
   byId(c.view("t1", T), "card-allow")._h.on_click({}, cx); await cx.settle();
   const el = c.view("t1", T);
-  assert.match(textOf(byId(el, "card-note")), /Press again/);
-  assert.doesNotMatch(textOf(el), /Answer sent/, "not shown as answered");
+  assert.match(textOf(byId(el, "card-note")), /请再按一次/);
+  assert.doesNotMatch(textOf(el), /回答已发送/, "not shown as answered");
   fake.result = undefined; fake.message = undefined;
   assert.notEqual(byId(el, "card-allow")._h.on_click, undefined, "Allow is still on");
   byId(el, "card-allow")._h.on_click({}, cx); await cx.settle();
@@ -273,7 +273,7 @@ test("a question the review cannot show: Send off from the start, the reason, an
   cardNow = { ...question, blocked: LABELS };
   const cx = fakeCx(); const c = new Cards(cx); await c.poll(cx, "t1", true);
   let el = c.view("t1", T);
-  assert.match(textOf(byId(el, "card-blocked")), /review screen could not show/, "said on the first question already");
+  assert.match(textOf(byId(el, "card-blocked")), /终端确认界面无法显示所选的选项/, "said on the first question already");
   byId(el, "card-q0-o1")._h.on_click({}, cx);
   byId(c.view("t1", T), "card-q1-o0")._h.on_click({}, cx);
   el = c.view("t1", T);
@@ -305,7 +305,7 @@ test("an own answer the review cannot show: checked again as it changes, Send of
   const last = () => JSON.parse(cards.at(-1)[cards.at(-1).indexOf("--answers") + 1]);
   assert.deepEqual(last(), [{ picks: [1] }, { picks: [], other: "x, y" }], "a change reads the card again at once, with the answers so far");
   let el = c.view("t1", T);
-  assert.match(textOf(byId(el, "card-blocked")), /Change it, or answer in the terminal/);
+  assert.match(textOf(byId(el, "card-blocked")), /请修改回答，或在终端中回答/);
   assert.equal(byId(el, "card-answer")._h.on_click, undefined, "Send is off");
   await type("olive");
   el = c.view("t1", T);
@@ -364,7 +364,7 @@ test("review-screen stop: when act fails and poll drops card to null, a read-onl
 
   const el = c.view("t1", T);
   assert.notEqual(el, null, "stop banner remains visible when card became null with an error/stop note");
-  assert.match(textOf(byId(el, "card-note")), /Review screen did not match/);
+  assert.match(textOf(byId(el, "card-note")), /终端确认界面与预期不符/);
   assert.equal(byId(el, "card-q0-o0"), null, "option picking is hidden on stop banner");
   assert.equal(byId(el, "card-answer"), null, "Send answer is hidden on stop banner");
   assert.equal(c.key_down({ key: "1", modifiers: {} }, cx, "t1"), false, "digit keys disabled");

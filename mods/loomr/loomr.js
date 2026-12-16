@@ -47,7 +47,7 @@ export async function renameLead(id, name) {
   let r;
   try { r = await exec(await loomrBin(), ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
-  if (r?.code !== 0) return String(r?.stderr || r?.stdout || "loomr did not answer").trim().split("\n")[0];
+  if (r?.code !== 0) return String(r?.stderr || r?.stdout || "loomr 没有响应").trim().split("\n")[0];
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};
   await readGuard({ ...g, names: name ? { ...names, [id]: name } : names });
   return null;
@@ -103,7 +103,7 @@ export function sideTools(t) {
   const cur = currentTerminal();
   const b = (id, child, action, _size, tip) => button(t, id, child, action, 28, tip);
   return h_flex().flex_none().gap(2).items_center()
-    .when(Boolean(cur), (el) => el.child(b("terminal", svg(icon("terminal")).size(15), () => openTerminal(cur), 28, "Agent's terminal (⌃`)")))
+    .when(Boolean(cur), (el) => el.child(b("terminal", svg(icon("terminal")).size(15), () => openTerminal(cur), 28, "Agent 的终端 (⌃`)")))
     .when(shared(KEY_ON) === true && Boolean(cur), (el) => el.child(resourcesButton(t, cur, b)));
 }
 
@@ -220,7 +220,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
     const rename = (cx) => names?.open(r.key, leadById(r.key), cx);
     const open = lead ? () => { enter(); showTab(tab, kids ? a.address : null); } : ext ? () => openLinked(r) : () => { enter(); showAgent(a.address, here ? tab : { ...tab, active: false }); };
     const address = a?.address ?? r.term?.address;
-    const menu = lead ? () => tabItems(tab, { lead: orch && names ? r.key : null, agent: tabAgents(tab.id)[0] ?? null, spaceId: here ? null : space.id, list: tabs }) : () => [orch && names ? renameItem(r.key) : null, { label: "Open terminal", act: "terminal", args: { address } }];
+    const menu = lead ? () => tabItems(tab, { lead: orch && names ? r.key : null, agent: tabAgents(tab.id)[0] ?? null, spaceId: here ? null : space.id, list: tabs }) : () => [orch && names ? renameItem(r.key) : null, { label: "打开终端", act: "terminal", args: { address } }];
     return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(12).gap(9).items_center().rounded(Math.floor(g.h / 2)).text_size(g.font)
       .when(g.gap > 0, (el) => el.mb(g.gap))
       .text_color(on ? t.foreground : g.kid ? t.dim : t.muted).when(on, (el) => el.bg(t.selected).font_weight(600))
@@ -229,7 +229,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(menu(), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
       .child(markCol(id, g, statusMark(lead ? tab.status : a?.status ?? r.term?.status ?? null, t)))
       .when(r.count > 0, (el) => el.child(div().absolute().left(SIDE_PL).top((g.h - SIDE_FOLD) / 2)
-        .child(foldButton(t, `${id}-fold`, !r.collapsed, r.collapsed ? "Show workers" : "Hide workers", () => toggleFold(r.key)))))
+        .child(foldButton(t, `${id}-fold`, !r.collapsed, r.collapsed ? "显示 worker" : "隐藏 worker", () => toggleFold(r.key)))))
       .child(writing ? names.field(t) : h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(orch, (el) => el.font_weight(600).text_color(label === LEAD ? t.accent : t.foreground)).child(label))
         .when(orch && label !== LEAD, (el) => el.child(div().id(`side-orch-${lead ? tab.id : r.key}`).flex_none().h(16).px(6).flex().items_center().rounded(8).border(1).border_color(t.accent).text_color(t.accent).text_size(10.5).font_weight(600).child(LEAD)))
@@ -239,10 +239,10 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .when(r.count > 0, (el) => el.child(div().id(`${id}-count`).flex_none().text_size(11).text_color(t.dim).child(String(r.count))));
   };
   return v_flex().id(here ? "side-tabs" : `side-tabs-${space.id}`).pl(8).pt(2).pb(6).gap(SIDE_LINE.bridge)
-    .children(all.length ? shown.map((r, i) => row(r, layout[i])) : [div().pl(SIDE_MARK_PL).pr(12).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
+    .children(all.length ? shown.map((r, i) => row(r, layout[i])) : [div().pl(SIDE_MARK_PL).pr(12).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("此工作区没有标签页")]);
 }
 
-export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "Sidebar (⌘B)")
+export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "侧边栏 (⌘B)")
   .absolute().top(14).left(lightsRoom()).bg(t.chrome).border(1).border_color(t.border);
 
 export const KEY_QUOTE = "loomr.composer.quote";

@@ -19,9 +19,9 @@ function windowButton(t, id, glyph, tip, cmd) {
 export function windowControls(t, w = window()) {
   if (w?.buttons !== true) return null;
   return h_flex().id("window-controls").flex_none().items_center().gap(2)
-    .child(windowButton(t, "win-min", "\u2013", "Minimize", "window.minimize"))
-    .child(windowButton(t, "win-max", w.maximized ? "\u2750" : "\u25a1", w.maximized ? "Restore" : "Maximize", "window.maximize"))
-    .child(windowButton(t, "win-close", "\u00d7", "Close", "window.close"));
+    .child(windowButton(t, "win-min", "\u2013", "最小化", "window.minimize"))
+    .child(windowButton(t, "win-max", w.maximized ? "\u2750" : "\u25a1", w.maximized ? "还原" : "最大化", "window.maximize"))
+    .child(windowButton(t, "win-close", "\u00d7", "关闭", "window.close"));
 }
 
 // Whether the panel block is hidden (or absent) in the live layout tree: the chat header then holds the controls.

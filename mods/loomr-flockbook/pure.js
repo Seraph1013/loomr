@@ -28,8 +28,7 @@ export function visibleRows(rows, { pure = false, expandedFolds = new Set() } = 
   return out;
 }
 
-const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-export const foldLabel = (fold, open = false) => `${[fold.notes && count(fold.notes, "quiet worker note"), fold.tools && count(fold.tools, fold.notes ? "tool call" : "quiet tool call")].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
+export const foldLabel = (fold, open = false) => `${[fold.notes && `${fold.notes} 条 worker 备注`, fold.tools && `${fold.tools} 次${fold.notes ? "" : "后台"}工具调用`].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
 export function shownIndexOf(shown, id) {
   const i = shown.findIndex((r) => r.id === id);
   return i >= 0 ? i : shown.findIndex((r) => r.k === "fold" && r.items.some((x) => x.id === id));

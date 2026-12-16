@@ -64,7 +64,7 @@ test("hhmm reads epoch ms, epoch seconds and ISO strings; anything else is no ti
 test("messageQuote / selectionQuote build the composer chip's quote", () => {
   const long = "## 标题\n\n" + "很长的正文".repeat(100);
   expect(messageQuote(long, 123)).toEqual({ anchor: "标题", ts: 123, selected: false });
-  expect(messageQuote("", 1, 2)).toEqual({ anchor: "2 images", ts: 1, selected: false });
+  expect(messageQuote("", 1, 2)).toEqual({ anchor: "2 张图片", ts: 1, selected: false });
   expect(messageQuote("", 1, 0)).toBe(null);
   expect(selectionQuote("  右侧差\n 1px ")).toEqual({ anchor: "右侧差 1px", ts: null, selected: true });
   expect(selectionQuote("   ")).toBe(null);
@@ -82,6 +82,6 @@ test("orchNames: Chat capsules read Lead · <engine>, #1/#2 only when engines re
 
 test("orchNames: a plain session never reads Lead: its explicit name, else Session · <engine>; the header names a kind only when all share it", () => {
   const mixed = [{ terminal: "t2rb", agent: "antigravity", orch: true }, { terminal: "t2qk", agent: "antigravity", name: "t2qk", orch: false }, { terminal: "t2vy", agent: "claude-code", name: "nightly-1211", orch: false }, { terminal: "t2x", agent: "antigravity" }];
-  expect(orchNames(mixed)).toEqual({ t2rb: "Lead · agy", t2qk: "Session · agy #1", t2vy: "nightly-1211", t2x: "Session · agy #2" });
-  expect([sharedKind(mixed), sharedKind(mixed.slice(0, 1)), sharedKind(mixed.slice(1))]).toEqual([null, "Lead", "Session"]);
+  expect(orchNames(mixed)).toEqual({ t2rb: "Lead · agy", t2qk: "会话 · agy #1", t2vy: "nightly-1211", t2x: "会话 · agy #2" });
+  expect([sharedKind(mixed), sharedKind(mixed.slice(0, 1)), sharedKind(mixed.slice(1))]).toEqual([null, "Lead", "会话"]);
 });

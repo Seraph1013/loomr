@@ -50,8 +50,8 @@ const hcCalls = () => log.exec.filter(([cmd]) => cmd === "hc").map(([, args]) =>
 test("the failed strip says what is wrong and what each button does; no Retry, and nothing is pressed by itself", async () => {
   const { r, at } = await failed();
   assert.deepEqual([r.state, r.code, boxFull(r)], ["failed", "box_not_empty", true]);
-  assert.equal(textOf(at("state")), `${BOX_HAS_TEXT} Clear and resend Open terminal ×`);
-  assert.match(BOX_HAS_TEXT, /erases that text/, "the draft is lost: said before the press");
+  assert.equal(textOf(at("state")), `${BOX_HAS_TEXT} 清空并重发 打开终端 ×`);
+  assert.match(BOX_HAS_TEXT, /清除这些文字/, "the draft is lost: said before the press");
   assert.equal(at("retry"), null);
   assert.deepEqual(acts, ["send"], "no key goes out before the press");
 });
@@ -102,7 +102,7 @@ test("a box that stays full ends after a few rounds with the way to the terminal
   await press("clear");
   assert.deepEqual([r.state, r.note], ["failed", BOX_KEPT]);
   assert.equal(acts.filter((a) => a === "keys").length, 4);
-  assert.equal(textOf(at("state")), `${BOX_KEPT} Clear and resend Open terminal ×`);
+  assert.equal(textOf(at("state")), `${BOX_KEPT} 清空并重发 打开终端 ×`);
   box.keysCode = 1; acts.length = 0;
   await press("clear");
   assert.deepEqual(acts, ["send", "keys"]);

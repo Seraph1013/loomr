@@ -2,7 +2,7 @@ const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 export const OSC = ["blocked", "working", "done", "idle"];
 export const SORTS = ["priority", "space"];
 const GLYPH = { blocked: "!", working: "●", done: "✓", idle: "○" };
-const STATE_LABEL = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
+export const STATE_LABEL = { blocked: "待你处理", done: "已完成", working: "进行中", idle: "空闲" };
 const STATE_ORDER = ["blocked", "done", "working", "idle"];
 
 export function oscStatus(raw, extra = null) {
@@ -72,10 +72,10 @@ export function orderRoots(roots, { sort = "priority", changed = {} } = {}) {
   const priority = sort !== "space", at = (r) => changed[r.address]?.at ?? 0;
   const byPriority = (a, b) => (RANK[b.rollup] ?? 0) - (RANK[a.rollup] ?? 0) || at(b) - at(a) || (a.address < b.address ? -1 : a.address > b.address ? 1 : 0);
   const pinned = roots.filter((r) => r.pinned), rest = roots.filter((r) => !r.pinned), groups = [];
-  if (pinned.length) groups.push({ id: "pinned", label: "Pinned", roots: priority ? [...pinned].sort(byPriority) : pinned });
+  if (pinned.length) groups.push({ id: "pinned", label: "已置顶", roots: priority ? [...pinned].sort(byPriority) : pinned });
   if (!priority) {
     const bySpace = new Map();
-    for (const r of rest) { const l = r.space_name || "No space"; (bySpace.get(l) ?? bySpace.set(l, []).get(l)).push(r); }
+    for (const r of rest) { const l = r.space_name || "无工作区"; (bySpace.get(l) ?? bySpace.set(l, []).get(l)).push(r); }
     for (const [label, list] of bySpace) groups.push({ id: `space-${label}`, label, roots: list });
     return groups;
   }
@@ -88,16 +88,16 @@ export function orderRoots(roots, { sort = "priority", changed = {} } = {}) {
 }
 
 export const spaceMenu = (id) => [
-  { label: "Rename", run: ["space.rename", { id }] },
-  { label: "New tab", run: ["tab.new", { space: id }] },
-  { label: "New space", run: ["space.new", {}] },
-  { label: "Close", run: ["space.close", { id }], separated: true },
+  { label: "重命名", run: ["space.rename", { id }] },
+  { label: "新建标签页", run: ["tab.new", { space: id }] },
+  { label: "新建工作区", run: ["space.new", {}] },
+  { label: "关闭", run: ["space.close", { id }], separated: true },
 ];
 export function processMenu(node, { root = false, pinned = false, open = true } = {}) {
-  const items = [{ label: "Focus", run: focusCommand(node) }];
-  if (root) items.push({ label: pinned ? "Unpin" : "Pin to top", run: ["terminal.pin", { terminal: node.address, pinned: !pinned }] });
-  if (node.pane) items.push({ label: "Rename", run: ["pane.rename", { pane: node.pane }] });
-  if (node.children.length > 0 && !node.forced) items.push({ label: open ? "Collapse" : "Expand", fold: node.address });
-  items.push({ label: "Interrupt", run: ["terminal.send_key", { keys: "ctrl-c", terminal: node.address }], separated: true }, { label: "Close", run: ["terminal.kill", { terminal: node.address }] });
+  const items = [{ label: "聚焦", run: focusCommand(node) }];
+  if (root) items.push({ label: pinned ? "取消置顶" : "置顶", run: ["terminal.pin", { terminal: node.address, pinned: !pinned }] });
+  if (node.pane) items.push({ label: "重命名", run: ["pane.rename", { pane: node.pane }] });
+  if (node.children.length > 0 && !node.forced) items.push({ label: open ? "折叠" : "展开", fold: node.address });
+  items.push({ label: "中断", run: ["terminal.send_key", { keys: "ctrl-c", terminal: node.address }], separated: true }, { label: "关闭", run: ["terminal.kill", { terminal: node.address }] });
   return items;
 }

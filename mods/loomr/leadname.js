@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, Input, InputState } from "gpui-base";
 import { checking, notify } from "herdr";
 import { LEAD } from "./pure.js";
+import { uiFont } from "./fonts.js";
 import { renameLead, leadById } from "./loomr.js";
 import { takeLeadRename } from "./menu.js";
 
@@ -38,7 +39,7 @@ export class LeadNames {
   }
 
   open(id, { name = "", engine = null } = {}, cx, text = name, error = null) {
-    Object.assign(this, { id, was: name, engine, hint: engine ? `Default (${engine})` : "Default", error, at: Date.now() });
+    Object.assign(this, { id, was: name, engine, hint: engine ? `默认 (${engine})` : "默认", error, at: Date.now() });
     this.input.set_value(text);
     this.input.focus();
     try { this.input.set_selected_range({ start: 0, end: text.length }); } catch { /* the cursor stays */ }
@@ -54,7 +55,7 @@ export class LeadNames {
     if (!save || name === was) return;
     const why = await renameLead(id, name);
     if (!why) return;
-    notify({ title: "Lead name not saved", body: why, level: "info", timeout: 4000 });
+    notify({ title: "未能保存 Lead 名称", body: why, level: "info", timeout: 4000 });
     if (!this.id) this.open(id, { name: was, engine }, cx, name, why);
   }
 
@@ -64,7 +65,7 @@ export class LeadNames {
       .flex_1().min_w(0).gap(6).items_center().when(Boolean(this.error), (el) => el.tooltip(this.error))
       .child(div().flex_none().text_size(10.5).font_weight(600).text_color(t.accent).child(LEAD))
       .child(h_flex().relative().flex_1().min_w(0).h(22).items_center().border_b(1).border_color(this.error ? t.accent : t.border)
-        .child(Input.new(this.input).w_full().h_full().text_size(13).text_color(t.foreground))
+        .child(Input.new(this.input).w_full().h_full().text_size(13).font_family(uiFont()).text_color(t.foreground))
         .when(!this.input.value(), (el) => el.child(div().id("side-lead-hint").absolute().left(0).text_size(13).text_color(t.dim).child(this.hint))));
   }
 }

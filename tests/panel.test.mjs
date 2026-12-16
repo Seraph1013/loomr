@@ -66,7 +66,7 @@ test("动态 is one timeline of posts across threads, newest first, each reply q
 });
 
 test("foldHint points at the full body of a long event", () => {
-  assert.equal(foldHint(ev("l", "worker", "evidence", { body_ref: { sha256: "s", bytes: 4096 } })), "⋯ +4096B · feed body l");
+  assert.equal(foldHint(ev("l", "worker", "evidence", { body_ref: { sha256: "s", bytes: 4096 } })), "⋯ +4096B · feed 正文 l");
   assert.equal(foldHint(ev("s", "worker", "reply")), null);
 });
 
@@ -94,7 +94,7 @@ test("a failed send writes no reply and says which step failed", async () => {
   const calls = [];
   const feed = async (args) => { calls.push(args[0]); return { code: 1, stdout: "", stderr: "feed: send to hc t9 failed: no such terminal\n" }; };
   assert.deepEqual(await deliverReply(feed, snap("b", "BLOCKED:needs_input", { terminal: "t9" }), "go"),
-    { ok: false, step: "send", target: "t9", note: "feed: send to hc t9 failed: no such terminal" });
+    { ok: false, step: "send", target: "t9", note: "无法向终端 t9 发送：没有这个终端。" });
   assert.deepEqual(calls, ["send"]);
 });
 
@@ -245,11 +245,11 @@ test("OKR tab: each active O's KR progress, LIVE and BLOCKED subtree, ordered bl
   assert.deepEqual(view.okrs.map((o) => o.thread), ["O1", "O5", "O2", "O3", "O4"]);
   const by = Object.fromEntries(view.okrs.map((o) => [o.thread, [o.verified, o.total, o.live, o.blocked, o.stalled, o.done, okrState(o)]]));
   assert.deepEqual(by, {
-    O1: [1, 2, 1, 1, false, false, "Active"],
-    O5: [0, 0, 0, 0, true, false, "Stalled"],
-    O2: [0, 1, 0, 0, true, false, "Stalled"],
-    O3: [0, 1, 1, 0, false, false, "Active"],
-    O4: [1, 1, 0, 0, false, true, "All KRs ✓ · wrap up"],
+    O1: [1, 2, 1, 1, false, false, "进行中"],
+    O5: [0, 0, 0, 0, true, false, "已停滞"],
+    O2: [0, 1, 0, 0, true, false, "已停滞"],
+    O3: [0, 1, 1, 0, false, false, "进行中"],
+    O4: [1, 1, 0, 0, false, true, "KR 全部 ✓ · 可收尾"],
   });
   assert.equal(view.okrs[1].last, "2026-12-07T00:00:00Z");
   assert.equal(view.okrs[2].last, "2026-12-07T02:00:00Z");
@@ -274,16 +274,16 @@ test("OKR tab: 主力算力 counts LIVE on any O's subtree, 散票 counts LIVE /
     snap("w", "WITHDRAWN", { children: [], parent_thread: null, retired: { event: "w", ts: "t", successor: null } })];
   const view = okrTab(threads);
   assert.deepEqual([view.liveOnO, view.liveTotal, view.loose], [2, 3, { live: 1, ready: 1, stale: 1 }]);
-  assert.equal(okrSummary(view), "On O 2/3 live · Loose 1 live / 1 ready");
-  assert.equal(looseLine(view), "Loose: 1 live · 1 ready · 1 stale");
+  assert.equal(okrSummary(view), "O 上 2/3 活跃 · 散项 1 活跃 / 1 就绪");
+  assert.equal(looseLine(view), "散项：1 活跃 · 1 就绪 · 1 停滞");
 });
 
 test("OKR tab: no active O in scope leaves an empty state that points at All and post --okr, never a missing tab", () => {
   const view = okrTab(inScope(forest().map((t) => ({ ...t, repo: t.thread === "loose" ? "solo" : "r" })), "solo"));
   assert.deepEqual(view, { okrs: [], liveOnO: 0, liveTotal: 1, loose: { live: 1, ready: 0, stale: 0 } });
   assert.deepEqual(okrTab([]), { okrs: [], liveOnO: 0, liveTotal: 0, loose: { live: 0, ready: 0, stale: 0 } });
-  assert.match(okrEmpty("project"), /No active O in this project.*switch to All.*loomr post --okr/);
-  assert.match(okrEmpty("all"), /^No active O · .*loomr post --okr/);
+  assert.match(okrEmpty("project"), /此项目没有进行中的 O.*切换到“全部”.*loomr post --okr/);
+  assert.match(okrEmpty("all"), /^没有进行中的 O · .*loomr post --okr/);
   assert.equal(okrTab(forest().filter((t) => t.thread !== "OR")).okrs.length, 5);
 });
 
@@ -331,10 +331,10 @@ test("smart scope: a space opens on its project whatever state its threads are i
   assert.equal(defaultScope({ name: "nawaban" }, [snap("X", "OPEN", { repo: "nawaban-rex" })]), "nawaban-rex");
   // The chip row: All with every blocked thread, then each project by name with its own; a picked one that left the feed stays listed.
   assert.deepEqual(scopeChips(threads), [
-    { repo: null, label: "All", blocked: 2 }, { repo: "loomr", label: "loomr", blocked: 1 }, { repo: "nawaban", label: "nawaban", blocked: 0 }, { repo: "roubao", label: "roubao", blocked: 1 }]);
-  assert.deepEqual(scopeChips(threads, "nawaban").map((c) => c.label), ["All", "loomr", "nawaban", "roubao"], "listed once, in its place");
-  assert.deepEqual(scopeChips(threads, "gone").map((c) => c.label), ["All", "gone", "loomr", "nawaban", "roubao"]);
-  assert.deepEqual(scopeChips([]), [{ repo: null, label: "All", blocked: 0 }]);
+    { repo: null, label: "全部", blocked: 2 }, { repo: "loomr", label: "loomr", blocked: 1 }, { repo: "nawaban", label: "nawaban", blocked: 0 }, { repo: "roubao", label: "roubao", blocked: 1 }]);
+  assert.deepEqual(scopeChips(threads, "nawaban").map((c) => c.label), ["全部", "loomr", "nawaban", "roubao"], "listed once, in its place");
+  assert.deepEqual(scopeChips(threads, "gone").map((c) => c.label), ["全部", "gone", "loomr", "nawaban", "roubao"]);
+  assert.deepEqual(scopeChips([]), [{ repo: null, label: "全部", blocked: 0 }]);
 });
 
 test("a status line is a 3 s toast: shown before it expires, gone after, never stuck", () => {
@@ -349,12 +349,13 @@ test("a status line is a 3 s toast: shown before it expires, gone after, never s
   assert.ok(receiptOf(false, "x").until - Date.now() <= RECEIPT_MS);
 });
 
-test("panel copy is plain English: sentence case, no shouting tags, no Chinese UI strings left", () => {
-  assert.deepEqual([blockedTag("awaiting_approval"), blockedTag("needs_input"), blockedTag(null)], ["Approval", "Needs input", "Needs input"]);
+test("panel copy is Simplified Chinese: readable tags, no shouting tags, no old English UI copy left", () => {
+  assert.deepEqual([blockedTag("awaiting_approval"), blockedTag("needs_input"), blockedTag(null)], ["待审批", "需要输入", "需要输入"]);
   const main = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
   const pure = readFileSync(new URL("../mods/spec01-panel/panel.js", import.meta.url), "utf8");
   for (const s of ["NO POSTS MATCH", "NO PENDING DECISIONS", "THR ·", "SENT →", "LOADING FEED", "toUpperCase"]) assert.ok(!main.includes(s), s);
-  for (const [f, src] of [["main.js", main], ["panel.js", pure]]) assert.doesNotMatch(src, /[\u4e00-\u9fff]/, f + " has no Chinese copy");
+  for (const [f, src] of [["main.js", main], ["panel.js", pure]]) assert.match(src, /[\u4e00-\u9fff]/, f + " has Chinese copy");
+  for (const s of ["Approval", "Needs input", "No pending decisions", "No threads yet", "Recommended", "Unsnooze", '"Withdraw"', "Search threads…"]) assert.ok(!main.includes(s), "old English copy left: " + s);
 });
 
 test("on Flockbook's themes the clean skin takes the theme's own colors; our own layouts keep their fixed skins", () => {
@@ -406,8 +407,8 @@ test("the Lead is called Lead: bylines, names and tags, with no ORCH left in eit
   assert.equal(postByline(ev("1", "worker", "progress", { terminal: "t2ky" })), "t2ky");
   assert.equal(postByline(ev("2", "orchestrator", "reply", { terminal: "t1fh" })), "Lead t1fh");
   assert.equal(postByline(ev("3", "orchestrator", "intent")), "Lead");
-  assert.equal(postByline(ev("4", "human", "reply", { author: "local:user:victor" })), "You");
-  assert.equal(postByline(ev("5", "system", "progress")), "System");
+  assert.equal(postByline(ev("4", "human", "reply", { author: "local:user:victor" })), "你");
+  assert.equal(postByline(ev("5", "system", "progress")), "系统");
   assert.deepEqual([ROLE_NAME.orchestrator, ROLE_TAG.orchestrator], ["Lead", "LEAD"]);
   for (const dir of ["spec01-panel", "loomr-flockbook"]) for (const f of readdirSync(new URL(`../mods/${dir}/`, import.meta.url)).filter((x) => x.endsWith(".js"))) {
     const src = readFileSync(new URL(`../mods/${dir}/${f}`, import.meta.url), "utf8");
@@ -502,7 +503,7 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
   assert.ok(body.includes('.id("search-clear").size(20).rounded(10)'), "its round × keeps 7px to the cap on every side");
   // 3. Calm summary + in-place expand/collapse on pending & stream.
   const bodyText = block("cleanBodyText");
-  assert.ok(bodyText.includes("summaryOf(") && bodyText.includes('"Show more"') && bodyText.includes('"Show less"'));
+  assert.ok(bodyText.includes("summaryOf(") && bodyText.includes('"显示更多"') && bodyText.includes('"收起"'));
   assert.ok(block("pendingCard").includes("this.cleanBodyText("));
   assert.ok(block("cleanTaskCard").includes("this.cleanBodyText("));
   // 4. Right panel background uses INK.chrome for left-right symmetry in light (#ffffff) and dark (#1c1c1c).
@@ -534,8 +535,8 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
       const state = () => [at("opt-T-0")._a.aria_selected, at("opt-T-1")._a.aria_selected, Boolean(at("confirm-T")._h.on_click)];
       assert.equal(at("choices-T")._a.role, "radio_group");
       assert.equal(at("opt-T-1")._a.role, "radio_button");
-      assert.match(textOf(at("opt-T-1")), /B.*Recommended/);
-      assert.equal(textOf(at("confirm-T")), "Confirm");
+      assert.match(textOf(at("opt-T-1")), /B.*推荐/);
+      assert.equal(textOf(at("confirm-T")), "确认");
       assert.deepEqual(state(), [false, false, false], name + ": the recommended option is not picked for the reader");
       const muted = at("confirm-T")._a.bg;
       click("opt-T-1");
@@ -719,7 +720,7 @@ test("动态 one-task-one-card: active threads newest-first, no retired, latest 
   assert.equal(isNoiseEvent(noisyEvents.at(-2)), true);
   assert.equal(latestEventOf(noisyEvents).id, "n-ev");
   // Status light labels & evidence URL extraction.
-  assert.deepEqual(["LIVE:t1", "BLOCKED:needs_input", "VERIFIED:abc", "STALE", "OPEN"].map((s) => taskStatus(s).label), ["Live", "Blocked", "Verified", "Stalled", "Queued"]);
+  assert.deepEqual(["LIVE:t1", "BLOCKED:needs_input", "VERIFIED:abc", "STALE", "OPEN"].map((s) => taskStatus(s).label), ["进行中", "已阻塞", "已验证", "已停滞", "排队中"]);
   assert.equal(evidenceUrl({ url: "https://a.example/1", summary: "see https://b.example" }), "https://a.example/1");
   assert.equal(evidenceUrl({ summary: "预览 https://b.example/x." }), "https://b.example/x");
   assert.equal(evidenceUrl({ cmd: "curl https://c.example/ok", summary: "ok" }), "https://c.example/ok");
@@ -908,11 +909,11 @@ test("Snooze 持久化辅助、到期自动回弹进 needsYou、非 BLOCKED 忽�
   assert.deepEqual(parseSnooze("not-json"), {});
   assert.deepEqual(parseSnooze('{"A": 123, "B": -5, "C": "bad"}'), { A: 123 });
   assert.equal(snoozeFile("/Users/v"), "/Users/v/loomr/.state/snooze.json");
-  assert.equal(snoozeLeft(now + 30_000, now), "due now");
-  assert.equal(snoozeLeft(now + 25 * 60_000, now), "in 25m");
-  assert.equal(snoozeLeft(now + 5 * 3600_000, now), "in 5h");
-  assert.equal(snoozeLeft(now + SNOOZE_1D_MS, now), "in 1d");
-  assert.equal(snoozeLeft(now + 54 * 3600_000, now), "in 2d 6h");
+  assert.equal(snoozeLeft(now + 30_000, now), "即将到期");
+  assert.equal(snoozeLeft(now + 25 * 60_000, now), "25 分钟后");
+  assert.equal(snoozeLeft(now + 5 * 3600_000, now), "5 小时后");
+  assert.equal(snoozeLeft(now + SNOOZE_1D_MS, now), "1 天后");
+  assert.equal(snoozeLeft(now + 54 * 3600_000, now), "2 天 6 小时后");
 
   // Quote text format for orchestrator composer.
   assert.equal(QUOTE_SHARED_KEY, "loomr.composer.quote");
@@ -960,22 +961,22 @@ test("Spec01Panel UI 回归：顶栏精简为 Inbox + Threads 两 Tab，支持 S
   const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
   const render = src.match(/^  render\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
   const cleanHead = render.match(/const head = clean\s*\?([\s\S]*?):\s*h_flex/)?.[1] ?? "";
-  assert.ok(cleanHead.includes('cleanTab("pending", "Inbox"'), "clean head has Inbox tab");
-  assert.ok(cleanHead.includes('cleanTab("stream", "Threads")'), "clean head has Threads tab");
+  assert.ok(cleanHead.includes('cleanTab("pending", "收件箱"'), "clean head has Inbox tab");
+  assert.ok(cleanHead.includes('cleanTab("stream", "线程")'), "clean head has Threads tab");
   assert.ok(!cleanHead.includes('cleanTab("okr"'), "clean head trims OKR tab to 2 core tabs");
-  assert.ok(src.includes("Search threads…"));
-  assert.ok(src.includes('"1d"') && src.includes('"3d"') && src.includes('"Unsnooze"'));
-  for (const g of ['["inProgress", "Active"]', '["recent", "Recent"]', '["stalled", "Stalled"]', '["snoozed", "Snoozed"]', '["archived", "Older"]']) assert.ok(src.includes(g), g);
-  assert.ok(src.includes('"Quote"') && src.includes('"Reply · Enter to send"') && src.includes('"Recommended"') && src.includes('"Send"'));
-  assert.ok(src.includes('"No pending decisions"') && src.includes('"No threads yet"'));
-  assert.ok(src.includes('"Withdraw"') && src.includes('"withdraw"') && !src.includes('"Resume"'));
+  assert.ok(src.includes("搜索线程…"));
+  assert.ok(src.includes('"1天"') && src.includes('"3天"') && src.includes('"取消暂缓"'));
+  for (const g of ['["inProgress", "进行中"]', '["recent", "最近"]', '["stalled", "已停滞"]', '["snoozed", "已暂缓"]', '["archived", "更早"]']) assert.ok(src.includes(g), g);
+  assert.ok(src.includes('"引用"') && src.includes('"回复 · Enter 发送"') && src.includes('"推荐"') && src.includes('"发送"'));
+  assert.ok(src.includes('"没有待处理的决策"') && src.includes('"还没有线程"'));
+  assert.ok(src.includes('"撤回"') && src.includes('"withdraw"') && !src.includes('"Resume"'));
   // Threads cards: one Quote (Unsnooze when snoozed, Withdraw when stalled), no Reply, and pins open on click with no Copy.
   const blk = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   for (const card of ["cleanTaskCard", "taskCard"]) {
     const b = blk(card);
-    assert.ok(b.length > 0 && b.includes('"Quote"'), card + " has Quote");
+    assert.ok(b.length > 0 && b.includes('"引用"'), card + " has Quote");
     assert.ok(!b.includes('"Reply"') && !b.includes("toggleReply") && !b.includes("ReplyBox") && !b.includes('"Send'), card + " has no Reply");
-    assert.equal(b.split('"Quote"').length - 1, 1, card + " has exactly one Quote");
+    assert.equal(b.split('"引用"').length - 1, 1, card + " has exactly one Quote");
   }
   assert.ok(!blk("linkPill").includes("copyArtifact") && blk("linkPill").includes("openArtifact"), "pins open, no Copy");
   assert.ok(src.includes("setShared(QUOTE_SHARED_KEY"));
@@ -1004,22 +1005,22 @@ test("Threads compact rows: every group but Active folds to one line (title, sta
   for (const g of ["inProgress", "needsYou", null, undefined]) assert.equal(isCompactGroup(g), false, String(g));
   for (const g of COMPACT_GROUPS) assert.equal(isCompactGroup(g), true, g);
   const done = { thread: snap("D", "LIVE:t1", { title: "Ship the page", updated: h(3), terminal: "t1", terminal_status: "idle", delivered_at: h(3) }) };
-  assert.deepEqual(compactRow(done, "recent", now), { title: "Ship the page", label: "Done", tone: "done", time: "3h", mark: null });
+  assert.deepEqual(compactRow(done, "recent", now), { title: "Ship the page", label: "已完成", tone: "done", time: "3小时", mark: null });
   const parked = { thread: snap("S", "BLOCKED:needs_input", { title: null, updated: h(1) }), snoozedUntil: now + 26 * 3600e3 };
-  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "in 1d 2h", tone: "idle", time: "in 1d 2h", mark: null });
-  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "stalled", now), { title: "O title", label: "Stalled", tone: "idle", time: "1d", mark: null });
-  assert.equal(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "archived", now).label, "Verified");
+  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "1 天 2 小时后", tone: "idle", time: "1 天 2 小时后", mark: null });
+  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "stalled", now), { title: "O title", label: "已停滞", tone: "idle", time: "1天", mark: null });
+  assert.equal(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "archived", now).label, "已验证");
 });
 
 test("terminal_status blocked: a live worker stuck on a terminal prompt badges as a loud Blocked, never a calm Live", () => {
-  assert.deepEqual(taskStatus("LIVE:t1", "blocked"), { label: "Blocked", tone: "blocked", terminal: true });
-  for (const s of [null, "working", "idle", "done"]) assert.deepEqual(taskStatus("LIVE:t1", s), { label: "Live", tone: "working" }, String(s));
-  assert.deepEqual(taskStatus("BLOCKED:needs_input", "blocked"), { label: "Blocked", tone: "blocked" }, "a thread-level ask stays the Inbox kind");
+  assert.deepEqual(taskStatus("LIVE:t1", "blocked"), { label: "已阻塞", tone: "blocked", terminal: true });
+  for (const s of [null, "working", "idle", "done"]) assert.deepEqual(taskStatus("LIVE:t1", s), { label: "进行中", tone: "working" }, String(s));
+  assert.deepEqual(taskStatus("BLOCKED:needs_input", "blocked"), { label: "已阻塞", tone: "blocked" }, "a thread-level ask stays the Inbox kind");
   const stuck = snap("K", "LIVE:t9", { terminal: "t9", terminal_status: "blocked" });
   assert.equal(terminalBlocked(stuck), true);
   assert.equal(terminalBlocked({ ...stuck, status: "STALE" }), false);
   assert.equal(terminalBlocked({ ...stuck, terminal_status: "working" }), false);
-  assert.deepEqual(cardStatus({ thread: stuck }, "inProgress"), { label: "Blocked", tone: "blocked", terminal: true });
+  assert.deepEqual(cardStatus({ thread: stuck }, "inProgress"), { label: "已阻塞", tone: "blocked", terminal: true });
   // A stuck terminal is not idle/done, so it stays in Active where the alert badge shows.
   const g = deliverableGroups([{ ...stuck, delivered_at: "2026-12-07T00:00:00Z" }], new Map(), { now: Date.parse("2026-12-07T01:00:00Z") });
   assert.deepEqual(g.inProgress.map((c) => c.thread.thread), ["K"]);
@@ -1039,7 +1040,7 @@ test("Spec01Panel source: non-Active cards render foldedRow until unfolded, a cl
   for (const s of ['"Quote"', "evidenceBar", "artifactLinks", "cleanBodyText", '"Unsnooze"', '"Withdraw"']) assert.ok(!row.includes(s), "row has no " + s);
   assert.ok(blk("toggleUnfold").includes("this.unfolded.delete(") && blk("toggleUnfold").includes("this.unfolded.add("));
   const badge = blk("statusBadge");
-  assert.ok(badge.includes("taskStatus(t.status, t.terminal_status)") && badge.includes("TERM_ALERT") && badge.includes("Terminal blocked"));
+  assert.ok(badge.includes("taskStatus(t.status, t.terminal_status)") && badge.includes("TERM_ALERT") && badge.includes("终端阻塞"));
   assert.match(src, /const TERM_ALERT = "#[0-9a-f]{6}";/);
 });
 
@@ -1064,11 +1065,11 @@ test("statusBadge: Live is a green dot pill on monochrome clean skins, in the we
       const live = badge("LIVE:t1"), [led, label] = live.kids;
       assert.deepEqual([live._a.h, live._a.px, live._a.gap, live._a.rounded, live._a.bg], [20, 7, 5, 10, green + "16"], name + " pill");
       assert.deepEqual([led._a.size, "rounded_full" in led._a, led._a.bg], [6, true, green], name + " dot");
-      assert.deepEqual([label._a.text_color, "font_medium" in label._a, label.kids[0]], [green, true, "Live"], name + " text");
+      assert.deepEqual([label._a.text_color, "font_medium" in label._a, label.kids[0]], [green, true, "进行中"], name + " text");
       assert.notEqual(label._a.text_color, INK.muted, name + " is not grey");
       const idle = badge("STALE"), blocked = badge("BLOCKED:needs_input");
-      assert.deepEqual([idle._a.text_color, idle.kids], [INK.dim, ["Stalled"]], name + " idle stays calm, no dot");
-      assert.deepEqual([blocked._a.text_color, blocked.kids], [INK.blocked, ["Blocked"]], name + " blocked");
+      assert.deepEqual([idle._a.text_color, idle.kids], [INK.dim, ["已停滞"]], name + " idle stays calm, no dot");
+      assert.deepEqual([blocked._a.text_color, blocked.kids], [INK.blocked, ["已阻塞"]], name + " blocked");
       assert.equal(badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" }).kids[0]._a.bg, "#e5484d", name + " stuck terminal stays red");
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -1137,8 +1138,8 @@ test("an unfolded verified card on every skin: the footer names the past worker 
       assert.equal(past._h.on_click, undefined, name + ": nothing to click on a dead terminal");
       assert.equal(byId(open, "at-V"), null);
       assert.doesNotMatch(textOf(open), /✓/, name);
-      assert.equal(textOf(open).match(/Verified/g).length, 1, name + ": Verified is said once");
-      assert.deepEqual([textOf(up), up._a.tooltip, up._a.accessibility_label], ["▴", "Collapse", "Collapse"], name);
+      assert.equal(textOf(open).match(/已验证/g).length, 1, name + ": Verified is said once");
+      assert.deepEqual([textOf(up), up._a.tooltip, up._a.accessibility_label], ["▴", "收起", "收起"], name);
       up._h.on_click({}, cx);
       assert.equal(stopped, 1, name + ": the card under it must not toggle it open again");
       assert.ok(byId(card("VERIFIED:abc1234", "recent"), "row-V"), name + ": back to one line");
@@ -1156,11 +1157,11 @@ test("Threads: only Active opens by default; Recent folds to one header row like
   assert.ok(folded, "foldedOrder found");
   assert.deepEqual(JSON.parse(folded).map(([k]) => k), ["recent", "stalled", "snoozed", "archived", "queued"]);
   assert.ok(!/const top = /.test(body), "no open top list besides Active");
-  assert.ok(body.includes('this.deliverableSection("inProgress", "Active", groups.inProgress, now, { folded: false'));
+  assert.ok(body.includes('this.deliverableSection("inProgress", "进行中", groups.inProgress, now, { folded: false'));
   const web = readFileSync(new URL("../web/src/work.jsx", import.meta.url), "utf8");
   const FOLDED = web.match(/^const FOLDED = (\[[^\n]*\]);/m)?.[1];
   assert.deepEqual(JSON.parse(FOLDED).map(([k]) => k), ["recent", "stalled", "snoozed", "archived", "queued"]);
-  assert.ok(!web.includes('{section("recent", "Recent")}'), "web no longer opens Recent at the top");
+  assert.ok(!web.includes('{section("recent", "最近")}'), "web no longer opens Recent at the top");
 });
 
 
@@ -1197,9 +1198,9 @@ test("Windows frameless window controls: panel header when visible, chat header 
     byId(pEl, "win-min")._h.on_mouse_down({}, clickCx);
     assert.deepEqual(log.run.map(([c]) => c), ["window.minimize", "window.maximize", "window.close"]);
     assert.equal(stops, 4, "controls stop propagation so dragging never fights the buttons");
-    assert.equal(byId(pEl, "win-max")._a.tooltip, "Maximize");
+    assert.equal(byId(pEl, "win-max")._a.tooltip, "最大化");
     win.maximized = true;
-    assert.equal(byId(panel.render(), "win-max")._a.tooltip, "Restore");
+    assert.equal(byId(panel.render(), "win-max")._a.tooltip, "还原");
 
     // Chat draws no controls while the panel header holds them.
     fake.spaces = [space()]; fake.agents = [agent("t1", "idle")];

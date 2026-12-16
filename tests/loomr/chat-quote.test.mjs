@@ -79,7 +79,7 @@ test("the quote chip is per agent: another agent's composer never shows it; × c
   c.box(fake.agents[0]);
   c.setQuote("t1", rowQuote({ text: PARA, ts: TS }), cx);
   let el = c.render(fake.agents[0], THEME);
-  assert.match(textOf(byId(el, "quote")), /Re.*"Rollout plan"/);
+  assert.match(textOf(byId(el, "quote")), /引用.*"Rollout plan"/);
   el = c.render(fake.agents[1], THEME);
   assert.equal(byId(el, "quote"), null, "t2 has no quote");
   c.setQuote("t2", { anchor: "Other chat", ts: null }, cx);
@@ -141,7 +141,7 @@ test("right-click Quote on a message: the popup only asks; the chat view puts th
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900; v.render(cx);
   lastList._h.on_item_secondary_click("a1", { button: "right", position: { x: 0, y: 10 }, local_position: { x: 50, y: 10 } }, cx);
   const items = log.overlays.at(-1).props.items;
-  const i = items.findIndex((x) => x.label === "Quote");
+  const i = items.findIndex((x) => x.label === "引用");
   assert.ok(i >= 0, JSON.stringify(items.map((x) => x.label)));
   assert.deepEqual(items[i].args, { address: "t1", anchor: "Rollout plan", ts: TS, selected: false });
   assert.ok(!JSON.stringify(items[i].args).includes("migration"), "the menu carries the pointer, not the paragraph");
@@ -208,7 +208,7 @@ test("hover Quote: a click puts that message on the composer; the press starts n
   b._h.on_click({}, h.cx);
   assert.deepEqual(h.v.composer.quoteOf("t1"), { anchor: "Rollout plan", ts: TS, selected: false });
   h.v.rowMenu("u1", { local_position: { x: 50, y: 20 } });
-  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Quote"));
+  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "引用"));
   assert.ok(sizes.length);
 });
 
@@ -233,15 +233,16 @@ test("an old Quote ask (kept over a restart) is dropped", () => {
   assert.equal(fake.shared[KEY_CHAT_QUOTE], null);
 });
 
-// (d) English-only copy
-test("Quote copy is English only, like the rest of the mod", () => {
+// (d) Simplified Chinese copy, with the Re: pointer the agent reads kept
+test("Quote copy is Simplified Chinese, like the rest of the mod", () => {
   for (const f of ["pure.js", "composer.js", "chat.js", "menu.js"]) {
     const src = readFileSync(new URL(`../../mods/loomr/${f}`, import.meta.url), "utf8");
-    assert.doesNotMatch(src, /\p{Script=Han}/u, f);
+    assert.match(src, /\p{Script=Han}/u, f);
   }
   const cx = fakeCx(); const c = new Composer(cx);
   c.box(fake.agents[0]); c.setQuote("t1", { anchor: "Rollout plan", ts: TS }, cx);
   const chip = textOf(byId(c.render(fake.agents[0], THEME), "quote"));
-  assert.doesNotMatch(chip, /\p{Script=Han}/u);
-  assert.match(chip, /^Re/);
+  assert.match(chip, /^引用 "Rollout plan"/);
+  // The message that goes to the agent still carries the Re pointer that the web quote test also expects.
+  assert.equal(formatChatQuote({ anchor: "Rollout plan", ts: TS }, "ok"), 'Re [09:05] "Rollout plan" — ok');
 });

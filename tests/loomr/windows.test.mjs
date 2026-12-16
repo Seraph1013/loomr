@@ -100,8 +100,8 @@ test("resources on Windows: openPlan returns openLocal and openItem runs loomr o
   fake.window = winWindow(); fake.appHome = appHome;
   const target = "C:\\Users\\me\\docs\\plan.md", real = "C:\\Users\\me\\docs\\real plan.md";
   assert.deepEqual(R.openPlan({ kind: "doc", target, exists: true }, "t1"), { openLocal: target });
-  assert.match(R.openPlan({ kind: "doc", target: "C:\\Users\\me\\docs\\run.sh", exists: true }, "t1").why, /does not open/);
-  assert.match(R.openPlan({ kind: "doc", target: "C:\\Users\\me\\docs\\plan.md", exists: false }, "t1").why, /not found/);
+  assert.match(R.openPlan({ kind: "doc", target: "C:\\Users\\me\\docs\\run.sh", exists: true }, "t1").why, /无法打开/);
+  assert.match(R.openPlan({ kind: "doc", target: "C:\\Users\\me\\docs\\plan.md", exists: false }, "t1").why, /找不到文件/);
   const asked = [];
   fake.exec = (cmd, args) => {
     assert.equal(cmd, S.sidecarPath());
@@ -138,9 +138,9 @@ test("composer quoted/base: POSIX single quotes unchanged, Windows drive/backsla
 test("composer pick uses Herdr's native pickFiles on Windows", async () => {
   fake.window = winWindow();
   assert.equal(canPick(), true);
-  fake.pickFiles = async (opts) => { assert.deepEqual(opts, { prompt: "Attach files", multiple: true }); return ["C:\\a b\\shot.png", null, ""]; };
+  fake.pickFiles = async (opts) => { assert.deepEqual(opts, { prompt: "添加附件", multiple: true }); return ["C:\\a b\\shot.png", null, ""]; };
   assert.deepEqual(await chooseFiles(), { files: ["C:\\a b\\shot.png"], error: null });
-  assert.deepEqual(log.pickFiles, [{ prompt: "Attach files", multiple: true }]);
+  assert.deepEqual(log.pickFiles, [{ prompt: "添加附件", multiple: true }]);
 });
 
 test("pure.js: Windows executable names normalize for shells and agents; cwd splits on backslashes", () => {

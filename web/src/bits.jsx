@@ -28,7 +28,7 @@ export const Mono = (props) => {
 // The one loud mark: something waits for the human. "!" for one, "! N" for more, nothing for none.
 export const Bang = (props) => (
   <Show when={props.n > 0}>
-    <span data-alert={props.n} role="img" aria-label={props.n + " blocked"} title={props.title ?? (props.n > 1 ? props.n + " need you" : "Needs you")} class="bang">{props.n > 1 ? "! " + props.n : "!"}</span>
+    <span data-alert={props.n} role="img" aria-label={props.n + " 项需要你处理"} title={props.title ?? (props.n > 1 ? props.n + " 项需要你处理" : "需要你处理")} class="bang">{props.n > 1 ? "! " + props.n : "!"}</span>
   </Show>
 );
 
@@ -36,7 +36,7 @@ export const Bang = (props) => (
 const TERM_CLS = "term-link";
 export const TermBadge = (props) => (
   <Show when={TERM_RE.test(props.id ?? "")} fallback={<span class={TERM_CLS}>{props.prefix ?? ""}{props.id}</span>}>
-    <button type="button" title="Peek terminal" onClick={() => props.onPeek(props.id)} class={cn(TERM_CLS, props.class)}>
+    <button type="button" title="查看终端" onClick={() => props.onPeek(props.id)} class={cn(TERM_CLS, props.class)}>
       <SquareTerminal />{props.prefix ?? ""}{props.id}
     </button>
   </Show>
@@ -69,12 +69,12 @@ export function DecisionOptions(props) {
   const tabStop = () => props.choices.find((c) => c.label === props.pick.label())?.label ?? props.choices[0].label;
   return (
     <Show when={props.choices?.length}>
-      <div data-decision-options role="radiogroup" aria-label="Options" onKeyDown={moveRadio} class={cn("opts", props.class)}>
+      <div data-decision-options role="radiogroup" aria-label="选项" onKeyDown={moveRadio} class={cn("opts", props.class)}>
         <For each={props.choices} keyed={(c) => c.label}>{(c) => (
           <button type="button" role="radio" aria-checked={props.pick.label() === c().label ? "true" : "false"} tabindex={tabStop() === c().label ? 0 : -1}
             data-decision-option data-recommended={c().recommended ? "true" : undefined} disabled={props.disabled} onClick={() => props.pick.pick(c().label)} class="opt">
             <span class="radio" aria-hidden="true" />
-            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">Recommended</span></Show></span>
+            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">推荐</span></Show></span>
           </button>
         )}</For>
       </div>
@@ -82,13 +82,13 @@ export function DecisionOptions(props) {
   );
 }
 export const ConfirmPick = (props) => (
-  <button type="button" data-decision-confirm class="confirm" disabled={props.disabled || props.pick.label() == null} onClick={() => props.pick.confirm()}>Confirm</button>
+  <button type="button" data-decision-confirm class="confirm" disabled={props.disabled || props.pick.label() == null} onClick={() => props.pick.confirm()}>确认</button>
 );
 
 // Show more / Show less for a folded body (one shape everywhere).
 export const ExpandToggle = (props) => (
   <button type="button" onClick={() => props.onToggle()} class="more-link w-fit gap-1 max-lg:min-h-9">
-    <Show when={props.open} fallback={<>{props.label ?? "Show more"}{props.bytes ? " · " + props.bytes + "B" : ""}<ChevronDown class="size-3.5 shrink-0" /></>}>Show less<ChevronUp class="size-3.5 shrink-0" /></Show>
+    <Show when={props.open} fallback={<>{props.label ?? "显示更多"}{props.bytes ? " · " + props.bytes + "B" : ""}<ChevronDown class="size-3.5 shrink-0" /></>}>收起<ChevronUp class="size-3.5 shrink-0" /></Show>
   </button>
 );
 
@@ -128,8 +128,8 @@ export function ReplyBox(props) {
   };
   return (
     <form class={cn("reply", props.class)} onSubmit={submit}>
-      <input name="text" value={text()} onInput={(ev) => change(ev.currentTarget.value)} placeholder={props.placeholder ?? "Custom reply · Enter to send"} enterkeyhint="send" aria-label={"Reply to " + props.thread} autofocus={props.autofocus} />
-      <button type="submit" disabled={props.act.busy || !text().trim()}><CornerDownLeft class="size-3.5" />Send</button>
+      <input name="text" value={text()} onInput={(ev) => change(ev.currentTarget.value)} placeholder={props.placeholder ?? "自定义回复 · Enter 发送"} enterkeyhint="send" aria-label={"回复 " + props.thread} autofocus={props.autofocus} />
+      <button type="submit" disabled={props.act.busy || !text().trim()}><CornerDownLeft class="size-3.5" />发送</button>
     </form>
   );
 }

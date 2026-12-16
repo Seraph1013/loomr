@@ -183,9 +183,9 @@ test("at most ROW_LIMIT rows a group, then a Show N more row; a click shows the 
   const docs = byId(el, "res-group-markdown");
   assert.equal(rowsIn(docs).length, 30);
   assert.match(textOf(byId(el, "res-group-head-markdown")), /Markdown\s*436/, "the count is all of them");
-  assert.match(textOf(byId(el, "res-more-markdown")), /Show 406 more/);
+  assert.match(textOf(byId(el, "res-more-markdown")), /显示其余 406 项/);
   assert.equal(byId(el, "res-more-artifacts")?._a?.id, "res-more-artifacts");
-  assert.match(textOf(byId(el, "res-more-artifacts")), /Show 10 more/);
+  assert.match(textOf(byId(el, "res-more-artifacts")), /显示其余 10 项/);
   byId(el, "res-more-markdown")._h.on_click(null, fakeCx());
   el = v.render(fakeCx());
   assert.equal(rowsIn(byId(el, "res-group-markdown")).length, 436);

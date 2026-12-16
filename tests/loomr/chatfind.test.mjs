@@ -72,7 +72,7 @@ test("⌘F opens the bar; a search counts and marks; Enter jumps into an older p
   assert.deepEqual(v.feed().rows.map((r) => r.id), ["o1"]);
   assert.deepEqual(calls.at(-1), ["scroll_to_item", 0, "center"]);
   const shown = textOf(v.render(cx));
-  assert.match(shown, /1 \/ 2/); assert.match(shown, /Showing an older part of the conversation/); assert.match(shown, /Back to newest/);
+  assert.match(shown, /1 \/ 2/); assert.match(shown, /正在显示较早的对话/); assert.match(shown, /回到最新/);
   // The cards and the poll still see the live rows.
   v.lastPoll = 0; await v.poll(cx);
   assert.deepEqual(v.feed().rows.map((r) => r.id), ["o1"], "the window stays while the tail is read");
@@ -95,7 +95,7 @@ test("a helper without search: the bar says to update it and asks nothing", asyn
   v.findBar.input.set_value("x"); v.findBar.input._h.change({}, cx);
   v.findBar.typedAt = 0; keyTimer(cx).f(cx); await cx.settle();
   assert.ok(!asked.some((a) => a[0] === "search"));
-  assert.match(textOf(v.render(cx)), /Update the Flockbook helper to search/);
+  assert.match(textOf(v.render(cx)), /更新 Flockbook 辅助程序以搜索/);
 });
 
 test("⌘F on another screen does nothing: a hidden box must not take the keyboard", async () => {

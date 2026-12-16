@@ -8,7 +8,9 @@ import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, panes, exec, hc, window } from "herdr";
 import * as herdr from "herdr";
 import { icon, SPIN_MS, revealTerminal } from "./state.js";
+import { uiFont } from "./fonts.js";
 import * as sidecar from "./sidecar.js";
+import { uiCliText, sidecarText } from "./cli-text.js";
 import { setting, textScale } from "./config.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
 import { fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull } from "./pure.js";
@@ -17,12 +19,12 @@ import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "
 export const STATUS_MS = 5000;
 // The send results after which the text is out of the composer (it went, may still arrive, or sits in the agent's box).
 export const WENT_OUT = ["sent", "unconfirmed", "unsubmitted"];
-export const UNSUBMITTED = "The text is in the agent's box but did not go. Press Enter in the terminal.";
-export const NOT_SENT = "The message was not sent.";
+export const UNSUBMITTED = "文字已在 Agent 的输入框中，但没有发送。请在终端里按 Enter。";
+export const NOT_SENT = "消息未发送。";
 // The agent's own box holds text (a draft typed in the terminal): the helper sends nothing over it.
-export const BOX_HAS_TEXT = "Not sent: the agent's box in the terminal already has text in it. Clear and resend erases that text, then sends this message.";
-export const BOX_KEPT = "Not sent: the text in the agent's box could not be cleared from here. Open the terminal, clear it there, then resend.";
-export const BOX_ASKS = "Not sent: the agent is waiting for an answer in the terminal. Open it and answer there, then resend.";
+export const BOX_HAS_TEXT = "未发送：终端里 Agent 的输入框已有文字。“清空并重发”会清除这些文字，然后发送此消息。";
+export const BOX_KEPT = "未发送：无法从这里清空 Agent 输入框中的文字。请打开终端，在那里清空后重试。";
+export const BOX_ASKS = "未发送：Agent 正在终端里等待回答。请打开终端回答后再重试。";
 // Emptying that box: Ctrl+K takes what is after the cursor and Ctrl+U what is before it, a line (or its break) a press; on
 // an empty box both do nothing, and neither stops the agent (Esc and Ctrl+C would). Checked in Claude Code, Codex and agy.
 // A draft longer than one round goes over several; the helper's own check before each send says when the box is empty.
@@ -55,20 +57,20 @@ export const canPick = () => typeof herdr.pickFiles === "function" || (window()?
 export async function chooseFiles() {
   if (typeof herdr.pickFiles === "function") {
     try {
-      const picked = await herdr.pickFiles({ prompt: "Attach files", multiple: true });
+      const picked = await herdr.pickFiles({ prompt: "添加附件", multiple: true });
       return { files: Array.isArray(picked) ? picked.filter((p) => typeof p === "string" && p) : [], error: null };
     } catch {
-      return { files: [], error: "The file dialog did not open. Drop the files on the chat instead." };
+      return { files: [], error: "无法打开文件对话框。请改为将文件拖到对话中。" };
     }
   }
-  const script = ['set l to choose file with prompt "Attach files" with multiple selections allowed',
+  const script = ['set l to choose file with prompt "添加附件" with multiple selections allowed',
     'set o to ""', "repeat with f in l", "set o to o & POSIX path of f & linefeed", "end repeat", "return o"];
   try {
     const r = await exec("osascript", script.flatMap((s) => ["-e", s]));
-    if (r.code !== 0) return { files: [], error: /-128/.test(r.stderr) ? null : "The file dialog did not open. Drop the files on the chat instead." };
+    if (r.code !== 0) return { files: [], error: /-128/.test(r.stderr) ? null : "无法打开文件对话框。请改为将文件拖到对话中。" };
     return { files: r.stdout.split("\n").map((s) => s.trim()).filter(Boolean), error: null };
   } catch {
-    return { files: [], error: "The file dialog closes after 30 seconds. Drop the files on the chat instead." };
+    return { files: [], error: "文件对话框在 30 秒后关闭。请改为将文件拖到对话中。" };
   }
 }
 
@@ -171,11 +173,11 @@ export function screenNote(list, screens, text) {
   const m = /^\/(\S+)$/.exec(String(text ?? "").trim());
   if (!m) return null;
   const name = m[1];
-  if ((screens ?? []).includes(name)) return `/${name} opens a screen in the terminal. Use it there.`;
+  if ((screens ?? []).includes(name)) return `/${name} 会在终端中打开界面，请在终端中使用。`;
   const c = (list ?? []).find((x) => x.name === name && x.screen);
   if (!c) return null;
   const example = argItems(c.args)[0]?.name || c.hint || "";
-  return `/${name} opens a menu in the terminal. Add a value, like /${name} ${example}.`;
+  return `/${name} 会在终端中打开菜单。请添加一个值，例如 /${name} ${example}。`;
 }
 
 // The first shown row so that `pick` is shown, from the window's last top. Keeps the window still while it can.
@@ -212,7 +214,7 @@ export class Composer {
   // One input box, made here: herdr-app does not let a view make input state while it draws.
   // Each agent's unsent text and files are kept in `drafts` and swapped in when the agent changes.
   constructor(_cx) {
-    this.input = TextareaState.new({ placeholder: "Reply to the agent", rows: 1 });
+    this.input = TextareaState.new({ placeholder: "回复 Agent", rows: 1 });
     this.input.set_auto_grow?.(1, 8);
     bindPaste(_cx);
     bindSlash(_cx);
@@ -425,7 +427,7 @@ export class Composer {
     const files = r.error ? [] : pastedFiles(r.lines);
     if (files.length) return this.addFiles(files, cx);
     if (text) { this.input.replace(text); const v = this.input.value(); this.typed = [v, v]; this.empty = !v.trim(); }
-    else if (r.error) this.note = { text: r.error.message, bad: true };
+    else if (r.error) this.note = { text: sidecarText(r.error), bad: true };
     cx.notify();
   }
 
@@ -520,9 +522,9 @@ export class Composer {
       if (fresh) this.onNewConversation?.(a, cx);
       const code = r.error?.code ?? done?.result ?? null;
       return { result: "failed", code, note: fresh ? sidecar.NEW_CONVERSATION : moved ? sidecar.AGENT_CHANGED
-        : code === BOX_FULL ? BOX_HAS_TEXT : (r.error?.message ?? done?.message) || NOT_SENT };
+        : code === BOX_FULL ? BOX_HAS_TEXT : (r.error ? sidecarText(r.error) : uiCliText(done?.message)) || NOT_SENT };
     }
-    if (done.result === "unsubmitted") return { result: "unsubmitted", note: done.message || UNSUBMITTED };
+    if (done.result === "unsubmitted") return { result: "unsubmitted", note: uiCliText(done.message) || UNSUBMITTED };
     return { result: done.result, note: null };
   }
 
@@ -563,7 +565,7 @@ export class Composer {
       .text_color(strong ? t.foreground : t.muted).when(strong, (el) => el.bg(t.raised).font_weight(600)).when(Boolean(tip), (el) => el.tooltip(tip)).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => fn(cx)).child(label);
     const again = (r) => (cx) => cx.spawn((cx) => this.retryReceipt(address, r.id, cx));
-    const drop = (r) => act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), "Dismiss");
+    const drop = (r) => act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), "忽略");
     const one = (r) => {
       const stuck = receiptStuck(r), full = boxFull(r), files = filesLabel(r.files), text = receiptPreview(r.text);
       return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(4).py(6)
@@ -576,15 +578,15 @@ export class Composer {
           .child(h_flex().min_w(0).gap(6).items_center()
             .when(stuck, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))
             .child(div().min_w(0).when(!full, (el) => el.truncate()).child(stuck ? r.note || NOT_SENT : RECEIPT_STATE[r.state] ?? "")))
-          .when(stuck && !full, (el) => el.child(act(`receipt-retry-${r.id}`, "Retry", again(r))).child(drop(r)))
+          .when(stuck && !full, (el) => el.child(act(`receipt-retry-${r.id}`, "重试", again(r))).child(drop(r)))
           .when(full, (el) => el.child(h_flex().gap(4).items_center()
-            .child(act(`receipt-clear-${r.id}`, "Clear and resend", again(r), "Erases the text in the agent's box, then sends this message", true))
-            .child(act(`receipt-terminal-${r.id}`, "Open terminal", () => revealTerminal(address)))
+            .child(act(`receipt-clear-${r.id}`, "清空并重发", again(r), "清除 Agent 输入框中的文字，然后发送此消息", true))
+            .child(act(`receipt-terminal-${r.id}`, "打开终端", () => revealTerminal(address)))
             .child(drop(r)))));
     };
     return v_flex().id("receipts").w_full().gap(0)
       .when(all.length > shown.length, (el) => el.child(h_flex().id("receipts-more").w_full().justify_end().h(18).text_size(11).text_color(t.dim)
-        .child(`+${all.length - shown.length} earlier`)))
+        .child(`+${all.length - shown.length} 条更早记录`)))
       .children(shown.map(one));
   }
 
@@ -603,10 +605,10 @@ export class Composer {
       .when(Boolean(c.hint), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(c.hint)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(c.description || ""))
       // Sent bare, it opens a screen in the terminal (a picker, settings): it goes out only with a value.
-      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("needs a value")));
+      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("需要参数")));
     const more = s && s.items.length > SLASH_ROWS
       ? div().id("slash-more").w_full().px(10).pt(2).text_size(11).text_color(t.dim)
-        .child(`${s.top + 1}–${s.top + shown.length} of ${s.items.length}`)
+        .child(`${s.top + 1}–${s.top + shown.length}，共 ${s.items.length} 项`)
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
     const quote = this.quoteOf(this.address);
@@ -617,7 +619,7 @@ export class Composer {
       .child(div().max_w(180).truncate().child(base(p)))
       .child(div().id(`file-x-${i}`).size(16).flex().items_center().justify_center().rounded(4).text_color(t.muted).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { this.files = this.files.filter((f) => f !== p); cx.notify(); }).child("×"));
-    return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center()
+    return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center().font_family(uiFont())
       .key_context(PASTE_CONTEXT)
       .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); cx.spawn((cx) => this.paste(cx, text)); })
       .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
@@ -625,10 +627,10 @@ export class Composer {
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
       .when(Boolean(quote), (el) => el.child(h_flex().id("quote").w_full().max_w(800).px(12).gap(6).items_center().text_size(12)
-        .child(div().flex_none().text_color(t.dim).child("Re"))
+        .child(div().flex_none().text_color(t.dim).child("引用"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`"${clipAnchor(quote.anchor, quote.selected ? 60 : 40)}"`))
         .child(div().id("quote-x").size(18).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim)
-          .tooltip("Remove quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("移除引用").hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.clearQuote(this.address, cx)).child("×"))))
       .child(v_flex().id("box").w_full().max_w(800).rounded(16).bg(t.raised).border(1).border_color(t.border).shadow_sm().px(12).pt(10).pb(8).gap(6)
         .when(this.files.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(this.files.map(fileChip))))
@@ -638,7 +640,7 @@ export class Composer {
           .on_action(SLASH.down, (_e, cx) => this.slashKey("down", cx))
           .on_action(SLASH.complete, (_e, cx) => this.slashKey("complete", cx))
           .on_action(SLASH.close, (_e, cx) => this.slashKey("close", cx))
-          .child(Textarea.new(b.input).w_full()))
+          .child(Textarea.new(b.input).w_full().font_family(uiFont())))
         .child(h_flex().gap(8).items_center()
           .when(canPick(), (el) => el.child(div().id("attach").size(28).flex_none().flex().items_center().justify_center().rounded(14).text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))

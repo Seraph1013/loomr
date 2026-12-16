@@ -5,10 +5,12 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, TextView, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { run, shared, setShared, appHome, notify } from "herdr";
 import { theme } from "./paper.js";
+import { uiFont } from "./fonts.js";
 import { currentAgent, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
+import { uiCliText, sidecarText } from "./cli-text.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom, newerFrom, applyNewer, closeWindow, liveRows } from "./feedstate.js";
 import { FindBar } from "./findbar.js";
 import { GUTTER, columnWidth, rowHeight, roughHeight, textY, pictureBox } from "./estimate.js";
@@ -267,7 +269,7 @@ export class ChatView {
     if (!f.loaded || f.path === null) {
       if (Date.now() - p.since < JUMP_WAIT_MS) return;
       this.pendingJump = null;
-      notify({ title: "Could not show the message", body: "The chat could not read this agent's conversation.", level: "info", timeout: 4000 });
+      notify({ title: "无法显示消息", body: "对话无法读取此 Agent 的会话。", level: "info", timeout: 4000 });
       return;
     }
     if (this.olderBusy) return;
@@ -291,8 +293,8 @@ export class ChatView {
     }
     this.pendingJump = null;
     notify(back === null
-      ? { title: "Message not found", body: "Could not find this message in the chat's conversation.", level: "info", timeout: 4000 }
-      : { title: "Message not loaded", body: "This message is older than what the chat has loaded. Scroll up to load older messages, then try again.", level: "info", timeout: 4000 });
+      ? { title: "未找到消息", body: "在对话的会话中找不到这条消息。", level: "info", timeout: 4000 }
+      : { title: "消息未加载", body: "这条消息早于对话已加载的范围。请向上滚动加载较早的消息后重试。", level: "info", timeout: 4000 });
   }
 
   // The first row is on screen and the log goes back further: read the 2 MB before and put it on
@@ -410,7 +412,7 @@ export class ChatView {
           .child(v_flex().max_w(bubbleWidth(this.colWidth())).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(16).bg(t.raised).text_color(t.foreground)
             .child(md(row.text, bubbleTextWidth(this.colWidth())))
             .when(showsPictures(row), (el) => el.child(h_flex().w_full().justify_end().child(this.strip(row, t, stripLayout(row.pics, bubbleTextWidth(this.colWidth()))))))
-            .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(row.images === 1 ? "1 image" : `${row.images} images`))));
+            .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(row.images === 1 ? "1 张图片" : `${row.images} 张图片`))));
       case "assistant":
         return div().w_full().py(ROW_PAD_Y).text_color(t.foreground).child(md(row.text));
       case "fold": return this.fold(row, t);
@@ -423,14 +425,14 @@ export class ChatView {
         return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(12).text_color(t.muted).child(row.text || "");
       case "perm": {
         // A call without a result yet. Whether it waits for an approval is the card's job (cards.js).
-        const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || "a tool";
+        const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || "工具";
         const pending = row.perm?.state === "pending";
         return h_flex().w_full().h(CARD_ROW_H).items_center().child(chip(t)
           .child(pending ? svg(icon("spinner")).size(11).text_color(t.working).spin(SPIN_MS) : svg(icon("check")).size(12).text_color(t.dim))
-          .child(div().max_w(Math.floor(this.colWidth() * 0.8)).truncate().child(pending ? `Running · ${what}` : what)));
+          .child(div().max_w(Math.floor(this.colWidth() * 0.8)).truncate().child(pending ? `运行中 · ${what}` : what)));
       }
       case "question":
-        return this.note(t, row.question?.state === "pending" ? "The agent asks a question" : "Question answered");
+        return this.note(t, row.question?.state === "pending" ? "Agent 正在提问" : "问题已回答");
       default:
         return div().h(OTHER_H);
     }
@@ -468,9 +470,9 @@ export class ChatView {
     const calls = chips.flatMap((c) => c.calls || []);
     // One line a call: a row is CALL_H tall (estimate.js counts it so), and clips whatever does not fit.
     return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(8).items_center().text_size(12)
-      .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || "tool"))
+      .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || "工具"))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(oneLine(k.summary)))
-      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded(3).bg(t.blocked)).child("failed")
+      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded(3).bg(t.blocked)).child("失败")
         : k.done ? svg(icon("check")).size(12).flex_none().text_color(t.dim)
         : svg(icon("spinner")).size(11).flex_none().text_color(t.working).spin(SPIN_MS)))))
       .when(Boolean(pics), (el) => el.child(pics));
@@ -488,7 +490,7 @@ export class ChatView {
       const el = div().absolute().left(tile.x).top(tile.y).w(tile.w).h(tile.h).rounded(6).overflow_hidden().bg(t.chrome);
       if (s.src) return el.child(image(s.src).w(tile.w).h(tile.h));
       el.border(1).border_color(t.border);
-      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(4).text_size(10.5).text_color(t.dim).child(div().truncate().child("Picture not available")) : el;
+      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(4).text_size(10.5).text_color(t.dim).child(div().truncate().child("图片不可用")) : el;
     });
     const m = layout.more;
     if (m) tiles.push(div().absolute().left(m.x).top(m.y).w(m.w).h(m.h).rounded(6).bg(t.chrome).flex().items_center().justify_center()
@@ -540,18 +542,18 @@ export class ChatView {
     const z = appZoom(), lp = e?.local_position;
     const cut = part2 && this.split?.id === key ? this.split.cut : 0;
     const hit = lp && showsPictures(row) ? this.pictureAt(row, lp.x / z, lp.y / z + cut) : null;
-    const pic = hit?.i != null ? { label: "Open picture", act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
+    const pic = hit?.i != null ? { label: "打开图片", act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
     if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu([pic]) : null;
     const items = pic ? [pic] : [];
     const w = this.colWidth();
     const at = typeof y0 !== "number" ? null : row.k === "assistant" ? { y: y0 - ROW_PAD_Y, w }
       : row.from == null ? { y: y0 - ROW_PAD_Y - BUBBLE_PAD_Y, w: bubbleTextWidth(w) } : null;
     const code = at ? codeBlockAt(row.text || "", at.w, at.y, textScale(), appZoom()) : null;
-    if (code !== null) items.push({ label: "Copy code", act: "copy", args: { text: code } });
-    items.push({ label: "Copy message", act: "copy", args: { text: row.text || "" } });
+    if (code !== null) items.push({ label: "复制代码", act: "copy", args: { text: code } });
+    items.push({ label: "复制消息", act: "copy", args: { text: row.text || "" } });
     // Quote: a short pointer to this message (its first words and time) on the composer, never the message itself.
     const q = rowQuote(row);
-    if (q.anchor && this.address) items.push({ label: "Quote", act: "quote", args: { address: this.address, ...q } });
+    if (q.anchor && this.address) items.push({ label: "引用", act: "quote", args: { address: this.address, ...q } });
     return openMenu(items);
   }
 
@@ -623,7 +625,7 @@ export class ChatView {
   quoteButton(t) {
     const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
     return b && div().id(`quote-${id}`).absolute().left(b.x).top(b.y).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
-      .bg(t.background).text_color(t.dim).tooltip("Quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .bg(t.background).text_color(t.dim).tooltip("引用").hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.quoteRow(id, cx))
       .child(svg(icon("quote")).size(12));
   }
@@ -632,20 +634,20 @@ export class ChatView {
   problem(t, err) {
     if (isRemoteProblem(err)) return this.helper.problem(t, err, machineOf(this.address), this.refresh);
     // Helper on other machines: Never. One plain line: it is off, and where to turn it on.
-    if (err.code === "remote-off") return this.center(t, err.message || "Loomr does not run its helper on other machines. To change it: Loomr settings.");
+    if (err.code === "remote-off") return this.center(t, uiCliText(err.message) || "Loomr 不会在其他机器上运行辅助程序。要更改此设置，请打开 Loomr 设置。");
     const say = {
-      "not-agent": "This terminal runs no agent.",
-      "no-terminal": "This agent's terminal is gone.",
-      "no-core": "herdr-core is not running.",
-      core: "herdr-core did not answer. Trying again.",
-      locate: "This agent's conversation was not found yet.",
-      read: "This agent's conversation could not be read.",
-      "no-sidecar": "The Flockbook helper is missing. Get it from github.com/minchenlee/flockbook/releases.",
-      protocol: "The Flockbook helper does not match this version. Install both again.",
-    }[err.code] ?? "The conversation could not be loaded.";
+      "not-agent": "此终端没有运行 Agent。",
+      "no-terminal": "此 Agent 的终端已关闭。",
+      "no-core": "herdr-core 未运行。",
+      core: "herdr-core 没有响应，正在重试。",
+      locate: "尚未找到此 Agent 的对话。",
+      read: "无法读取此 Agent 的对话。",
+      "no-sidecar": "缺少 Flockbook 辅助程序。请从 github.com/minchenlee/flockbook/releases 获取。",
+      protocol: "Flockbook 辅助程序与此版本不匹配。请重新安装两者。",
+    }[err.code] ?? "无法加载对话。";
     return v_flex().size_full().items_center().justify_center().gap(6).px(32)
       .child(div().text_size(13.5).text_color(t.foreground).child(say))
-      .child(div().max_w(560).text_size(11.5).text_color(t.dim).truncate().child(err.message || ""));
+      .child(div().max_w(560).text_size(11.5).text_color(t.dim).truncate().child(sidecarText(err) || ""));
   }
 
   center(t, text) {
@@ -703,13 +705,13 @@ export class ChatView {
     if (f.win) box.child(h_flex().absolute().top(6).left(0).right(0).justify_center()
       .child(h_flex().id("window").h(28).px(12).gap(6).items_center().rounded(14).bg(t.raised).border(1).border_color(t.border).shadow_sm()
         .text_size(12).text_color(t.muted)
-        .child("Showing an older part of the conversation ·")
-        .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child("Back to newest"))));
+        .child("正在显示较早的对话 ·")
+        .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child("回到最新"))));
     // While older rows load: a small note under the bar's tabs. Drawn only then: a hidden spinner still costs frames.
     if (this.olderBusy) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
       .child(h_flex().id("older").h(26).px(12).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
         .text_size(12).text_color(t.muted)
-        .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child("Loading earlier messages")));
+        .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child("正在加载较早的消息")));
     return box;
   }
 
@@ -722,10 +724,10 @@ export class ChatView {
     const t = theme();
     const f = this.feed();
     let main;
-    if (!f) main = this.center(t, "No agent to show. Start one with +.");
+    if (!f) main = this.center(t, "没有可显示的 Agent。使用 + 启动一个。");
     else if (f.error && !f.rows.length) main = this.problem(t, f.error);
-    else if (!f.loaded) main = this.center(t, "Loading…");
-    else if (!f.rows.length) main = this.center(t, f.path ? "No messages yet." : "Loomr has not found this agent's log yet. A new agent writes one after its first message.");
+    else if (!f.loaded) main = this.center(t, "加载中…");
+    else if (!f.rows.length) main = this.center(t, f.path ? "暂无消息。" : "Loomr 尚未找到此 Agent 的日志。新 Agent 在发出第一条消息后会写入日志。");
     else main = this.list(t, f);
     // Rows guessed roughly (items): the next frame counts more of them, and keeps the newest on screen.
     if (this.rough && !this.settling) {
@@ -738,7 +740,7 @@ export class ChatView {
     if (f) this.composer.reconcile(f.address, liveRows(f));
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     const controls = panelHidden() ? windowControls(t) : null;
-    return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
+    return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background).font_family(uiFont()))
       .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       // The chat input keeps ⌘⌥↑/↓ from the app's keys, so the chat switches spaces itself.

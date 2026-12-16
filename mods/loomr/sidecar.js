@@ -29,15 +29,15 @@ export async function call(cmd, args = []) {
   const argv = [cmd, ...args, "--home", appHome()];
   let r;
   try { r = await exec(sidecarPath(), argv); }
-  catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: `The Flockbook sidecar could not start (${e}).` } }; }
+  catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: `Flockbook 辅助程序无法启动（${e}）。` } }; }
   const a = parseAnswer(r && r.stdout);
   if (!a.header || !a.end) {
     const why = (r && (r.stderr || "").trim()) || `exit ${r ? r.code : "?"}`;
-    a.error = a.error || { code: r && r.code === 127 ? "no-sidecar" : "sidecar", message: `The Flockbook sidecar did not answer: ${why}` };
+    a.error = a.error || { code: r && r.code === 127 ? "no-sidecar" : "sidecar", message: `Flockbook 辅助程序没有响应：${why}` };
     return a;
   }
   if (a.header.protocol !== PROTOCOL) {
-    a.error = { code: "protocol", message: `The sidecar speaks protocol ${a.header.protocol}; this mod needs ${PROTOCOL}. Update both together.` };
+    a.error = { code: "protocol", message: `辅助程序使用协议 ${a.header.protocol}；此 mod 需要 ${PROTOCOL}。请将两者一起更新。` };
   }
   return a;
 }
@@ -116,13 +116,13 @@ export async function picture(log, pic, box = null) {
 // Opens a row picture at full size in the default app. Resolves { path } or { why }.
 export async function openPicture(log, pic, run = exec, platform = window()?.platform) {
   const l = await picture(log, pic, null);
-  if (l?.ok !== true || typeof l.path !== "string" || !isAbsPath(l.path)) return { why: l?.why || "The picture could not be opened." };
+  if (l?.ok !== true || typeof l.path !== "string" || !isAbsPath(l.path)) return { why: l?.why || "无法打开图片。" };
   const win = platform === "windows" || (platform == null && isWindows(l.path));
   const cmd = win ? await loomrBin() : platform === "macos" ? "open" : "xdg-open";
   const args = win ? ["open", "--kind", "picture", "--path", l.path] : [l.path];
   let r = null;
   try { r = await run(cmd, args); } catch { r = null; }
-  if (!r || r.code !== 0) return { why: win ? "No app opened the picture (loomr open)." : platform === "macos" ? "No app opened the picture." : "No app opened the picture (xdg-open)." };
+  if (!r || r.code !== 0) return { why: win ? "没有应用打开这张图片（loomr open）。" : platform === "macos" ? "没有应用打开这张图片。" : "没有应用打开这张图片（xdg-open）。" };
   return { path: l.path };
 }
 export const status = (terminal) => call("status", ["--terminal", terminal, "--cache", cachePath()]);
@@ -165,13 +165,13 @@ export async function send(terminal, text, files = [], seen = null) {
 }
 
 // The sidecar's "changed" reply when another agent took the pane: nothing was sent.
-export const AGENT_CHANGED = "Another agent is in this pane now. Nothing was sent.";
+export const AGENT_CHANGED = "此窗格现在由另一个 agent 占用。未发送任何内容。";
 export const agentChanged = (done) => done?.result === "changed" && /another agent/i.test(done?.message ?? "");
 // A gate stop after some keys of the answer went in: its own message must stay (AGENT_CHANGED says nothing was sent).
 export const keysMayBeIn = (done) => agentChanged(done) && /some keys may already be in/i.test(done?.message ?? "");
 // The same agent started a new conversation (`/clear`): nothing was sent; the chat reads the new log.
-export const NEW_CONVERSATION = "The agent started a new conversation; the chat now shows it. Nothing was sent.";
-export const newConversation = (done) => done?.result === "changed" && /new conversation/i.test(done?.message ?? "");
+export const NEW_CONVERSATION = "agent 已开始新对话，对话视图现在显示该对话。未发送任何内容。";
+export const newConversation = (done) => done?.result === "changed" && /new conversation|新对话/i.test(done?.message ?? "");
 // What each agent's last turn did, by rules, from its log (docs/protocol.md, glance). Every agent on this
 // machine in one call; nothing goes to an agent.
 export const glance = () => call("glance", ["--cache", cachePath()]);

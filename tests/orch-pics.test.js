@@ -248,16 +248,16 @@ test("serve: /api/orch/pic refuses a helper answer outside the pictures folder; 
 test("web/src/orch.js pictures: attach limits, drawable pics only via /api/orch/pic, '1 image' / 'N images', paths left out, pending with files", async () => {
   const o = await import("../web/src/orch.js");
   expect(o.attachError({ type: "image/png", size: 10 })).toBeNull();
-  expect(o.attachError({ type: "image/svg+xml", size: 10 })).toBe("Only PNG, JPEG, WebP or GIF");
-  expect(o.attachError({ type: "image/heic", size: 10 })).toBe("Only PNG, JPEG, WebP or GIF");
-  expect(o.attachError({ type: "image/jpeg", size: 0 })).toBe("Empty file");
-  expect(o.attachError({ type: "image/jpeg", size: o.UPLOAD_MAX + 1 })).toBe("Over 10 MB");
+  expect(o.attachError({ type: "image/svg+xml", size: 10 })).toBe("仅支持 PNG、JPEG、WebP 或 GIF");
+  expect(o.attachError({ type: "image/heic", size: 10 })).toBe("仅支持 PNG、JPEG、WebP 或 GIF");
+  expect(o.attachError({ type: "image/jpeg", size: 0 })).toBe("文件为空");
+  expect(o.attachError({ type: "image/jpeg", size: o.UPLOAD_MAX + 1 })).toBe("超过 10 MB");
   expect(o.UPLOAD_MAX).toBe(UPLOAD_MAX);
   const row = { k: "user", images: 3, pics: [{ url: "/api/orch/pic?t=" + "a".repeat(32) }, { url: "file:///etc/passwd" }, { digest: "x" }, null] };
   expect(o.picsOf(row).length).toBe(1);
   expect(o.imageCount(row)).toBe(4);
   expect(o.imageCount({ images: 1 })).toBe(1);
-  expect([1, 2].map(o.imagesLabel)).toEqual(["1 image", "2 images"]);
+  expect([1, 2].map(o.imagesLabel)).toEqual(["1 张图片", "2 张图片"]);
   expect(o.withoutPaths("看 /h/paste/web-1.png\n和 '/h s/paste/a.png' 这两张", ["/h/paste/web-1.png", "/h s/paste/a.png"])).toBe("看\n和 这两张");
   expect(o.withoutPaths("/h/paste/web-1.png", ["/h/paste/web-1.png"])).toBe("");
   // a send with pictures settles on any new user row (the agent's echo names them its own way); without, only an identical one

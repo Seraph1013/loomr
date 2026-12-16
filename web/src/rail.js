@@ -123,7 +123,8 @@ export function rowLabel(t, { threads = new Map(), orchs = new Set(), name = "" 
     [label, role] = [title || t.thread, "Worker"];
     if (title && title !== t.thread) thread = t.thread;
   } else if (SHELLS.has(t.agent)) [label, role] = ["Shell", "Shell"];
-  else [label, role] = [t.name && t.name !== t.address ? t.name : "Session", "Session"];
-  const meta = [label === role ? "" : role, engine, thread].filter(Boolean).join(" · ");
+  else [label, role] = [t.name && t.name !== t.address ? t.name : "会话", "Session"];
+  const roleName = { Lead: "Lead", Worker: "worker", Shell: "Shell", Session: "会话" }[role] ?? role;
+  const meta = [label === roleName ? "" : roleName, engine, thread].filter(Boolean).join(" · ");
   return { label, meta, engine, role, tip: (name ? label + " " + name + " · " + engine : label) + " · " + where };
 }

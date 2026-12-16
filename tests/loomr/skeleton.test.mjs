@@ -33,7 +33,7 @@ test("each view renders, and an unknown view says so", () => {
   }
   for (const gone of ["top", "needs", "overview", "nope"]) {
     fake.props = { view: gone }; const m = new LoomrFlockbook(); m.init(undefined, fakeCx());
-    assert.match(textOf(m.render(fakeCx())), new RegExp(`unknown view "${gone}"`));
+    assert.match(textOf(m.render(fakeCx())), new RegExp(`未知视图 "${gone}"`));
   }
 });
 

@@ -12,14 +12,14 @@ import { createScroller } from "./scroll.js";
 
 // Same mental model as Herdr's right column: Inbox | Threads on a desk, Chat joins them as a third tab on a phone.
 const TABS = ["chat", "pending", "deliverables"];
-const TAB_LABEL = { chat: "Chat", pending: "Inbox", deliverables: "Threads" };
+const TAB_LABEL = { chat: "对话", pending: "收件箱", deliverables: "线程" };
 const ALL = "__all__";
 // An answered card stays out of Inbox until the feed stops listing it as blocked (or this long has passed).
 const ANSWER_HOLD_MS = 60_000;
 
 const ScopeSelect = (props) => (
-  <Select label="Project scope" value={props.feed.repo() || ALL} onChange={(v) => props.onPick(v === ALL ? "" : v)} mono={Boolean(props.feed.repo())}
-    options={[{ value: ALL, label: "All" }, ...(props.feed.data()?.repos ?? []).map((r) => ({ value: r.repo, label: r.repo, hint: r.blocked > 0 ? r.blocked : undefined }))]}
+  <Select label="项目范围" value={props.feed.repo() || ALL} onChange={(v) => props.onPick(v === ALL ? "" : v)} mono={Boolean(props.feed.repo())}
+    options={[{ value: ALL, label: "全部" }, ...(props.feed.data()?.repos ?? []).map((r) => ({ value: r.repo, label: r.repo, hint: r.blocked > 0 ? r.blocked : undefined }))]}
     icon={<Show when={props.feed.repo()} fallback={<Layers class="size-3.5 shrink-0 text-ink-3" />}><FolderGit2 class="size-3.5 shrink-0 text-ink-3" /></Show>}
     class={cn("h-8 rounded-[10px] bg-transparent px-2.5 text-[12.5px] font-[560] text-ink-2 hover:bg-soft hover:text-ink", props.class)} />
 );
@@ -82,12 +82,12 @@ export default function App() {
   async function deliver(to, path, body, done) {
     body.text = String(body.text ?? "").trim();
     if (!body.text || busy()) return false;
-    setBusy(true); notify(true, "Sending → " + to);
+    setBusy(true); notify(true, "发送中 → " + to);
     try { notify(true, done(await api(path, body))); delete drafts[to]; return true; }
-    catch (err) { notify(false, "Failed " + (err.step || "http") + " → " + to + " · " + err.message); return false; }
+    catch (err) { notify(false, "发送失败 · " + (err.step || "http") + " → " + to + " · " + err.message); return false; }
     finally { setBusy(false); feed.reload(); }
   }
-  const replied = (thread) => (j) => "Delivered → " + (j.sent || thread) + " · logged as your reply";
+  const replied = (thread) => (j) => "已送达 → " + (j.sent || thread) + " · 已记录为你的回复";
   const act = {
     get now() { return Date.parse(d()?.now ?? "") || Date.now(); },
     get bodies() { return bodies(); }, drafts, get busy() { return busy(); }, get open() { return open(); },
@@ -102,11 +102,11 @@ export default function App() {
     },
     toggleGroup: (k) => setGroups((s) => toggled(s, k)),
     showSnoozed: () => { setGroups((s) => new Set(s).add("snoozed")); setQ(""); setTab("deliverables"); },
-    snooze: (t, ms, label) => { snz.snooze(t.thread, ms); notify(true, "Snoozed " + label + " → " + clip(t.title ?? t.thread, 24)); },
-    unsnooze: (t) => { snz.unsnooze(t.thread); notify(true, "Back in Inbox → " + clip(t.title ?? t.thread, 24)); },
+    snooze: (t, ms, label) => { snz.snooze(t.thread, ms); notify(true, "已暂缓 " + label + " → " + clip(t.title ?? t.thread, 24)); },
+    unsnooze: (t) => { snz.unsnooze(t.thread); notify(true, "已移回收件箱 → " + clip(t.title ?? t.thread, 24)); },
     // True once the quote is in the composer; the button that was clicked says so, no toast.
     cite: (t) => {
-      if (!chat.repo) { notify(false, "Pick a project in Chat first, then quote"); return false; }
+      if (!chat.repo) { notify(false, "请先在“对话”中选择项目，再引用"); return false; }
       setFocus(null); if (!wide()) setTab("chat");
       setQuote({ text: quoteTextFor(t), at: Date.now() });
       return true;
@@ -114,7 +114,7 @@ export default function App() {
     async expand(id) {
       if (id in bodies()) return setBodies(({ [id]: _, ...rest }) => rest);
       try { const j = await api("/api/body?id=" + encodeURIComponent(id)); setBodies((b) => ({ ...b, [id]: j.body })); }
-      catch (err) { notify(false, "Expand failed " + id + " · " + err.message); }
+      catch (err) { notify(false, "展开失败 " + id + " · " + err.message); }
     },
     send: (thread, text) => deliver(thread, "/api/reply", { thread, text }, replied(thread)),
     // An Inbox answer (an option or a custom reply): the card leaves at once; a failed send brings it back with a toast.
@@ -125,7 +125,7 @@ export default function App() {
       try { notify(true, replied(thread)(await api("/api/reply", { thread, text }))); return true; }
       catch (err) {
         setAnswered((m) => { const n = new Map(m); n.delete(thread); return n; });
-        notify(false, "Failed " + (err.step || "http") + " → " + thread + " · " + err.message);
+        notify(false, "发送失败 · " + (err.step || "http") + " → " + thread + " · " + err.message);
         return false;
       } finally { feed.reload(); }
     },
@@ -137,8 +137,8 @@ export default function App() {
         el?.focus?.({ preventScroll: true });
       }, 80);
     },
-    sendTerm: (id, text) => deliver(id, "/api/terminal/send", { id, text }, () => "Delivered → " + id),
-    copy: (text) => copyText(text).then(() => notify(true, "Copied " + text), (err) => notify(false, "Copy failed · " + err.message)),
+    sendTerm: (id, text) => deliver(id, "/api/terminal/send", { id, text }, () => "已送达 → " + id),
+    copy: (text) => copyText(text).then(() => notify(true, "已复制 " + text), (err) => notify(false, "复制失败 · " + err.message)),
   };
 
   const threads = () => d()?.threads ?? [], events = () => d()?.events ?? {};
@@ -155,16 +155,16 @@ export default function App() {
   );
   const expandBtn = () => (
     <Show when={wide() && !sideOpen()}>
-      <button type="button" class="icon-btn -ml-1 mr-1" onClick={() => setSide(true)} aria-label="Expand sidebar" aria-expanded="false" title="Expand sidebar"><PanelLeftOpen /></button>
+      <button type="button" class="icon-btn -ml-1 mr-1" onClick={() => setSide(true)} aria-label="展开侧边栏" aria-expanded="false" title="展开侧边栏"><PanelLeftOpen /></button>
     </Show>
   );
   const chatThreads = createMemo(() => (feed.all()?.threads ?? []).filter((t) => t.repo === chat.repo));
   const chatView = () => <Chat chat={chat} orch={orch} threads={chatThreads()} events={feed.all()?.events ?? {}} act={act} repos={d()?.repos ?? []} quote={quote()} onQuoted={() => setQuote(null)} lead={expandBtn()} phone={!wide()} picker={wide() && !sideOpen()} />;
   const center = () => <Show when={focus()} keyed fallback={chatView()}>{(id) => <WorkerView id={id} data={feed.all()} onBack={() => setFocus(null)} act={act} lead={expandBtn()} />}</Show>;
   // The phone's one project label: over the Chat the project it talks to (the scope may be All), elsewhere the scope.
-  const here = () => (tab() === "chat" && !focus() && chat.repo) || feed.repo() || "All";
+  const here = () => (tab() === "chat" && !focus() && chat.repo) || feed.repo() || "全部";
   const themeBtn = () => (
-    <button type="button" class="icon-btn max-lg:size-10" onClick={() => theme.toggle()} aria-label={theme.dark() ? "Light mode" : "Dark mode"} title={theme.dark() ? "Light mode" : "Dark mode"}>
+    <button type="button" class="icon-btn max-lg:size-10" onClick={() => theme.toggle()} aria-label={theme.dark() ? "浅色模式" : "深色模式"} title={theme.dark() ? "浅色模式" : "深色模式"}>
       <Show when={theme.dark()} fallback={<Moon />}><Sun /></Show>
     </button>
   );
@@ -177,17 +177,17 @@ export default function App() {
           <div class="relative min-w-0">
             <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-ink-3" />
             <input ref={(el) => (search = el)} type="search" value={q()} onInput={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && q()) { e.preventDefault(); setQ(""); } }}
-              placeholder="Search threads…" enterkeyhint="search" autocomplete="off" aria-label="Search threads"
+              placeholder="搜索线程…" enterkeyhint="search" autocomplete="off" aria-label="搜索线程"
               class="h-9 w-full min-w-0 rounded-full bg-fill pr-9 pl-9 text-[13px] text-ink outline-none transition-[background-color,box-shadow] placeholder:text-ink-3 focus:bg-[var(--focus)] focus:shadow-[var(--shadow-focus)] [&::-webkit-search-cancel-button]:appearance-none max-lg:h-10 max-lg:text-[14px]" />
             <Show when={q()} fallback={<kbd class="kbd pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 max-lg:hidden">/</kbd>}>
-              <button type="button" onClick={() => setQ("")} aria-label="Clear search" class="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
+              <button type="button" onClick={() => setQ("")} aria-label="清除搜索" class="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
             </Show>
           </div>
         </div>
       </Show>
       <ScrollArea ref={(el) => board.viewport(el)} class="fade-top min-h-0 flex-1">
         <div ref={(el) => board.content(el)} role="tabpanel" data-panel={wtab()} class="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3.5 px-3 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))]">
-          <Show when={feed.error()}><div class="flex min-w-0 items-center gap-2 rounded-xl bg-sheet px-3.5 py-2.5 text-[12.5px] text-ink-2 shadow-[var(--shadow-card)]"><span class="dot red" /><span class="min-w-0 break-words">Feed read failed · {feed.error()}</span></div></Show>
+          <Show when={feed.error()}><div class="flex min-w-0 items-center gap-2 rounded-xl bg-sheet px-3.5 py-2.5 text-[12.5px] text-ink-2 shadow-[var(--shadow-card)]"><span class="dot red" /><span class="min-w-0 break-words">读取 feed 失败 · {feed.error()}</span></div></Show>
           <Show when={d()} fallback={<For each={[0, 1, 2]}>{() => <div class="card gap-3"><div class="flex gap-2"><Skeleton class="h-4 w-16" /><Skeleton class="h-4 w-24" /></div><Skeleton class="h-4 w-3/4" /><Skeleton class="h-10 w-full" /></div>}</For>}>
             <Show when={wtab() === "pending"} fallback={<Deliverables threads={threads()} events={events()} repo={feed.repo()} q={q()} act={act} />}>
               <Pending threads={threads()} events={events()} act={act} away={away()} />
@@ -203,7 +203,7 @@ export default function App() {
       <Show when={wide()} fallback={
         <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overflow-x-hidden">
           <div class="flex h-13 min-w-0 shrink-0 items-center gap-2 px-3">
-            <button type="button" aria-label="Open workspaces" title="Workspaces" onClick={() => setDrawer(true)}
+            <button type="button" aria-label="打开工作区" title="工作区" onClick={() => setDrawer(true)}
               class="flex h-10 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 rounded-[10px] px-1.5 text-left text-[14px] font-[620] text-ink transition-colors hover:bg-soft">
               <span class="relative flex shrink-0"><Menu class="size-[18px] text-ink-2" /><Show when={(d()?.repos ?? []).some((r) => r.blocked > 0)}><span class="dot red absolute -top-0.5 -right-1" /></Show></span>
               <span data-here class="min-w-0 truncate">{here()}</span>
@@ -230,7 +230,7 @@ export default function App() {
         </div>
       </Show>
 
-      <Drawer open={!wide() && drawer()} onClose={() => setDrawer(false)} title="Workspaces">
+      <Drawer open={!wide() && drawer()} onClose={() => setDrawer(false)} title="工作区">
         {sidebar({ class: "min-h-0 flex-1 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]", onPicked: () => { setDrawer(false); setTab("chat"); } })}
       </Drawer>
       <TerminalSheet id={peek()} onClose={() => setPeek(null)} />

@@ -1,12 +1,12 @@
 // Fake "herdr" module. Tests set the live data in `fake` and read what the mod asked for in `log`.
 const defaultWindow = () => ({ platform: "macos", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true, visible: true });
 export const fake = { places: {}, props: {}, spaces: [], agents: [], panes: [], terminals: [], focused: null, shared: {}, home: "/home/test", appHome: "/home/test/.config/herdr-app", exec: null,
-  layout: null, window: defaultWindow(), settings: { zoom: 1 }, readText: null, writeText: null, pickFiles: null };
+  layout: null, window: defaultWindow(), settings: { zoom: 1 }, fonts: ["Microsoft YaHei", "Noto Sans SC", "PingFang SC", "Segoe UI", "Maple Mono NF CN", "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo"], readText: null, writeText: null, pickFiles: null };
 export const log = { run: [], exec: [], notify: [], shared: [], overlays: [], shown: [], order: [], writes: [], pickFiles: [] };
 export function reset() {
   for (const k of Object.keys(fake)) delete fake[k];
   Object.assign(fake, { places: {}, props: {}, spaces: [], agents: [], panes: [], terminals: [], focused: null, shared: {},
-    home: "/home/test", appHome: "/home/test/.config/herdr-app", exec: null, layout: null, readText: null, writeText: null, settings: { zoom: 1 }, window: defaultWindow(), pickFiles: null });
+    home: "/home/test", appHome: "/home/test/.config/herdr-app", exec: null, layout: null, readText: null, writeText: null, settings: { zoom: 1 }, fonts: ["Microsoft YaHei", "Noto Sans SC", "PingFang SC", "Segoe UI", "Maple Mono NF CN", "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo"], window: defaultWindow(), pickFiles: null });
   for (const k of Object.keys(log)) log[k] = [];
   globalThis.__loomrForgetBin?.();
   globalThis.__loomrFlockbookForgetBin?.();
@@ -31,6 +31,7 @@ export const setAgentOrder = (list) => { log.order = list; return null; };
 export const layout = () => fake.layout;
 export const window = () => fake.window;
 export const settings = () => fake.settings;
+export const fonts = () => fake.fonts ?? [];
 export const nextCommand = () => new Promise(() => {});
 export const watchFolder = () => new Promise(() => {});
 export const exec = async (cmd, args = [], opts) => {

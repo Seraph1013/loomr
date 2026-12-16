@@ -94,34 +94,34 @@ test("older parts never count as new: the badge stays 0 (first part with items, 
 test("the window: Reading this chat… before the first part, then the list and Loading earlier… N%", async () => {
   const v = view();
   let el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "res-empty")), /Reading this chat…/, "no answer yet");
-  assert.doesNotMatch(textOf(el), /No resources yet/);
+  assert.match(textOf(byId(el, "res-empty")), /正在读取此对话…/, "no answer yet");
+  assert.doesNotMatch(textOf(el), /暂无资源/);
   // A part with nothing in it: still reading.
   R.putData({ terminal: "t1", cursor: "p1.a", items: [], at: 1, loading: { read: 100, size: SIZE } });
   el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "res-empty")), /Reading this chat…/);
+  assert.match(textOf(byId(el, "res-empty")), /正在读取此对话…/);
   R.putData({ terminal: "t1", cursor: "p1.b", items: [res("n1", 80)].map(({ type: _t, ...r }) => r), at: 1, loading: { read: 359, size: SIZE } });
   el = v.render(fakeCx());
   assert.ok(byId(el, "res-n1"), "the items found so far");
-  assert.match(textOf(byId(el, "res-loading")), /Loading earlier… 35%/, "rounded down");
+  assert.match(textOf(byId(el, "res-loading")), /正在加载较早内容… 35%/, "rounded down");
   assert.ok(byId(el, "res-list").kids.at(-1)._a.id === "res-loading", "at the end of the list");
   // Done.
   R.putData({ terminal: "t1", cursor: "r4.z", items: [res("n1", 80)].map(({ type: _t, ...r }) => r), at: 2 });
   el = v.render(fakeCx());
   assert.equal(byId(el, "res-loading"), null);
   R.putData({ terminal: "t1", cursor: "r4.z", items: [], at: 3 });
-  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /No resources yet/, "only when all of it is read");
+  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /暂无资源/, "only when all of it is read");
 });
 
 test("no log: Can't find this chat's log; a log that cannot be read: Can't read this chat's log", async () => {
   helper([[[], { type: "end", ok: true, ms: 1, cursor: null, full: true }]]);
   await R.pollResources(fakeCx(), true);
   const v = view();
-  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /Can't find this chat's log/);
+  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /找不到此对话的日志/);
   R.forgetCache(); R.forgetResources();
   helper([jl(header("resources"), { type: "error", code: "read", message: "cannot read the log: denied" }, { type: "end", ok: false, ms: 1 })]);
   await R.pollResources(fakeCx(), true);
-  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /Can't read this chat's log/);
+  assert.match(textOf(byId(v.render(fakeCx()), "res-empty")), /无法读取此对话的日志/);
   // A read error after a list: the list stays.
   R.forgetCache(); R.forgetResources();
   helper([[[res("a", 5)], done("r4.a")], jl(header("resources"), { type: "error", code: "read", message: "x" }, { type: "end", ok: false, ms: 1 })]);
@@ -188,8 +188,8 @@ test("an empty first part: Reading this chat… and how far it is", () => {
   const v = view();
   R.putData({ terminal: "t1", cursor: "p1.a", items: [], at: 1, loading: { read: 120, size: SIZE } });
   const t = textOf(byId(v.render(fakeCx()), "res-empty"));
-  assert.match(t, /Reading this chat…/);
-  assert.match(t, /Loading earlier… 12%/);
+  assert.match(t, /正在读取此对话…/);
+  assert.match(t, /正在加载较早内容… 12%/);
 });
 
 test("while a part is read, a poll waits longer than BUSY_MS before it asks again", async () => {

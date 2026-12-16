@@ -6,7 +6,7 @@ export const headerModel = (p, home, P = PANE) => ({
   path: silkPath(p.cwd, home), branch: p.branch ?? null, zoomed: Boolean(p.zoomed), focused: Boolean(p.focused),
 });
 export const paneKeys = (m) => [
-  { label: "SPLIT", command: "pane.split", args: { direction: "right", pane: m.pane }, lit: false },
-  { label: "ZOOM", command: "pane.zoom", args: { pane: m.pane }, lit: m.zoomed },
-  { label: "CLOSE", command: "pane.close", args: { pane: m.pane }, lit: false },
+  { label: "分屏", command: "pane.split", args: { direction: "right", pane: m.pane }, lit: false },
+  { label: "缩放", command: "pane.zoom", args: { pane: m.pane }, lit: m.zoomed },
+  { label: "关闭", command: "pane.close", args: { pane: m.pane }, lit: false },
 ];

@@ -94,7 +94,7 @@ test("a workspace with live tabs starts open, an empty one folded; each folds on
   click("space-rb-fold"); click("space-naw-fold"); click("space-void-fold");
   assert.deepEqual(fake.shared[KEY_SPACES], { rb: false, naw: false, void: true });
   assert.deepEqual([of("space-rb"), of("space-naw")], [[], []], "the shown workspace folds too");
-  assert.match(textOf(byId(render(), "side-tabs-void")), /No tabs in this space/);
+  assert.match(textOf(byId(render(), "side-tabs-void")), /此工作区没有标签页/);
   assert.deepEqual(log.run, [], "the arrow selects nothing");
   click("space-rb-fold"); click("space-void-fold");
   assert.deepEqual(fake.shared[KEY_SPACES], { naw: false }, "back at the default: nothing to remember");
@@ -181,7 +181,7 @@ test("no live Lead: one quiet line and a way back to everything", () => {
   assert.equal(byId(render(), "side-no-orch"), null, "never in the full directory");
   click("side-orch-mode");
   assert.deepEqual(rows(), []);
-  assert.equal(textOf(byId(render(), "side-no-orch")), "No live Lead Show all workspaces");
+  assert.equal(textOf(byId(render(), "side-no-orch")), "没有在线的 Lead 显示全部工作区");
   click("side-show-all");
   assert.equal(fake.shared[KEY_ORCH_MODE], false);
   assert.equal(rows().filter((r) => r.startsWith("space-")).length, 5);

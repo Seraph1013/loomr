@@ -28,9 +28,8 @@ export function visibleRows(rows, { pure = false, expandedFolds = new Set() } = 
   return out;
 }
 
-const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const foldLabel = (fold, open = false) =>
-  `${[fold.notes && count(fold.notes, "quiet worker note"), fold.tools && count(fold.tools, fold.notes ? "tool call" : "quiet tool call")].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
+  `${[fold.notes && `${fold.notes} 条 worker 备注`, fold.tools && `${fold.tools} 次${fold.notes ? "" : "后台"}工具调用`].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
 
 export function shownIndexOf(shown, id) {
   const i = shown.findIndex((r) => r.id === id);
@@ -205,7 +204,7 @@ export function sessionTitle(tab, lead, k) {
   const prog = [lead?.program?.name, lead?.app, k?.agent];
   const named = (tab?.named && realName(tab.name, prog)) || [k?.name, lead?.pane_name, lead?.tab_name].map((x) => realName(x, prog)).find(Boolean);
   if (named) return named;
-  if (!lead) return realName(tab?.name) ?? `shell · tab ${tab?.index ?? "?"}`;
+  if (!lead) return realName(tab?.name) ?? `shell · 标签页 ${tab?.index ?? "?"}`;
   const engine = engineOf(lead, k) ?? (String(lead.program?.name ?? "").toLowerCase() || "shell");
   const addr = shortAddr(lead.address);
   return addr ? `${engine} · ${addr}` : engine;
@@ -262,7 +261,7 @@ export const foldIcon = (open) => (open ? "chevron-down" : "chevron-right");
 // `seen`: the user row ids the feed had then; `state`: "sending", "clearing" (the agent's box is emptied, then it
 // goes), "sent", "waiting" (unconfirmed), "unsubmitted" (the text sits in the agent's box) or "failed"; `note`: the reason
 // for the last two; `code`: the helper's result.
-export const RECEIPT_STATE = { sending: "Sending…", clearing: "Clearing the box, then sending…", sent: "Sent", waiting: "Waiting for agent…" };
+export const RECEIPT_STATE = { sending: "发送中…", clearing: "正在清空输入框，随后发送…", sent: "已发送", waiting: "等待 agent 响应…" };
 // Rows written on another machine can carry a clock this far behind.
 export const RECEIPT_SKEW_MS = 60000;
 // A receipt that needs the user: it never reconciles by "a newer user turn", only by its own text.
@@ -306,11 +305,11 @@ export function reconcileReceipts(receipts, rows, skew = RECEIPT_SKEW_MS) {
   return gone.size ? receipts.filter((p) => !gone.has(p.id)) : receipts;
 }
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/i;
-// What a receipt says about its files: "1 image", "2 images · 1 file".
+// What a receipt says about its files: "1 张图片", "2 张图片 · 1 个文件".
 export function filesLabel(files) {
   const n = (files ?? []).length, img = (files ?? []).filter((p) => IMAGE_EXT.test(String(p))).length, other = n - img;
-  const say = (k, w) => (k ? `${k} ${w}${k === 1 ? "" : "s"}` : "");
-  return [say(img, "image"), say(other, "file")].filter(Boolean).join(" · ");
+  const say = (k, w) => (k ? `${k} ${w}` : "");
+  return [say(img, "张图片"), say(other, "个文件")].filter(Boolean).join(" · ");
 }
 // A receipt's text in its bubble: at most `lines` lines and `max` characters, then "…".
 export function receiptPreview(text, lines = 6, max = 400) {

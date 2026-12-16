@@ -62,7 +62,7 @@ export function formatQuotePayload({ anchor, ts, selected } = {}, userText = "")
 
 // A whole message as a quote (its text's anchor, else "N images"); null when there is nothing to point at.
 export function messageQuote(text, ts, images = 0) {
-  const anchor = extractAnchor(text) || (images > 0 ? (images === 1 ? "1 image" : images + " images") : "");
+  const anchor = extractAnchor(text) || (images > 0 ? (images === 1 ? "1 张图片" : images + " 张图片") : "");
   return anchor ? { anchor, ts: ts ?? null, selected: false } : null;
 }
 // A highlighted phrase as a quote (at most 60 characters); null for an empty selection.

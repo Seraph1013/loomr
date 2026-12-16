@@ -3,13 +3,14 @@ import { nextSnoozeExpiry } from "../../mods/spec01-panel/panel.js";
 import { SNOOZE_KEY, snoozeStore } from "./snooze.js";
 import { leadsOf } from "./rail.js";
 import { ORCH_FEED_LIMIT, ORCH_LIST_MS, ORCH_POLL_MS, orchKey, pendingOf, pickOrch, prunePending } from "./orch.js";
+import { uiText } from "./errtext.js";
 
 const POLL_MS = 3000;
 
 export async function api(path, body) {
   const r = await fetch(path, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
-  if (!r.ok || j.ok === false) throw Object.assign(new Error(j.error || "HTTP " + r.status), { step: j.step });
+  if (!r.ok || j.ok === false) throw Object.assign(new Error(uiText(j.error || "HTTP " + r.status)), { step: j.step });
   return j;
 }
 
@@ -24,10 +25,10 @@ export function uploadImage(file, { onProgress, signal } = {}) {
     x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
     x.onload = () => {
       let j = null; try { j = JSON.parse(x.responseText); } catch {}
-      if (x.status === 200 && j?.ok) resolve(j); else reject(new Error(j?.error || "HTTP " + x.status));
+      if (x.status === 200 && j?.ok) resolve(j); else reject(new Error(uiText(j?.error || "HTTP " + x.status)));
     };
-    x.onerror = () => reject(new Error("Upload failed"));
-    x.onabort = () => reject(Object.assign(new Error("Upload cancelled"), { aborted: true }));
+    x.onerror = () => reject(new Error("上传失败"));
+    x.onabort = () => reject(Object.assign(new Error("已取消上传"), { aborted: true }));
     signal?.addEventListener("abort", () => x.abort(), { once: true });
     x.send(file);
   });
@@ -93,12 +94,12 @@ export function createFeed() {
       const r = await fetch("/api/state", { headers: etag && !force ? { "if-none-match": etag } : {} });
       if (r.status === 304) return setError(null);
       const body = await r.json();
-      if (!r.ok) throw new Error(body.error || "HTTP " + r.status);
+      if (!r.ok) throw new Error(uiText(body.error || "HTTP " + r.status));
       etag = r.headers.get("etag");
       const scope = untrack(repo);
       if (scope && !body.repos.some((x) => x.repo === scope) && !body.terminals.some((t) => t.repo === scope || repoOfWhere(t) === scope)) setRepo("");
       setAll(body); setError(null);
-    } catch (err) { setError(err.message); }
+    } catch (err) { setError(uiText(err.message)); }
   };
   onSettled(() => { load(true); return every(POLL_MS, load); });
   return {
@@ -119,7 +120,7 @@ export function createChat() {
       if (repo !== cur) return;
       const last = j.messages.at(-1)?.ts ?? "";
       patch((o) => ({ msgs: [...j.messages, ...o.msgs.filter((m) => m.ts > last)], agent: j.agent, waiting: j.busy, draft: j.draft || "" }));
-    } catch (err) { patch({ note: "Read failed · " + err.message }); }
+    } catch (err) { patch({ note: "读取失败 · " + uiText(err.message) }); }
   };
   const open = (repo) => {
     es?.close(); cur = repo;
@@ -133,14 +134,14 @@ export function createChat() {
       if (m.type === "delta") patch((o) => ({ draft: o.draft + m.text }));
       else if (m.type === "human") patch((o) => ({ msgs: [...o.msgs, m], waiting: true, note: "" }));
       else if (m.type === "assistant") patch((o) => ({ msgs: [...o.msgs, m], draft: "", waiting: false }));
-      else if (m.type === "error") patch({ draft: "", waiting: false, note: "Lead error · " + m.text });
-      else if (m.type === "reset") patch({ msgs: [], draft: "", waiting: false, note: "New session started" });
+      else if (m.type === "error") patch({ draft: "", waiting: false, note: "Lead 出错 · " + uiText(m.text) });
+      else if (m.type === "reset") patch({ msgs: [], draft: "", waiting: false, note: "已开始新会话" });
     };
   };
   onSettled(() => () => es?.close());
   const post = async (action, body) => {
     try { return await api("/api/chat/" + action, { repo: cur, ...body }); }
-    catch (err) { patch({ note: action + " failed · " + err.message }); return null; }
+    catch (err) { patch({ note: (action === "send" ? "发送" : action === "reset" ? "重置" : action) + " 失败 · " + uiText(err.message) }); return null; }
   };
   return {
     get repo() { return s().repo; }, get agent() { return s().agent; }, get msgs() { return s().msgs; }, get draft() { return s().draft; },
@@ -227,9 +228,9 @@ export function createOrch(repo, terms) {
       const j = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
       if (terminal() !== t) return;
       etag = r.headers.get("etag");
-      if (!j.ok) return patch({ error: j.error || "HTTP " + r.status, fed: true });
+      if (!j.ok) return patch({ error: uiText(j.error || "HTTP " + r.status), fed: true });
       patch((o) => ({ rows: j.rows ?? [], status: j.status ?? o.status, error: null, fed: true, pending: prunePending(o.pending, j.rows ?? []) }));
-    } catch (err) { if (terminal() === t) patch({ error: err.message }); }
+    } catch (err) { if (terminal() === t) patch({ error: uiText(err.message) }); }
   };
   createEffect(terminal, (t) => {
     etag = null;
@@ -243,7 +244,7 @@ export function createOrch(repo, terms) {
     try {
       await api("/api/orch/send", { terminal: p.terminal, text: p.raw, ...(p.files?.length ? { files: p.files.map((f) => f.path) } : {}) });
       etag = null; pull(p.terminal, true); setTimeout(() => pull(p.terminal, true), 900);
-    } catch (err) { if (terminal() === p.terminal) mark(p.id, { failed: true, error: err.message }); }
+    } catch (err) { if (terminal() === p.terminal) mark(p.id, { failed: true, error: uiText(err.message) }); }
   };
   // files: uploaded pictures ({path, url}); with them the text may be empty. Resolves true at once (optimistic).
   const send = async (text, files = []) => {
@@ -285,8 +286,8 @@ export function createTerminal(id) {
     setS((o) => ({ ...o, loading: true }));
     try {
       const j = await api("/api/terminal?id=" + encodeURIComponent(t));
-      if (untrack(id) === t) setS({ text: j.text || "(empty screen)", error: null, loading: false });
-    } catch (err) { if (untrack(id) === t) setS((o) => ({ ...o, error: err.message, loading: false })); }
+      if (untrack(id) === t) setS({ text: j.text || "（屏幕为空）", error: null, loading: false });
+    } catch (err) { if (untrack(id) === t) setS((o) => ({ ...o, error: uiText(err.message), loading: false })); }
   };
   createEffect(id, (t) => { setS({ text: "", error: null, loading: Boolean(t) }); read(); });
   return { get text() { return s().text; }, get error() { return s().error; }, get loading() { return s().loading; }, read };
@@ -298,5 +299,5 @@ export function copyText(text) {
   ta.style.cssText = "position:fixed;opacity:0";
   document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
   const ok = document.execCommand("copy"); ta.remove();
-  return ok ? Promise.resolve() : Promise.reject(new Error("execCommand copy refused"));
+  return ok ? Promise.resolve() : Promise.reject(new Error("浏览器拒绝了复制"));
 }

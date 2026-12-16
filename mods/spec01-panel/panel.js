@@ -1,8 +1,8 @@
 export const STREAM_LIMIT = 40, POST_LIMIT = 120, POST_CHARS = 240, SUMMARY_CHARS = 130, RECEIPT_MS = 3000, HISTORY_PAGE = 10, HISTORY_STEP = 20;
 export const ACTOR = { orchestrator: "O", worker: "W", human: "Y", system: "S" };
-export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "You", system: "System" };
+export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "你", system: "系统" };
 export const ROLE_TAG = { orchestrator: "LEAD", worker: "WORKER", human: "YOU", system: "SYS" };
-export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved" };
+export const ACTION = { intent: "意图", dispatch: "已派发", progress: "进展", evidence: "证据", decision: "已决定", blocked: "已阻塞", reply: "已回复", verify: "已验证", reparent: "已移动" };
 
 export const isWinPath = (h) => /^[A-Za-z]:/.test(String(h ?? "")) || String(h ?? "").includes("\\");
 export const feedBin = (h) => (isWinPath(h) ? "loomr" : `${h}/loomr/bin/loomr`);
@@ -60,7 +60,7 @@ export function scopeChips(threads, picked = null) {
   let allBlocked = 0;
   for (const t of threads) if (isPending(t)) { allBlocked++; blocked.set(t.repo, (blocked.get(t.repo) ?? 0) + 1); }
   const repos = [...new Set([...threadRepos(threads), ...(picked ? [picked] : [])])].sort();
-  return [{ repo: null, label: "All", blocked: allBlocked }, ...repos.map((r) => ({ repo: r, label: r, blocked: blocked.get(r) ?? 0 }))];
+  return [{ repo: null, label: "全部", blocked: allBlocked }, ...repos.map((r) => ({ repo: r, label: r, blocked: blocked.get(r) ?? 0 }))];
 }
 
 export const receiptOf = (ok, text, now = Date.now()) => ({ ok, text, until: now + RECEIPT_MS });
@@ -71,19 +71,19 @@ export const statusLed = (s) => (s.startsWith("BLOCKED") ? "blocked" : s.startsW
 // reads as a loud Blocked, never a calm Live: terminal marks it so the badge can say where to look.
 export function taskStatus(s, terminalStatus = null) {
   const v = String(s ?? "");
-  if (v.startsWith("BLOCKED")) return { label: "Blocked", tone: "blocked" };
-  if (v.startsWith("LIVE")) return terminalStatus === "blocked" ? { label: "Blocked", tone: "blocked", terminal: true } : { label: "Live", tone: "working" };
-  if (v.startsWith("VERIFIED")) return { label: "Verified", tone: "done" };
-  if (v === "STALE") return { label: "Stalled", tone: "idle" };
-  if (/^(WITHDRAWN|SUPERSEDED)/.test(v)) return { label: "Retired", tone: "idle" };
-  return { label: "Queued", tone: "idle" };
+  if (v.startsWith("BLOCKED")) return { label: "已阻塞", tone: "blocked" };
+  if (v.startsWith("LIVE")) return terminalStatus === "blocked" ? { label: "已阻塞", tone: "blocked", terminal: true } : { label: "进行中", tone: "working" };
+  if (v.startsWith("VERIFIED")) return { label: "已验证", tone: "done" };
+  if (v === "STALE") return { label: "已停滞", tone: "idle" };
+  if (/^(WITHDRAWN|SUPERSEDED)/.test(v)) return { label: "已退役", tone: "idle" };
+  return { label: "排队中", tone: "idle" };
 }
 export const terminalBlocked = (t) => isLive(t) && t.terminal_status === "blocked";
 // The badge a Threads card shows: snooze countdown while snoozed, Done for a delivered Recent, else the thread's own status.
 export function cardStatus(c, group = null, now = Date.now()) {
   const t = c.thread, grp = group ?? c.group ?? null;
   if (grp === "snoozed" && c.snoozedUntil) return { label: snoozeLeft(c.snoozedUntil, now), tone: "idle" };
-  if (grp === "recent" && !String(t.status).startsWith("VERIFIED")) return { label: "Done", tone: "done" };
+  if (grp === "recent" && !String(t.status).startsWith("VERIFIED")) return { label: "已完成", tone: "done" };
   return taskStatus(t.status, t.terminal_status);
 }
 // A verified or retired thread's terminal is spent: show @terminal only while it may still be live (a runtime status says so).
@@ -109,7 +109,7 @@ export function compactRow(c, group = null, now = Date.now()) {
   const t = c.thread, grp = group ?? c.group ?? null, st = cardStatus(c, grp, now);
   return { title: t.title ?? t.thread, label: st.label, tone: st.tone, time: grp === "snoozed" && c.snoozedUntil ? st.label : age(t.updated, now), mark: verifiedMark(t) };
 }
-export const blockedTag = (k) => (k === "awaiting_approval" ? "Approval" : "Needs input");
+export const blockedTag = (k) => (k === "awaiting_approval" ? "待审批" : "需要输入");
 
 export function pinArtifacts(list, max = 2) {
   if (!list.length || max <= 0) return [];
@@ -201,10 +201,10 @@ export function okrTab(threads) {
     liveOnO: r.liveOnO, liveTotal: r.liveTotal, loose: r.loose,
   };
 }
-export const okrSummary = (v) => `On O ${v.liveOnO}/${v.liveTotal} live · Loose ${v.loose.live} live / ${v.loose.ready} ready`;
-export const looseLine = (v) => `Loose: ${v.loose.live} live · ${v.loose.ready} ready · ${v.loose.stale} stale`;
-export const okrState = (o) => (o.stalled ? "Stalled" : o.done ? "All KRs ✓ · wrap up" : "Active");
-export const okrEmpty = (s) => (s === "project" ? "No active O in this project · switch to All, or start one with loomr post --okr" : "No active O · start one with loomr post --okr");
+export const okrSummary = (v) => `O 上 ${v.liveOnO}/${v.liveTotal} 活跃 · 散项 ${v.loose.live} 活跃 / ${v.loose.ready} 就绪`;
+export const looseLine = (v) => `散项：${v.loose.live} 活跃 · ${v.loose.ready} 就绪 · ${v.loose.stale} 停滞`;
+export const okrState = (o) => (o.stalled ? "已停滞" : o.done ? "KR 全部 ✓ · 可收尾" : "进行中");
+export const okrEmpty = (s) => (s === "project" ? "此项目没有进行中的 O · 切换到“全部”，或用 loomr post --okr 新建" : "没有进行中的 O · 用 loomr post --okr 新建");
 export const streamOf = (threads) => threads.filter((t) => !t.retired).sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0)).slice(0, STREAM_LIMIT);
 
 const parsed = (r) => { if (r.code !== 0) throw new Error(firstLine(r.stderr || r.stdout) || "feed exit " + r.code); return JSON.parse(r.stdout); };
@@ -266,7 +266,7 @@ export function summaryOf(text, max = SUMMARY_CHARS) {
 export const fullPostText = (e) => (e.kind === "dispatch" ? ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)] : e.kind === "intent" ? [plain(e.title), plain(e.body)] : [plain(e.body)]).filter(Boolean).join(" · ");
 export const postText = (e) => clip(fullPostText(e), POST_CHARS);
 export const handleOf = (e) => e.terminal || String(e.author ?? "?").split(":").at(-1);
-export const postByline = (e) => (e.role === "human" ? "You" : e.role === "system" ? "System" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
+export const postByline = (e) => (e.role === "human" ? "你" : e.role === "system" ? "系统" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
 
 const THREAD_POSTS_CACHE = new WeakMap();
 export function postsOf(threads, events, limit = POST_LIMIT) {
@@ -302,7 +302,7 @@ export function evidenceUrl(ev) {
   const hit = (ev.summary?.includes("http") && ev.summary.match(EV_LINK)) || (ev.cmd?.includes("http") && ev.cmd.match(EV_LINK));
   return hit ? hit[0].replace(/[.,;:!?]+$/, "") : null;
 }
-export const foldHint = (e) => (e.body_ref ? `⋯ +${e.body_ref.bytes}B · feed body ${e.id}` : null);
+export const foldHint = (e) => (e.body_ref ? `⋯ +${e.body_ref.bytes}B · feed 正文 ${e.id}` : null);
 
 export function eventsFor(events, threadId) {
   if (!events) return [];
@@ -313,7 +313,7 @@ export function eventsFor(events, threadId) {
 export function eventBodyText(e) {
   if (!e) return "";
   if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)].filter(Boolean).join(" · ");
-  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? "Moved under " + e.parent_thread : "Detached from parent");
+  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? "已移至 " + e.parent_thread + " 下" : "已脱离父线程");
   return plain(e.body);
 }
 export const isNoiseEvent = (e) => !e || (e.role === "system" && e.kind === "progress") || (!plain(e.body) && !e.evidence && e.kind !== "dispatch" && e.kind !== "intent" && e.kind !== "reparent");
@@ -440,13 +440,13 @@ export function nextSnoozeExpiry(map, now = Date.now()) {
 }
 export function snoozeLeft(untilMs, now = Date.now()) {
   const rem = Math.max(0, Number(untilMs) - now);
-  if (rem < 60_000) return "due now";
+  if (rem < 60_000) return "即将到期";
   const mins = Math.ceil(rem / 60_000);
-  if (mins < 60) return `in ${mins}m`;
+  if (mins < 60) return `${mins} 分钟后`;
   const hrs = Math.floor(rem / 3600_000);
-  if (hrs < 24) return `in ${hrs}h`;
+  if (hrs < 24) return `${hrs} 小时后`;
   const days = Math.floor(hrs / 24), remH = hrs % 24;
-  return remH ? `in ${days}d ${remH}h` : `in ${days}d`;
+  return remH ? `${days} 天 ${remH} 小时后` : `${days} 天后`;
 }
 export function quoteTextFor(t) {
   const title = plain(t?.title) || t?.thread || "";
@@ -524,12 +524,23 @@ export function splitActiveCards(cards, now = Date.now(), windowMs = ACTIVE_WIND
   return { active, dormant };
 }
 export const replySteps = (t, text) => [...(t.terminal && /^(LIVE|BLOCKED)/.test(t.status) ? [["send", "--raw", t.terminal, text]] : []), ["reply", t.thread, "--kind", "reply", "--role", "human", text]];
+// A failed feed CLI step as words for the panel: the CLI keeps its machine-facing stderr; the panel translates
+// the static lines people can hit (a closed terminal, a refused send) and leaves other details as they came.
+export function feedErrorText(text) {
+  const s = String(text ?? "").trim();
+  const m = /^feed: send to hc (\S+) failed: (.*)$/.exec(s);
+  if (m) {
+    const why = /^no such terminal\.?$/.test(m[2].trim()) ? "没有这个终端。" : m[2].trim();
+    return `无法向终端 ${m[1]} 发送：${why}`;
+  }
+  return s;
+}
 export async function deliverReply(feed, thread, text) {
   const body = String(text ?? "").trim();
   if (!body) return null;
   for (const args of replySteps(thread, body)) {
     const r = await feed(args);
-    if (r.code !== 0) return { ok: false, step: args[0], target: thread.terminal ?? thread.thread, note: firstLine(r.stderr || r.stdout) || "exit " + r.code };
+    if (r.code !== 0) return { ok: false, step: args[0], target: thread.terminal ?? thread.thread, note: feedErrorText(firstLine(r.stderr || r.stdout) || "exit " + r.code) };
   }
   return { ok: true, target: thread.terminal ?? thread.thread };
 }
@@ -537,5 +548,5 @@ export const focusCommand = (terminal, { agents = [], panes = [] } = {}) =>
   panes.some((p) => p.terminal === terminal) ? ["pane.focus", { terminal }] : agents.some((a) => a.address === terminal) ? ["agent.focus", { terminal }] : ["terminal.peek", { terminal }];
 export function age(ts, now = Date.now()) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
-  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
+  return s < 60 ? s + "秒" : s < 3600 ? Math.floor(s / 60) + "分" : s < 86400 ? Math.floor(s / 3600) + "小时" : Math.floor(s / 86400) + "天";
 }

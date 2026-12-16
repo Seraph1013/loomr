@@ -41,7 +41,7 @@ test("spacesOf: guarded:false without a worker is a plain session, even alone in
   expect(at("roubao-nightly-1211")).toEqual([[], ["t2vy"]]);
   expect(at("nawaban")).toEqual([["t237"], []]);
   const orchs = new Set([...s.values()].flatMap((x) => x.orchs.map((o) => o.id)));
-  expect(rowLabel(terms[1], { orchs })).toMatchObject({ label: "Session", meta: "agy", role: "Session" });
+  expect(rowLabel(terms[1], { orchs })).toMatchObject({ label: "会话", meta: "agy", role: "Session" });
   expect(rowLabel(terms[2], { orchs })).toMatchObject({ label: "nightly-1211", role: "Session" });
 });
 
@@ -191,7 +191,7 @@ test("a decision's byline and a capsule's short face say Lead, not the stored ro
   expect(roleName("orchestrator")).toBe("Lead");
   expect(roleName("worker")).not.toBe("Lead");
   expect(byline({ role: "orchestrator", author: "me", terminal: "t1" })).toMatch(/^Lead\b/);
-  expect([bareName("Lead Atlas", "Lead"), bareName("Lead · agy #1", "Lead"), bareName("Session · agy", "Session"), bareName("nightly", null)]).toEqual(["Atlas", "agy #1", "agy", "nightly"]);
+  expect([bareName("Lead Atlas", "Lead"), bareName("Lead · agy #1", "Lead"), bareName("会话 · agy", "Session"), bareName("nightly", null)]).toEqual(["Atlas", "agy #1", "agy", "nightly"]);
 });
 
 test("rowLabel: human labels + engine; the raw address only in the tooltip", () => {
@@ -199,11 +199,11 @@ test("rowLabel: human labels + engine; the raw address only in the tooltip", () 
   const at = (a) => rowLabel(T.find((t) => t.address === a), { threads, orchs });
   expect(at("t237")).toMatchObject({ label: "Lead", meta: "agy" });
   expect(at("t2")).toMatchObject({ label: "Lead", meta: "claude" });
-  expect(at("t9")).toMatchObject({ label: "重做工作台", meta: "Worker · claude · WEB-UI" });
-  expect(at("t6")).toMatchObject({ label: "WEB-PERM", meta: "Worker · claude" }); // no title known: the thread name, not repeated
-  expect(at("t8")).toMatchObject({ label: "vite-dev", meta: "Session · node" });
+  expect(at("t9")).toMatchObject({ label: "重做工作台", meta: "worker · claude · WEB-UI" });
+  expect(at("t6")).toMatchObject({ label: "WEB-PERM", meta: "worker · claude" }); // no title known: the thread name, not repeated
+  expect(at("t8")).toMatchObject({ label: "vite-dev", meta: "会话 · node" });
   expect(at("t5")).toMatchObject({ label: "Shell", meta: "zsh" });
-  expect(at("t4")).toMatchObject({ label: "Session", meta: "claude" }); // a name that is just the address is no name
+  expect(at("t4")).toMatchObject({ label: "会话", meta: "claude" }); // a name that is just the address is no name
   for (const t of T) {
     const r = rowLabel(t, { threads, orchs });
     expect(r.label + " " + r.meta).not.toMatch(new RegExp("(^|[^A-Za-z0-9])" + t.address + "([^A-Za-z0-9]|$)"));

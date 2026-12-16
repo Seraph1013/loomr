@@ -143,7 +143,7 @@ test("clicks on cross-directory rows: an agent opens in its own space and tab; a
   assert.equal(o.layout.children[0].content.props.name, "build-watch");
   // Right-click: open that terminal only.
   byId(render(), "side-agent-t-x1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-x1" } }]);
+  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "打开终端", act: "terminal", args: { address: "hc:t-x1" } }]);
 });
 
 test("descendantCounts, foldTree and foldIcon: totals per row, collapse hides the whole subtree, empty rows never fold", () => {
@@ -232,7 +232,7 @@ test("sessionTitle: a set name stays; else engine · short address, never a tab 
   assert.equal(sessionTitle({ name: "4", named: false }, AG("hc:t2qk", { program: { key: "zsh", name: "zsh" } }), null), "zsh · t2qk");
   assert.equal(sessionTitle({ name: "review", named: true }, AG("hc:t2qm"), null), "review", "a name the person set stays");
   assert.equal(sessionTitle({ name: "1", named: false }, AG("hc:t2qm"), { agent: "antigravity", name: "docs-pass" }), "docs-pass");
-  assert.equal(sessionTitle({ name: "4", index: 4, named: false }, null, null), "shell · tab 4");
+  assert.equal(sessionTitle({ name: "4", index: 4, named: false }, null, null), "shell · 标签页 4");
   assert.deepEqual([shortAddr("hc:t2qm"), shortAddr("t2qm"), shortAddr(null)], ["t2qm", "t2qm", ""]);
 });
 

@@ -30,7 +30,7 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   // Unnamed regular sessions: engine · short address, never a bare tab number or a generic app name.
   assert.equal(textOf(byId(el, "side-tab-tb-t2")), "claude · t2");
   assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3 !", "it waits for the human");
-  assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
+  assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · 标签页 4");
 });
 
 test("no Lead here: every tab sits right under its workspace, no Sessions header", () => {
@@ -101,7 +101,7 @@ test("no tabs: folded until opened, then a plain note, and the top New tab row s
   assert.equal(byId(el, "side-tabs"), null);
   byId(el, "space-sp1-fold")._h.on_click({}, fakeCx());
   el = new SideView(fakeCx()).render(fakeCx());
-  assert.match(textOf(el), /No tabs in this space/);
+  assert.match(textOf(el), /此工作区没有标签页/);
   assert.ok(byId(el, "side-new"));
 });
 
@@ -113,7 +113,7 @@ test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its
     assert.doesNotMatch(textOf(byId(el, `side-tab-${id}`)), /×/);
   }
   byId(el, "side-tab-tb-t1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
+  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "关闭标签页" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
   assert.deepEqual(log.run, [], "the right-click alone closes nothing");
 });
 
@@ -133,7 +133,7 @@ test("Terminal opens the agent's own terminal in a window with a Close bar", () 
   assert.deepEqual(o.layout.children[0].content.props, { view: "termbar", terminal: "t1", name: "api" });
   fake.props = { view: "termbar", name: "api", overlay: "o9" };
   const bar = new TermBar(fakeCx()).render(fakeCx());
-  assert.match(textOf(bar), /api.*Terminal/);
+  assert.match(textOf(bar), /api.*终端/);
   assert.equal(o.frame, "none"); assert.equal(o.layout.radius, 16);
   assert.ok(byId(bar, "term-close"));
 });

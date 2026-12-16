@@ -57,8 +57,8 @@ export function progress(s) {
 // while parts are left ("Searching… 42%").
 export function label(s) {
   if (!s.q) return { count: "", searching: "" };
-  const searching = s.more ? `Searching… ${Math.floor(progress(s) * 100)}%` : "";
-  if (!s.matches.length) return { count: s.more ? "" : s.error ? "Search failed" : "No results", searching };
+  const searching = s.more ? `搜索中… ${Math.floor(progress(s) * 100)}%` : "";
+  if (!s.matches.length) return { count: s.more ? "" : s.error ? "搜索失败" : "无结果", searching };
   const total = `${s.matches.length}${s.capped ? "+" : ""}`;
   // Counted from the top of the chat (the oldest is 1), as it reads, once all of them are known; while the search
   // still goes on (or stopped at the cap) the total is not, and the newest is 1.

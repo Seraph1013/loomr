@@ -72,7 +72,7 @@ export function Select(props) {
         onChange={(e) => props.onChange(e.currentTarget.value)}
         class="absolute inset-0 size-full cursor-pointer appearance-none rounded-[inherit] opacity-0 outline-none disabled:cursor-not-allowed">
         <Show when={!current() && props.placeholder}><option value="" disabled selected>{props.placeholder}</option></Show>
-        {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label + (o.hint ? " · " + o.hint + " pending" : "")}</option>)}
+        {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label + (o.hint ? " · " + o.hint + " 项待处理" : "")}</option>)}
       </select>
     </div>
   );
@@ -145,7 +145,7 @@ export const Dialog = (props) => (
       <p class="text-[13px] leading-relaxed text-muted-foreground">{props.description}</p>
     </div>
     {props.children}
-    <button type="button" onClick={() => props.onClose()} class="absolute top-4 right-4 cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X class="size-4" /><span class="sr-only">Close</span></button>
+    <button type="button" onClick={() => props.onClose()} class="absolute top-4 right-4 cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X class="size-4" /><span class="sr-only">关闭</span></button>
   </Modal>
 );
 

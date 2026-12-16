@@ -124,10 +124,10 @@ test("what a click opens: web addresses in the browser; a doc file only when it 
   const doc = (target, exists = true) => res("d", "doc", 1, { target, exists });
   assert.deepEqual(R.openPlan(doc("/home/me/plan.md"), "t1", "macos"), { cmd: "open", args: ["/home/me/plan.md"] });
   assert.deepEqual(R.openPlan(doc("/home/me/r.HTML"), "t1", "linux"), { cmd: "xdg-open", args: ["/home/me/r.HTML"] });
-  assert.match(R.openPlan(doc("/home/me/plan.md", false), "t1").why, /not found/);
-  assert.match(R.openPlan(doc("/home/me/plan.md"), "box/t1").why, /on box/, "an agent on another machine: its files are there");
-  assert.match(R.openPlan(doc("/home/me/run.sh"), "t1").why, /does not open/);
-  assert.match(R.openPlan(doc("~/plan.md"), "t1").why, /full path/);
+  assert.match(R.openPlan(doc("/home/me/plan.md", false), "t1").why, /找不到文件/);
+  assert.match(R.openPlan(doc("/home/me/plan.md"), "box/t1").why, /此文件位于 box/, "an agent on another machine: its files are there");
+  assert.match(R.openPlan(doc("/home/me/run.sh"), "t1").why, /无法打开此类文件/);
+  assert.match(R.openPlan(doc("~/plan.md"), "t1").why, /不是完整路径/);
 });
 
 // A helper whose open-check answers `check(path)` ({ ok, path } or { ok: false, why }).
@@ -146,17 +146,17 @@ test("a click opens a file only after the helper says its real file opens, and o
   const opened = [], ran = [];
   const cx = { open_url: (u) => opened.push(u) };
   const run = (c, a) => ran.push([c, a]);
-  const asked = checker((p) => (p === "/home/me/a.md" ? { ok: true, path: "/real/b.md" } : { ok: false, why: "Flockbook does not open this kind of file." }));
+  const asked = checker((p) => (p === "/home/me/a.md" ? { ok: true, path: "/real/b.md" } : { ok: false, why: "Flockbook 无法打开此类文件。" }));
   assert.ok((await R.openItem(res("a", "link", 1), "t1", cx, run)).url);
   assert.deepEqual(opened, ["https://x.com/a"]);
   // A link to a .txt that is named .md: the helper says no; nothing runs.
   const no = await R.openItem(doc("/home/me/preview.md"), "t1", cx, run);
-  assert.match(no.why, /does not open/);
+  assert.match(no.why, /无法打开此类文件/);
   // A link to a .md: the real file opens.
   const ok = await R.openItem(doc("/home/me/a.md"), "t1", cx, run);
   assert.deepEqual(ok, { cmd: "open", args: ["/real/b.md"] });
   // Not there (the cached exists): not even asked.
-  assert.match((await R.openItem(doc("/home/me/a.md", false), "t1", cx, run)).why, /not found/);
+  assert.match((await R.openItem(doc("/home/me/a.md", false), "t1", cx, run)).why, /找不到文件/);
   assert.deepEqual(asked, ["/home/me/preview.md", "/home/me/a.md"]);
   assert.deepEqual(ran, [["open", ["/real/b.md"]]]);
 });
@@ -165,7 +165,7 @@ test("a helper without open-check opens no file", async () => {
   const asked = checker(() => ({ ok: true, path: "/real/b.md" }), ["version", "resources"]);
   const ran = [];
   const p = await R.openItem(res("d", "doc", 1, { target: "/home/me/a.md", exists: true }), "t1", {}, (c, a) => ran.push([c, a]));
-  assert.match(p.why, /Update the Flockbook helper/);
+  assert.match(p.why, /更新 Flockbook 辅助程序/);
   assert.deepEqual([asked, ran], [[], []]);
 });
 
@@ -229,21 +229,21 @@ test("the window: groups in order with counts, a new dot, a missing file struck,
   const el = v.render(fakeCx());
   const groups = ["markdown", "artifacts", "github", "links"].map((g) => byId(el, `res-group-${g}`));
   assert.ok(groups.every(Boolean));
-  assert.match(textOf(groups[0]), /^Markdown 2 plan\.md now ~\/notes gone\.md/, "newest first in a group");
-  assert.match(textOf(byId(el, "res-head")), /Resources.*This agent/);
+  assert.match(textOf(groups[0]), /^Markdown 2 plan\.md 刚刚 ~\/notes gone\.md 刚刚/, "newest first in a group");
+  assert.match(textOf(byId(el, "res-head")), /资源.*此 Agent/);
   assert.ok(byId(el, "res-new-d1"), "newer than seen at open: a dot");
   assert.equal(byId(el, "res-new-d2"), null);
-  assert.match(textOf(byId(el, "res-d2")), /File not found/);
-  assert.match(textOf(byId(el, "res-p1")), /o\/r#12.*1m/);
+  assert.match(textOf(byId(el, "res-d2")), /找不到文件/);
+  assert.match(textOf(byId(el, "res-p1")), /o\/r#12.*1 分钟前/);
   // The count is in the header (owner 11-25: no footer, more room for the list).
   assert.equal(byId(el, "res-foot"), null, "no footer");
-  assert.equal(textOf(byId(byId(el, "res-head"), "res-count")), "5 items · 1 removed");
+  assert.equal(textOf(byId(byId(el, "res-head"), "res-count")), "5 项 · 1 项已移除");
   assert.equal(byId(el, "res-x"), null, "removed: not listed");
   // Empty.
   const e = view([]).render(fakeCx());
-  assert.match(textOf(e), /No resources yet.*Docs, artifacts and links the agent mentions in its replies show up here\./);
+  assert.match(textOf(e), /暂无资源.*Agent 在回复中提到的文档、产物和链接会显示在这里。/);
   assert.equal(byId(e, "res-foot"), null);
-  assert.equal(textOf(byId(byId(e, "res-head"), "res-count")), "0 items");
+  assert.equal(textOf(byId(byId(e, "res-head"), "res-count")), "0 项");
 });
 
 test("shown is seen: the badge goes while the window is open", () => {
@@ -272,7 +272,7 @@ test("row actions: hover shows them; jump, copy and remove; a click opens; Esc a
   byId(el, "res-a")._h.on_click({}, cx);
   await cx.settle();
   assert.equal(log.exec.length, n);
-  assert.match(textOf(byId(v.render(fakeCx()), "res-a")), /File not found\./);
+  assert.match(textOf(byId(v.render(fakeCx()), "res-a")), /找不到文件。/);
   byId(el, "res-remove-a")._h.on_click({}, cx);
   assert.deepEqual(fake.shared[R.removedKey("t1")], [{ id: "a", last_ts: 50 }]);
   // Esc.
@@ -486,7 +486,7 @@ test("row actions use icons that say what they do", () => {
   assert.match(iconOf("res-copy-a"), /\/icons\/copy\.svg$/);
   assert.match(iconOf("res-remove-a"), /\/icons\/eye-off\.svg$/);
   assert.match(iconOf("res-close"), /\/icons\/close\.svg$/, "close the window: still the ×");
-  assert.deepEqual(["res-jump-a", "res-copy-a", "res-remove-a"].map((id) => byId(el, id)._a.tooltip), ["Show in chat", "Copy", "Remove from list"]);
+  assert.deepEqual(["res-jump-a", "res-copy-a", "res-remove-a"].map((id) => byId(el, id)._a.tooltip), ["在对话中显示", "复制", "从列表中移除"]);
   for (const name of ["message", "copy", "eye-off"]) {
     const s = readFileSync(new URL(`../../mods/loomr/icons/${name}.svg`, import.meta.url), "utf8");
     assert.match(s, /Lucide.*ISC/, `${name}: says where it is from`);
@@ -498,10 +498,10 @@ test("row actions use icons that say what they do", () => {
 test("a command: its group, a click copies it (never runs it), hover has Show in chat and Remove, not Copy", async () => {
   const c = res("c1", "cmd", 50, { target: "cd ~/x && \\\n  make", title: "Try (one line)", detail: "cd ~/x && make" });
   assert.deepEqual(R.openPlan(c, "t1"), { copy: "cd ~/x && \\\n  make" });
-  assert.deepEqual(R.grouped([c, res("l", "link", 1)]).map((g) => g.label), ["Commands", "Links"]);
+  assert.deepEqual(R.grouped([c, res("l", "link", 1)]).map((g) => g.label), ["命令", "链接"]);
   const v = view([c]);
   let el = v.render(fakeCx());
-  assert.match(textOf(byId(el, "res-group-commands")), /^Commands 1 Try \(one line\)/);
+  assert.match(textOf(byId(el, "res-group-commands")), /^命令 1 Try \(one line\)/);
   const copied = [], opened = [];
   const cx = fakeCx(); cx.stop_propagation = () => {}; cx.write_to_clipboard = (s) => copied.push(s); cx.open_url = (u) => opened.push(u);
   const n = log.exec.length;
@@ -509,7 +509,7 @@ test("a command: its group, a click copies it (never runs it), hover has Show in
   await cx.settle();
   assert.deepEqual(copied, ["cd ~/x && \\\n  make"]);
   assert.deepEqual([opened, log.exec.length], [[], n], "nothing opens or runs");
-  assert.match(textOf(byId(v.render(fakeCx()), "res-c1")), /Copied/);
+  assert.match(textOf(byId(v.render(fakeCx()), "res-c1")), /已复制/);
   byId(el, "res-c1")._h.on_hover(true, cx);
   el = v.render(fakeCx());
   assert.ok(byId(el, "res-jump-c1") && byId(el, "res-remove-c1"));

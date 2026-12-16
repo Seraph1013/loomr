@@ -85,7 +85,7 @@ test("a blank box sends nothing; a failed send keeps its receipt with the reason
   const b = c.box(fake.agents[0]);
   b.input.set_value("  \n"); await c.submit(cx);
   assert.equal(sent.length, 0); assert.deepEqual(c.receiptsOf("t1"), []);
-  const failed = async (text, result, message, reason, acts = /Retry ×$/) => {
+  const failed = async (text, result, message, reason, acts = /重试 ×$/) => {
     fake.sendResult = result; fake.sendMessage = message;
     b.input.set_value(text); await c.submit(cx);
     assert.equal(b.input.value(), "", `${result}: the text is in the receipt, not back in the box`);
@@ -95,13 +95,13 @@ test("a blank box sends nothing; a failed send keeps its receipt with the reason
     assert.match(receiptLine(c), acts);
     assert.equal(byId(c.render(fake.agents[0], THEME), "send-note"), null, "the reason is on the receipt");
   };
-  await failed("hello", "failed", "The agent's terminal is gone.", /terminal is gone/);
+  await failed("hello", "failed", "The agent's terminal is gone.", /Agent 的终端已关闭/);
   // Another agent in the pane: not sent either.
-  await failed("again", "changed", "another agent is in this pane now; nothing was sent", /Another agent is in this pane now/);
+  await failed("again", "changed", "another agent is in this pane now; nothing was sent", /此窗格现在由另一个 agent 占用/);
   // An agent Flockbook cannot tell apart: the sidecar's reason as it is.
-  await failed("third", "no-identity", "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.", /cannot tell this agent/);
+  await failed("third", "no-identity", "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.", /无法区分此终端里的这个 Agent 和其他程序/);
   // Text already in the agent's own box: no Retry, which could only fail again (box-recover.test.mjs).
-  await failed("/status", "box_not_empty", "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.", /already has text in it/, /Clear and resend Open terminal ×$/);
+  await failed("/status", "box_not_empty", "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.", /终端里 Agent 的输入框已有文字/, /清空并重发 打开终端 ×$/);
   assert.equal(c.receiptsOf("t1").length, 4, "no failed message vanishes");
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
@@ -114,8 +114,8 @@ test("multiline send: one sidecar send, the mod never presses Enter; sent / unco
   const extra = () => log.exec.filter(([, args]) => args[0] !== "send" && args[0] !== "status" && args[0] !== "version" && args[0] !== "commands");
   const keysCalls = () => log.exec.filter(([cmd, args]) => cmd === "hc" || args.includes("keys") || args.includes("enter"));
   for (const [result, message, shown] of [
-    ["sent", null, "Sent"],
-    ["unconfirmed", "no answer in time; the text may still arrive", "Waiting for agent…"],
+    ["sent", null, "已发送"],
+    ["unconfirmed", "no answer in time; the text may still arrive", "等待 agent 响应…"],
     ["unsubmitted", "The text is in the agent's box but did not go. Press Enter in the terminal.", "Press Enter in the terminal"],
   ]) {
     sent.length = 0; log.exec.length = 0;
@@ -135,7 +135,7 @@ test("multiline send: one sidecar send, the mod never presses Enter; sent / unco
   fake.sendResult = "unsubmitted"; fake.sendMessage = null;
   b.input.set_value("x\ny\n"); b.input._h.submit({}, cx); await cx.settle();
   assert.equal(lastReceipt(c).state, "unsubmitted");
-  assert.match(receiptLine(c), /Press Enter in the terminal.*Clear and resend Open terminal ×$/, "the default text when the helper gave none");
+  assert.match(receiptLine(c), /请在终端里按 Enter。 清空并重发 打开终端 ×$/, "the default text when the helper gave none");
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
 
@@ -258,7 +258,7 @@ test("paste: plain text (alone, or with a picture of spreadsheet cells) is typed
 test("paste: nothing to paste and a broken sidecar says why", async () => {
   const r = pasteRig(null);
   const { el } = await r.press(undefined);
-  assert.match(textOf(byId(el, "send-note")), /sidecar/);
+  assert.match(textOf(byId(el, "send-note")), /Flockbook 辅助程序没有响应/);
   assert.deepEqual(r.typed, []);
 });
 
@@ -355,8 +355,8 @@ test("after /clear the send says the agent started a new conversation, and the c
   b.input.set_value("again"); await c.submit(cx);
   assert.equal(lastReceipt(c).state, "failed", "nothing was sent: the receipt says so");
   const note = receiptLine(c);
-  assert.match(note, /The agent started a new conversation; the chat now shows it/);
-  assert.doesNotMatch(note, /Another agent/);
+  assert.match(note, /agent 已开始新对话，对话视图现在显示该对话/);
+  assert.doesNotMatch(note, /此窗格现在由另一个 agent 占用/);
   assert.deepEqual(moved, ["t1"]);
   // Another agent: the old note, and the chat is not told of a new conversation.
   fake.sendMessage = "another agent is in this pane now; nothing was sent";
@@ -570,10 +570,10 @@ test("20 matches: 8 rows show; down past the last row moves the window; the coun
   const r = slashRig({ list: MANY });
   await r.type("/cmd");
   assert.deepEqual(shown(r), MANY.slice(0, 8).map((c) => `/${c.name}`));
-  assert.match(textOf(byId(r.view(), "slash-more")), /1–8 of 20/);
+  assert.match(textOf(byId(r.view(), "slash-more")), /1–8，共 20 项/);
   for (let i = 0; i < 10; i++) await r.act("flockbook_slash_down");
   assert.deepEqual(shown(r), MANY.slice(3, 11).map((c) => `/${c.name}`), "pick 10 is the window's last row: rows 3 to 10");
-  assert.match(textOf(byId(r.view(), "slash-more")), /4–11 of 20/);
+  assert.match(textOf(byId(r.view(), "slash-more")), /4–11，共 20 项/);
   for (let i = 0; i < 20; i++) await r.act("flockbook_slash_down");
   assert.deepEqual(shown(r).at(-1), "/cmd19", "down stops at the last match");
   for (let i = 0; i < 19; i++) await r.act("flockbook_slash_up");
@@ -612,16 +612,16 @@ test("a built-in shows its argument hint, and \"needs a value\" when sent bare i
   const r = slashRig({ list: BUILT });
   await r.type("/");
   const rows = r.rows();
-  assert.match(rows[2], /\/model\s*<model>.*Set the AI model.*needs a value/);
-  assert.doesNotMatch(rows[0], /needs a value/);
+  assert.match(rows[2], /\/model\s*<model>.*Set the AI model.*需要参数/);
+  assert.doesNotMatch(rows[0], /需要参数/);
 });
 
 test("screenNote: a screen command alone, with or without a value it takes; anything else is null", () => {
   const screens = ["status", "config"];
-  assert.equal(screenNote(BUILT, screens, "/model"), "/model opens a menu in the terminal. Add a value, like /model opus.");
-  assert.equal(screenNote(BUILT, screens, "  /status\n"), "/status opens a screen in the terminal. Use it there.");
+  assert.equal(screenNote(BUILT, screens, "/model"), "/model 会在终端中打开菜单。请添加一个值，例如 /model opus。");
+  assert.equal(screenNote(BUILT, screens, "  /status\n"), "/status 会在终端中打开界面，请在终端中使用。");
   const hintOnly = [{ name: "resume", hint: "[session]", screen: true }];
-  assert.equal(screenNote(hintOnly, [], "/resume"), "/resume opens a menu in the terminal. Add a value, like /resume [session].");
+  assert.equal(screenNote(hintOnly, [], "/resume"), "/resume 会在终端中打开菜单。请添加一个值，例如 /resume [session]。");
   for (const t of ["/model sonnet", "/status now", "/clear", "/mode", "model", "hi /model", "/", ""]) assert.equal(screenNote(BUILT, screens, t), null, JSON.stringify(t));
   assert.equal(screenNote(undefined, undefined, "/model"), null, "no list yet: the helper's send checks");
 });
@@ -633,11 +633,11 @@ test("Enter on a bare screen command sends nothing, keeps the text and says why;
   await enter("/model");
   assert.equal(sent.length, before, "nothing sent");
   assert.equal(r.b.input.value(), "/model", "the text stays for a value");
-  assert.match(textOf(byId(r.view(), "send-note")), /\/model opens a menu in the terminal\. Add a value, like \/model opus\./);
+  assert.match(textOf(byId(r.view(), "send-note")), /\/model 会在终端中打开菜单。请添加一个值，例如 \/model opus。/);
   await enter("/status");
   assert.equal(sent.length, before, "a left-out screen is not completed to another name, and not sent");
   assert.equal(r.b.input.value(), "/status");
-  assert.match(textOf(byId(r.view(), "send-note")), /\/status opens a screen in the terminal\. Use it there\./);
+  assert.match(textOf(byId(r.view(), "send-note")), /\/status 会在终端中打开界面，请在终端中使用。/);
   await enter("/model sonnet");
   assert.equal(sent.at(-1)[sent.at(-1).indexOf("--text") + 1], "/model sonnet");
   await enter("/clear");
@@ -695,7 +695,7 @@ test("/model lists full ids with their labels; a part completes; the note's exam
   assert.equal(r.b.input.value(), "/model claude-opus-5-5", "Enter on a part completes it");
   r.b.input._h.submit({}, r.cx); await r.cx.settle();
   assert.equal(sent.at(-1)[sent.at(-1).indexOf("--text") + 1], "/model claude-opus-5-5");
-  assert.equal(screenNote(LABELED, [], "/model"), "/model opens a menu in the terminal. Add a value, like /model claude-opus-5-5.");
+  assert.equal(screenNote(LABELED, [], "/model"), "/model 会在终端中打开菜单。请添加一个值，例如 /model claude-opus-5-5。");
 });
 
 

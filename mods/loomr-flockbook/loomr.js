@@ -94,7 +94,7 @@ export function sideTools(t) {
   const cur = currentTerminal();
   const b = (id, child, action, _size, tip) => button(t, id, child, action, 28, tip);
   return h_flex().flex_none().gap(2).items_center()
-    .when(Boolean(cur), (el) => el.child(b("terminal", svg(icon("terminal")).size(15), () => openTerminal(cur), 28, "Agent's terminal (⌃`)")))
+    .when(Boolean(cur), (el) => el.child(b("terminal", svg(icon("terminal")).size(15), () => openTerminal(cur), 28, "Agent 的终端 (⌃`)")))
     .when(shared(KEY_ON) === true && Boolean(cur), (el) => el.child(resourcesButton(t, cur, b)));
 }
 
@@ -119,12 +119,12 @@ export function sideTabs(t, floating = false) {
   };
   return v_flex().id("side-tabs").pl(12).pt(2).pb(6).gap(1)
     .child(h_flex().h(28).pl(10).pr(4).gap(6).items_center()
-      .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Tabs"))
-      .child(button(t, "side-tab-new", svg(icon("plus")).size(12), newTab, 20, "New tab (⌘T)")))
-    .children(tabs.length ? tabs.map(row) : [div().px(10).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("No tabs in this space")]);
+      .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("标签页"))
+      .child(button(t, "side-tab-new", svg(icon("plus")).size(12), newTab, 20, "新建标签页 (⌘T)")))
+    .children(tabs.length ? tabs.map(row) : [div().px(10).h(26).flex().items_center().text_size(12.5).text_color(t.muted).child("此工作区没有标签页")]);
 }
 
-export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "Sidebar (⌘B)")
+export const sideButton = (t) => button(t, "side-open", svg(icon("sidebar")).size(16), () => toggleSidebar(), 28, "侧边栏 (⌘B)")
   .absolute().top(14).left(lightsRoom()).bg(t.chrome).border(1).border_color(t.border);
 
 export const KEY_QUOTE = "loomr.composer.quote";

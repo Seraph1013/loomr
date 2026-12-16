@@ -96,19 +96,19 @@ test("(b) Enter shows the message at once at the bottom of the chat, with Sendin
   let el = receipts();
   assert.ok(el, "a bubble before the send answered");
   const [r] = c.receiptsOf("t1");
-  assert.match(textOf(byId(el, `receipt-${r.id}`)), /^Fix the login page 1 image · 1 file Sending…$/);
+  assert.match(textOf(byId(el, `receipt-${r.id}`)), /^Fix the login page 1 张图片 · 1 个文件 发送中…$/);
   assert.equal(v.follow, true, "back to the newest message");
   // Under the list, after it: in the chat's body, not in the composer.
   const root = v.render(cx);
   assert.ok(byId(root, "receipts-col")); assert.equal(byId(byId(root, "composer"), "receipts"), null);
   open(); await cx.settle(); await new Promise((r) => setTimeout(r, 5));
-  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^Sent$/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^已发送$/);
   // An unconfirmed send says it waits for the agent.
   fake.sendResult = "unconfirmed";
   c.input.set_value("Also the logout"); c.input._h.submit({}, cx); await cx.settle();
   const r2 = c.receiptsOf("t1")[1];
   assert.equal(textOf(byId(receipts(), `receipt-state-${r2.id}`)), RECEIPT_STATE.waiting);
-  assert.equal(RECEIPT_STATE.waiting, "Waiting for agent…");
+  assert.equal(RECEIPT_STATE.waiting, "等待 agent 响应…");
   fake.sendResult = undefined;
 });
 
@@ -122,7 +122,7 @@ test("(b) receipts are not list rows: the list's heights do not change; only the
   assert.equal(c.receiptsOf("t1").length, 5);
   const el = receipts();
   assert.equal(el.kids.filter((k) => /^receipt-\d+$/.test(k?._a?.id ?? "")).length, RECEIPT_ROWS);
-  assert.equal(textOf(byId(el, "receipts-more")), "+2 earlier");
+  assert.equal(textOf(byId(el, "receipts-more")), "+2 条更早记录");
 });
 
 test("(c) the matching real user row takes the bubble away: never two of the same message", async () => {
@@ -159,7 +159,7 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   await enter("stuck in the box\n");
   const [r] = c.receiptsOf("t1");
   assert.equal(r.state, "unsubmitted");
-  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^The text is in the agent's box but did not go\. Press Enter in the terminal\. Clear and resend Open terminal ×$/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^文字已在 Agent 的输入框中，但没有发送。请在终端里按 Enter。 清空并重发 打开终端 ×$/);
   // A newer user row of another text does not hide it: only its own text does.
   rows.t1 = [...rows.t1, user("u9", "unrelated")];
   await poll();
@@ -169,7 +169,7 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   const open = hold();
   byId(receipts(), `receipt-clear-${r.id}`)._h.on_click({}, cx);
   await new Promise((res) => setTimeout(res, 5));
-  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /Clearing the box, then sending…/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /正在清空输入框，随后发送…/);
   open(); await cx.settle(); await new Promise((res) => setTimeout(res, 5));
   assert.deepEqual(sent.map((s) => s[1]), ["stuck in the box", "stuck in the box"]);
   assert.equal(r.state, "sent");
@@ -179,7 +179,7 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   await enter("lost\n");
   const f = c.receiptsOf("t1").at(-1);
   assert.equal(f.state, "failed");
-  assert.match(textOf(byId(receipts(), `receipt-state-${f.id}`)), /terminal is gone\. Retry ×$/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${f.id}`)), /Agent 的终端已关闭。 重试 ×$/);
   const n = sent.length;
   byId(receipts(), `receipt-drop-${f.id}`)._h.on_click({}, cx);
   assert.equal(c.receiptsOf("t1").includes(f), false);
@@ -188,7 +188,7 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   fake.exec = ((prev) => (cmd, args) => args[0] === "send" ? { code: 1, stdout: "", stderr: "boom" } : prev(cmd, args))(fake.exec);
   await enter("broken\n");
   const e = c.receiptsOf("t1").at(-1);
-  assert.equal(e.state, "failed"); assert.match(e.note, /did not answer/);
+  assert.equal(e.state, "failed"); assert.match(e.note, /没有响应/);
   assert.ok(byId(receipts(), `receipt-retry-${e.id}`)); assert.ok(byId(receipts(), `receipt-drop-${e.id}`));
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
@@ -245,8 +245,8 @@ test("pure: reconcileReceipts, sameMessage, filesLabel, receiptPreview", () => {
   const long = "x".repeat(300);
   assert.ok(sameMessage({ text: long, sent: long }, { text: "x".repeat(250) + "…" }));
   assert.ok(!sameMessage({ text: "a", sent: "a" }, { text: "" }));
-  assert.equal(filesLabel(["/a.png", "/b.JPG", "/c.txt"]), "2 images · 1 file");
-  assert.equal(filesLabel(["/a.png"]), "1 image");
+  assert.equal(filesLabel(["/a.png", "/b.JPG", "/c.txt"]), "2 张图片 · 1 个文件");
+  assert.equal(filesLabel(["/a.png"]), "1 张图片");
   assert.equal(filesLabel([]), "");
   assert.equal(receiptPreview("a\nb\nc", 2), "a\nb…");
   assert.equal(receiptPreview("y".repeat(500), 6, 10), "y".repeat(10) + "…");

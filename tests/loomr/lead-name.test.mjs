@@ -90,7 +90,7 @@ test("double click writes the name in the row: Enter saves it through loomr lead
   click(el(), "side-tab-a1", { click_count: 1 });
   assert.equal(byId(el(), "side-lead-name"), null, "one click only opens the tab");
   click(el(), "side-tab-a1", { click_count: 2 });
-  assert.match(textOf(byId(el(), "side-tab-a1")), /^LEAD Default \(agy\)$/, "empty: what it goes back to");
+  assert.match(textOf(byId(el(), "side-tab-a1")), /^LEAD 默认 \(agy\)$/, "empty: what it goes back to");
   v.names.input.set_value("  Atlas \n desk ");
   v.names.input._h.submit({}, cx); await tick();
   assert.deepEqual(renames(), [["lead", "rename", "t1", "--name", "Atlas desk", "--json"]]);
@@ -126,8 +126,8 @@ test("a refused save says why and keeps the text to try again", async () => {
 
 test("the row's menu offers Rename Lead…, and the sidebar takes the ask once", () => {
   const items = tabItems(fake.spaces[0].tabs[0], { lead: "t1", list: fake.spaces[0].tabs });
-  const item = items.find((i) => i?.label === "Rename Lead…");
-  assert.deepEqual(item, { label: "Rename Lead…", act: "rename-lead", args: { id: "t1" } });
+  const item = items.find((i) => i?.label === "重命名 Lead…");
+  assert.deepEqual(item, { label: "重命名 Lead…", act: "rename-lead", args: { id: "t1" } });
   assert.ok(!items.some((i) => i?.cmd === "tab.rename"), "a tab name the Lead's row would not show");
   assert.ok(tabItems(fake.spaces[0].tabs[2], {}).some((i) => i?.cmd === "tab.rename"));
   act(item);

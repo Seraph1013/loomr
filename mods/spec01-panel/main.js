@@ -1,13 +1,14 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, home, appHome, layout, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile } from "herdr";
-import { INK, skin, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove } from "./kit/tokens.js";
+import { INK, skin, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove } from "./kit/tokens.js";
+import { uiFont, monoFont } from "./kit/fonts.js";
 import {
   isWinPath, feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
   parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine,
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, statusLed,
-  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt, okrTab, okrSummary,
+  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt, okrTab, okrSummary, feedErrorText,
   looseLine, okrState, okrEmpty, openTarget, hrefOf, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker,
 } from "./panel.js";
 
@@ -38,9 +39,9 @@ export function windowControls(t, w = window()) {
     .on_click((_e, cx) => { cx?.stop_propagation?.(); run(cmd); })
     .child(glyph);
   return h_flex().id("window-controls").flex_none().items_center().gap(2)
-    .child(btn("win-min", "\u2013", "Minimize", "window.minimize"))
-    .child(btn("win-max", w.maximized ? "\u2750" : "\u25a1", w.maximized ? "Restore" : "Maximize", "window.maximize"))
-    .child(btn("win-close", "\u00d7", "Close", "window.close"));
+    .child(btn("win-min", "\u2013", "最小化", "window.minimize"))
+    .child(btn("win-max", w.maximized ? "\u2750" : "\u25a1", w.maximized ? "还原" : "最大化", "window.maximize"))
+    .child(btn("win-close", "\u00d7", "关闭", "window.close"));
 }
 // Whether the panel block is hidden in the live layout tree (frameless controls then belong to the chat header).
 function panelHidden() {
@@ -66,7 +67,7 @@ export default class Spec01Panel extends View {
     this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Set();
     this.loaded = false; this.loading = false; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
     this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map();
-    this.search = InputState.new({ placeholder: "Search threads…" });
+    this.search = InputState.new({ placeholder: "搜索线程…" });
     this.search.on("change", (_e, cx) => cx.notify());
     if (checking()) return;
     this.loadSnooze(cx);
@@ -148,24 +149,24 @@ export default class Spec01Panel extends View {
       try { await writeTextFile(path, text, this.snoozeRaw ?? null); this.snoozeRaw = text; }
       catch {
         try { const cur = await readTextFile(path); await writeTextFile(path, text, cur ?? null); this.snoozeRaw = text; }
-        catch (err) { this.receipt = receiptOf(false, "Snooze save failed · " + firstLine(err?.message ?? err)); cx.notify(); }
+        catch (err) { this.receipt = receiptOf(false, "暂缓保存失败 · " + firstLine(err?.message ?? err)); cx.notify(); }
       }
     });
   }
 
   snoozeThread(t, ms, label, cx) {
     const now = Date.now(), next = setSnoozeEntry(pruneSnooze(this.snoozed, now), t.thread, now + ms);
-    this.saveSnooze(next, cx, `Snoozed ${label} → ${clip(t.title ?? t.thread, 24)}`);
+    this.saveSnooze(next, cx, `已暂缓 ${label} → ${clip(t.title ?? t.thread, 24)}`);
   }
 
   unsnoozeThread(t, cx) {
     const now = Date.now(), next = setSnoozeEntry(pruneSnooze(this.snoozed, now), t.thread, 0);
-    this.saveSnooze(next, cx, `Back in Inbox → ${clip(t.title ?? t.thread, 24)}`);
+    this.saveSnooze(next, cx, `已移回收件箱 → ${clip(t.title ?? t.thread, 24)}`);
   }
 
   citeThread(t, cx) {
     setShared(QUOTE_SHARED_KEY, { text: quoteTextFor(t), thread: t.thread, at: Date.now() });
-    this.receipt = receiptOf(true, "Quoted into composer → " + clip(t.title ?? t.thread, 24));
+    this.receipt = receiptOf(true, "已引用到输入框 → " + clip(t.title ?? t.thread, 24));
     cx.notify();
   }
 
@@ -174,15 +175,15 @@ export default class Spec01Panel extends View {
     if (this.confirmWithdraw !== t.thread) { this.confirmWithdraw = t.thread; cx.notify(); return; }
     this.confirmWithdraw = null;
     this.withdrawing.add(t.thread);
-    this.receipt = receiptOf(true, "Withdrawing → " + clip(t.title ?? t.thread, 24));
+    this.receipt = receiptOf(true, "正在撤回 → " + clip(t.title ?? t.thread, 24));
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const r = await this.feed(["withdraw", t.thread, "--role", "human", "withdrawn from the Threads panel"]);
-        if (r.code !== 0) this.receipt = receiptOf(false, "Withdraw failed · " + (firstLine(r.stderr || r.stdout) || "exit " + r.code));
-        else { this.receipt = receiptOf(true, "Withdrawn → " + clip(t.title ?? t.thread, 24)); this.dirty = true; }
+        const r = await this.feed(["withdraw", t.thread, "--role", "human", "从线程面板撤回"]);
+        if (r.code !== 0) this.receipt = receiptOf(false, "撤回失败 · " + feedErrorText(firstLine(r.stderr || r.stdout) || "exit " + r.code));
+        else { this.receipt = receiptOf(true, "已撤回 → " + clip(t.title ?? t.thread, 24)); this.dirty = true; }
       } catch (err) {
-        this.receipt = receiptOf(false, "Withdraw failed · " + firstLine(err?.message ?? err));
+        this.receipt = receiptOf(false, "撤回失败 · " + feedErrorText(firstLine(err?.message ?? err)));
       } finally {
         this.withdrawing.delete(t.thread);
         cx.notify();
@@ -226,7 +227,7 @@ export default class Spec01Panel extends View {
   }
   input(id) {
     if (!this.inputs.has(id)) {
-      const i = InputState.new({ placeholder: "Reply · Enter to send" });
+      const i = InputState.new({ placeholder: "回复 · Enter 发送" });
       i.on("change", (_e, cx) => cx.notify()); i.on("submit", (_e, cx) => this.send(id, cx));
       this.inputs.set(id, i);
     }
@@ -269,24 +270,24 @@ export default class Spec01Panel extends View {
   answer(id, text, cx, input = null) {
     const thread = this.threads.find((t) => t.thread === id);
     if (!thread || !text.trim()) return;
-    input?.set_value(""); this.receipt = receiptOf(true, "Sending → " + (thread.terminal ?? thread.thread)); cx.notify();
+    input?.set_value(""); this.receipt = receiptOf(true, "发送中 → " + (thread.terminal ?? thread.thread)); cx.notify();
     cx.spawn(async (cx) => {
       const r = await deliverReply((a) => this.feed(a), thread, text).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
       if (!r?.ok) input?.set_value(text); else if (this.reply === id) { this.reply = null; this.syncInputs(); }
-      this.receipt = r?.ok ? receiptOf(true, "Sent → " + r.target) : receiptOf(false, `Send failed · ${r.step} → ${r.target} · ${r.note}`);
+      this.receipt = r?.ok ? receiptOf(true, "已发送 → " + r.target) : receiptOf(false, `发送失败 · ${r.step} → ${r.target} · ${r.note}`);
       this.dirty = true; cx.notify();
     });
   }
 
   openArtifact(url, cx) {
     const target = openTarget(url, home());
-    this.receipt = target ? receiptOf(true, "Opened → " + target) : receiptOf(false, "Can't open · " + url); cx.notify();
+    this.receipt = target ? receiptOf(true, "已打开 → " + target) : receiptOf(false, "无法打开 · " + url); cx.notify();
     if (!target) return;
     const platform = window()?.platform ?? (isWinPath(target) ? "windows" : "macos");
     if (hrefOf(target)) {
       if (typeof cx?.open_url === "function") { cx.open_url(target); return; }
       if (platform === "windows") return;
-      cx.spawn(async (cx) => { if ((await exec(platform === "macos" ? "open" : "xdg-open", [target]))?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); } });
+      cx.spawn(async (cx) => { if ((await exec(platform === "macos" ? "open" : "xdg-open", [target]))?.code) { this.receipt = receiptOf(false, "打开失败 · " + target); cx.notify(); } });
       return;
     }
     if (platform === "windows") {
@@ -294,25 +295,25 @@ export default class Spec01Panel extends View {
         const { bin } = await this.pathsFor();
         let r = null;
         try { r = await exec(bin, ["open", "--kind", "doc", "--path", target]); } catch { r = null; }
-        if (r?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); }
+        if (r?.code) { this.receipt = receiptOf(false, "打开失败 · " + target); cx.notify(); }
       });
       return;
     }
     cx.spawn(async (cx) => {
       let r = null;
       try { r = await exec(platform === "macos" ? "open" : "xdg-open", [target]); } catch { r = null; }
-      if (r?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); }
+      if (r?.code) { this.receipt = receiptOf(false, "打开失败 · " + target); cx.notify(); }
     });
   }
-  copyArtifact(url, cx) { cx?.write_to_clipboard?.(url); this.receipt = receiptOf(true, "Copied → " + clip(url, 48)); cx.notify(); }
-  focus(terminal, cx) { run(...focusCommand(terminal, { agents: agents(), panes: panes() })); this.receipt = receiptOf(true, "Focused → " + terminal); cx.notify(); }
-  meta(text, color = INK.dim) { return div().flex_none().text_size(10).font_family(MONO).text_color(color).child(text); }
+  copyArtifact(url, cx) { cx?.write_to_clipboard?.(url); this.receipt = receiptOf(true, "已复制 → " + clip(url, 48)); cx.notify(); }
+  focus(terminal, cx) { run(...focusCommand(terminal, { agents: agents(), panes: panes() })); this.receipt = receiptOf(true, "已聚焦 → " + terminal); cx.notify(); }
+  meta(text, color = INK.dim) { return div().flex_none().text_size(10).font_family(uiFont()).text_color(color).child(text); }
 
   badge(id, terminal) {
     const click = stop((cx) => this.focus(terminal, cx));
     return INK.clean
-      ? div().id(id).flex_none().max_w(130).truncate().px(6).py(2).mr(-4).rounded(7).cursor_pointer().text_color(INK.dim).text_size(11).font_family(MONO).child("@" + terminal).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(click)
-      : div().id(id).flex_none().h(16).px(5).flex().items_center().rounded(3).cursor_pointer().bg(INK.solid).text_color(INK.solidForeground).text_size(10.5).font_family(MONO).child(terminal).hover((s) => s.bg(INK.solidHover)).on_click(click);
+      ? div().id(id).flex_none().max_w(130).truncate().px(6).py(2).mr(-4).rounded(7).cursor_pointer().text_color(INK.dim).text_size(11).font_family(monoFont()).child("@" + terminal).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(click)
+      : div().id(id).flex_none().h(16).px(5).flex().items_center().rounded(3).cursor_pointer().bg(INK.solid).text_color(INK.solidForeground).text_size(10.5).font_family(monoFont()).child(terminal).hover((s) => s.bg(INK.solidHover)).on_click(click);
   }
 
   cleanBodyText(id, key, raw, color = INK.muted, size = 12.5) {
@@ -320,7 +321,7 @@ export default class Spec01Panel extends View {
     if (!text) return null;
     return v_flex().gap(4).w_full()
       .child(div().w_full().whitespace_normal().text_size(size).line_height("21px").text_color(color).child(text))
-      .when(s.clipped, (el) => el.child(div().id(id).self_start().px(6).py(2).ml(-6).rounded(7).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((st) => st.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.toggleSet(this.fullBodies, key, cx))).child(open ? "Show less" : "Show more")));
+      .when(s.clipped, (el) => el.child(div().id(id).self_start().px(6).py(2).ml(-6).rounded(7).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((st) => st.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.toggleSet(this.fullBodies, key, cx))).child(open ? "收起" : "显示更多")));
   }
 
   tabKey(id, label, led) { return hwSegment(label, this.tab === id, led).id("ptab-" + id).cursor_pointer().on_click((_e, cx) => { this.tab = id; cx.notify(); }); }
@@ -352,13 +353,13 @@ export default class Spec01Panel extends View {
 
   choices(t, list) {
     const picked = this.pickedOf(t), group = v_flex().id("choices-" + t.thread).role("radio_group").w_full();
-    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · Recommended" : ""))
+    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · 推荐" : ""))
       .items_start().w_full().cursor_pointer().on_click((_e, cx) => this.pick(t, c.label, cx)).child(this.radio(on));
     if (!INK.clean) return group.gap(6).children(list.map((c, i) => {
       const on = c.label === picked;
       return option(c, i, on).gap(8).min_h(28).px(10).py(5).rounded(4).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(c.label))
-        .when(c.recommended, (el) => el.child(txt("Recommended", 10.5, INK.muted)));
+        .when(c.recommended, (el) => el.child(txt("推荐", 10.5, INK.muted)));
     }));
     const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome;
     return group.gap(8).children(list.map((c, i) => {
@@ -366,16 +367,16 @@ export default class Spec01Panel extends View {
       return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(12)
         .bg(on ? INK.well : fill).when(needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(c.label))
-        .when(c.recommended, (el) => el.child(txt("Recommended", 11.5, INK.dim).line_height("19px")));
+        .when(c.recommended, (el) => el.child(txt("推荐", 11.5, INK.dim).line_height("19px")));
     }));
   }
 
   confirmKey(t) {
     const ready = this.pickedOf(t) != null, clean = INK.clean;
-    return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label("Confirm")
+    return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label("确认")
       .h(clean ? 30 : 26).px(clean ? 16 : 12).rounded(clean ? 15 : 4).text_size(12.5).font_medium()
       .when(ready, (el) => el.cursor_pointer().bg(clean ? INK.foreground : INK.solid).text_color(clean ? INK.chrome : INK.solidForeground).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.confirmPick(t, cx)))
-      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child("Confirm"));
+      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child("确认"));
   }
 
   cleanReplyBox(sendId, threadId, input) {
@@ -385,7 +386,7 @@ export default class Spec01Panel extends View {
       .child(Input.new(input).flex_1().h(28).bg("#00000000").border_0().text_color(INK.foreground).text_size(12.5))
       .child(div().id(sendId).flex_none().h(28).px(12).flex().items_center().rounded(10).text_size(12)
         .when(has, (el) => el.cursor_pointer().bg(INK.accent).text_color(INK.accentForeground).font_medium().hover((s) => s.opacity(0.88)))
-        .when(!has, (el) => el.bg(INK.chrome).text_color(INK.dim)).on_click(stop((cx) => { if (has) this.send(threadId, cx); })).child("Send"));
+        .when(!has, (el) => el.bg(INK.chrome).text_color(INK.dim)).on_click(stop((cx) => { if (has) this.send(threadId, cx); })).child("发送"));
   }
 
   pendingCard(t, now, first = false) {
@@ -394,27 +395,27 @@ export default class Spec01Panel extends View {
     const footer = clean
       ? h_flex().items_center().gap(4).w_full()
           .child(h_flex().flex_1().min_w(0).items_center().gap(2).ml(-7)
-            .child(this.action("cite-p-" + t.thread, "Quote", (cx) => this.citeThread(t, cx), INK.dim, true)))
+            .child(this.action("cite-p-" + t.thread, "引用", (cx) => this.citeThread(t, cx), INK.dim, true)))
           .child(h_flex().flex_none().items_center().gap(2).mr(-7)
-            .child(this.action("snz1-" + t.thread, "1d", (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx), INK.dim, true))
-            .child(this.action("snz3-" + t.thread, "3d", (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx), INK.dim, true)))
+            .child(this.action("snz1-" + t.thread, "1天", (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1天", cx), INK.dim, true))
+            .child(this.action("snz3-" + t.thread, "3天", (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3天", cx), INK.dim, true)))
       : h_flex().items_center().gap(10).w_full().pt(2)
-          .child(this.action("cite-p-" + t.thread, "Quote", (cx) => this.citeThread(t, cx)))
+          .child(this.action("cite-p-" + t.thread, "引用", (cx) => this.citeThread(t, cx)))
           .child(div().flex_1())
-          .child(this.action("snz1-" + t.thread, "1d", (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx)))
-          .child(this.action("snz3-" + t.thread, "3d", (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx)));
+          .child(this.action("snz1-" + t.thread, "1天", (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1天", cx)))
+          .child(this.action("snz3-" + t.thread, "3天", (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3天", cx)));
     const base = clean
       ? v_flex().id("pending-" + t.thread).gap(12).w_full().px(18).pt(first ? 6 : 20).pb(20)
         .child(v_flex().gap(5).w_full()
-          .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? "(untitled)"))
+          .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? "（未命名）"))
           .child(h_flex().items_center().gap(6).w_full().child(txt(blockedTag(t.blocked_kind), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(txt(age(t.updated, now))).when(this.repo === null, (el) => el.child(txt("· " + t.repo))).child(div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal)))))
         .when(Boolean(reason), (el) => el.child(reason))
       : v_flex().id("pending-" + t.thread).gap(8).w_full().px(14).py(12).border_b(1).border_color(INK.hair)
-        .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? "(untitled)")).child(this.meta(age(t.updated, now))))
-        .child(h_flex().items_center().gap(6).w_full().child(this.meta(blockedTag(t.blocked_kind), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(MONO).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
+        .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? "（未命名）")).child(this.meta(age(t.updated, now))))
+        .child(h_flex().items_center().gap(6).w_full().child(this.meta(blockedTag(t.blocked_kind), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(monoFont()).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
         .child(div().w_full().whitespace_normal().text_size(13).line_height("20px").text_color(INK.foreground).child(t.blocked_reason ?? ""));
     return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)).child(this.confirmKey(t)))
-      .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
+      .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("发送 ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
       .child(footer);
   }
 
@@ -422,7 +423,7 @@ export default class Spec01Panel extends View {
     const shown = label ? clip(label, 34) + " · " + url : url;
     if (!INK.clean) {
       return h_flex().id(idPrefix + "-url").items_center().gap(5).w_full().cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.openArtifact(url, cx)))
-        .child(txt("↗", 10.5, INK.accent)).child(div().flex_1().min_w(0).truncate().text_size(10.5).font_family(MONO).text_color(INK.accent).child(shown));
+        .child(txt("↗", 10.5, INK.accent)).child(div().flex_1().min_w(0).truncate().text_size(10.5).font_family(monoFont()).text_color(INK.accent).child(shown));
     }
     return h_flex().id(idPrefix + "-pin").items_center().gap(6).w_full().min_h(28).pl(10).pr(5).py(4).rounded(9).bg(softFill())
       .child(h_flex().id(idPrefix + "-open").flex_1().min_w(0).items_center().gap(5).cursor_pointer().text_color(tinted() ? INK.accent : INK.foreground).hover((s) => s.opacity(0.75)).on_click(stop((cx) => this.openArtifact(url, cx))).child(txt("↗", 10.5)).child(div().flex_1().min_w(0).truncate().text_size(11.5).child(shown)));
@@ -438,7 +439,7 @@ export default class Spec01Panel extends View {
     const url = evidenceUrl(ev);
     if (!INK.clean) {
       return v_flex().gap(3).w_full()
-        .child(div().w_full().truncate().text_size(10.5).font_family(MONO).text_color(INK.muted).child(evidenceLine(ev)))
+        .child(div().w_full().truncate().text_size(10.5).font_family(monoFont()).text_color(INK.muted).child(evidenceLine(ev)))
         .when(Boolean(url), (el) => el.child(this.linkPill(idPrefix, url)));
     }
     const ok = ev.exit === 0 || ev.exit == null, fill = softFill();
@@ -447,16 +448,16 @@ export default class Spec01Panel extends View {
     return v_flex().gap(4).w_full()
       .when(Boolean(mainText || meta), (el) => el.child(h_flex().w_full().px(10).py(6).gap(6).items_center().rounded(10).bg(fill)
         .child(txt(ok ? "✓" : "✗", 11.5, ok ? (tinted() ? INK.working : INK.muted) : INK.blocked).font_medium())
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.muted).child(mainText || "Verified"))
-        .when(Boolean(meta), (el) => el.child(div().flex_none().text_size(10.5).font_family(MONO).text_color(INK.dim).child(meta)))))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.muted).child(mainText || "已验证"))
+        .when(Boolean(meta), (el) => el.child(div().flex_none().text_size(10.5).font_family(monoFont()).text_color(INK.dim).child(meta)))))
       .when(Boolean(url), (el) => el.child(this.linkPill(idPrefix, url)));
   }
 
   statusBadge(t, custom = null) {
     const { label, tone, terminal } = custom ?? taskStatus(t.status, t.terminal_status), fill = softFill();
     if (terminal) {
-      const tip = "Terminal blocked: @" + (t.terminal ?? "?") + " waits on a prompt";
-      if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(TERM_ALERT).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
+      const tip = "终端阻塞：@" + (t.terminal ?? "?") + " 正在等待输入";
+      if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(TERM_ALERT).text_color("#ffffff").text_size(10.5).font_bold().font_family(monoFont()).tooltip(tip).child(label);
       return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(TERM_ALERT, "24")).border(1).border_color(alpha(TERM_ALERT, "66")).tooltip(tip)
         .child(div().size(6).flex_none().rounded_full().bg(TERM_ALERT)).child(div().text_size(11).font_semibold().text_color(TERM_ALERT).child(label));
     }
@@ -474,9 +475,9 @@ export default class Spec01Panel extends View {
 
   timeline(t, events, now) {
     const clean = INK.clean;
-    if (!events.length && this.loadingThreads.has(t.thread)) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child("Loading history…");
+    if (!events.length && this.loadingThreads.has(t.thread)) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child("正在加载历史…");
     const { items, rest } = historySlice(events, this.historyLimitOf(t.thread));
-    const needs = t.needs.length ? "needs " + t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",") : null, header = [t.status, needs].filter(Boolean).join(" · ");
+    const needs = t.needs.length ? "依赖 " + t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",") : null, header = [taskStatus(t.status, t.terminal_status).label, needs].filter(Boolean).join(" · ");
     return v_flex().gap(clean ? 10 : 8).w_full().mt(clean ? 8 : 4).pl(12).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
       .children(items.map((e) => {
         const tone = e.kind === "blocked" ? (tinted() ? INK.blocked : INK.foreground) : e.role === "human" && tinted() ? INK.working : INK.muted;
@@ -487,7 +488,7 @@ export default class Spec01Panel extends View {
           .when(Boolean(text), (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height(clean ? "19px" : "18px").when(clean, (x) => x.text_color(INK.foreground)).child(text)))
           .when(Boolean(fold), (el) => el.child(this.meta(fold))).when(Boolean(e.evidence), (el) => el.child(this.evidenceBar(e.evidence, `tl-${t.thread}-${e.id}`)));
       }))
-      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(`Older (${rest} more)`)));
+      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(`更早（另 ${rest} 条）`)));
   }
 
   action(id, label, onClick, color = INK.dim, pill = false) {
@@ -497,11 +498,11 @@ export default class Spec01Panel extends View {
   }
 
   // The footer's label once the terminal is gone: who ran the thread, plain text, nothing to click.
-  pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip("Terminal no longer live").child(past); }
+  pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip("终端已不再活跃").child(past); }
   // An unfolded compact card's way back to one line.
   collapseKey(t) {
-    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label("Collapse").size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
-      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip("Collapse").on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
+    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label("收起").size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip("收起").on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
   }
 
   // One collapsed line for a non-Active Threads card: truncated title, a status dot (its label as tooltip) and a time; click opens the card.
@@ -529,7 +530,7 @@ export default class Spec01Panel extends View {
     const prefix = e ? [postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
     const line = isStalled
-      ? [`Goal: ${c.goalText || t.title || t.thread}`, c.progressText ? `Last: ${c.progressText}` : null].filter(Boolean).join(" · ")
+      ? [`目标：${c.goalText || t.title || t.thread}`, c.progressText ? `最近：${c.progressText}` : null].filter(Boolean).join(" · ")
       : (prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody);
     const bodyKey = e ? `s:${t.thread}:${e.id}` : `s:${t.thread}`;
     const bodyEl = line ? this.cleanBodyText("more-task-" + t.thread, bodyKey, line, INK.muted, 12.5) : null;
@@ -538,20 +539,20 @@ export default class Spec01Panel extends View {
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread, busyWithdraw = this.withdrawing.has(t.thread);
     const rightActions = h_flex().flex_none().items_center().gap(2).mr(-7)
-      .child(this.action("cite-" + t.thread, "Quote", (cx) => this.citeThread(t, cx), grp === "stalled" ? INK.foreground : INK.dim, true))
+      .child(this.action("cite-" + t.thread, "引用", (cx) => this.citeThread(t, cx), grp === "stalled" ? INK.foreground : INK.dim, true))
       .when(grp === "stalled", (el) => el
         .when(confirming, (x) => x
-          .child(this.action("wd-ok-" + t.thread, "Confirm withdraw", (cx) => this.withdrawThread(t, cx), tinted() ? INK.blocked : INK.foreground, true))
-          .child(this.action("wd-no-" + t.thread, "Cancel", (cx) => this.cancelWithdraw(cx), INK.dim, true)))
-        .when(!confirming, (x) => x.child(this.action("wd-" + t.thread, busyWithdraw ? "Withdrawing…" : "Withdraw", (cx) => this.withdrawThread(t, cx), INK.dim, true))))
-      .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "Unsnooze", (cx) => this.unsnoozeThread(t, cx), tinted() ? INK.accent : INK.foreground, true)));
+          .child(this.action("wd-ok-" + t.thread, "确认撤回", (cx) => this.withdrawThread(t, cx), tinted() ? INK.blocked : INK.foreground, true))
+          .child(this.action("wd-no-" + t.thread, "取消", (cx) => this.cancelWithdraw(cx), INK.dim, true)))
+        .when(!confirming, (x) => x.child(this.action("wd-" + t.thread, busyWithdraw ? "撤回中…" : "撤回", (cx) => this.withdrawThread(t, cx), INK.dim, true))))
+      .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "取消暂缓", (cx) => this.unsnoozeThread(t, cx), tinted() ? INK.accent : INK.foreground, true)));
     return v_flex().id("task-" + t.thread).w_full().px(18).pt(first ? 8 : 16).pb(16).gap(8).cursor_pointer()
       .hover((s) => s.bg(alpha(INK.hover, "55"))).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
       .child(h_flex().items_start().gap(8).w_full()
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
         .child(h_flex().flex_none().items_center().gap(6).mt(1).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
       .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(8).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
-        .child(txt("Matched history · " + age(e.ts, now), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
+        .child(txt("匹配历史 · " + age(e.ts, now), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
       .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.meta(fold)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
@@ -559,7 +560,7 @@ export default class Spec01Panel extends View {
         .child(h_flex().flex_1().min_w(0).items_center().gap(2).when(Boolean(terminal || past || count > 0), (el) => el.ml(-7))
           .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx), INK.dim, true)))
           .when(Boolean(past), (el) => el.child(this.pastTag(t, past).px(7)))
-          .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
+          .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `收起 · ${count} 条事件` : `${count} 条事件`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
           .when(this.repo === null, (el) => el.child(div().min_w(0).truncate().px(4).text_size(11).text_color(INK.dim).child(t.repo))))
         .child(rightActions))
       .when(open, (el) => el.child(this.timeline(t, events, now)));
@@ -573,9 +574,9 @@ export default class Spec01Panel extends View {
     const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
     const isStalled = grp === "stalled" && !c.matched, isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil);
     const badgeOverride = cardStatus(c, grp, now);
-    const prefix = e ? [matchedHistory ? "Match " + age(e.ts, now) : null, postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
+    const prefix = e ? [matchedHistory ? "匹配 " + age(e.ts, now) : null, postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
-    const line = clip(isStalled ? [`Goal: ${c.goalText || t.title || t.thread}`, c.progressText ? `Last: ${c.progressText}` : null].filter(Boolean).join(" · ") : (prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody), ROW_CHARS);
+    const line = clip(isStalled ? [`目标：${c.goalText || t.title || t.thread}`, c.progressText ? `最近：${c.progressText}` : null].filter(Boolean).join(" · ") : (prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody), ROW_CHARS);
     const evUrl = e?.evidence ? evidenceUrl(e.evidence) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread;
@@ -587,26 +588,26 @@ export default class Spec01Panel extends View {
       .child(h_flex().items_center().gap(10).w_full().pt(1)
         .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx))))
         .when(Boolean(past), (el) => el.child(this.pastTag(t, past)))
-        .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim)))
+        .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `收起 · ${count} 条事件` : `${count} 条事件`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim)))
         .when(this.repo === null, (el) => el.child(this.meta("#" + t.repo)))
         .child(div().flex_1())
-        .child(this.action("cite-" + t.thread, "Quote", (cx) => this.citeThread(t, cx), grp === "stalled" ? INK.foreground : INK.dim))
-        .when(grp === "stalled", (el) => el.child(this.action("wd-" + t.thread, confirming ? "Confirm withdraw" : "Withdraw", (cx) => this.withdrawThread(t, cx), confirming ? INK.blocked : INK.dim)))
-        .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "Unsnooze", (cx) => this.unsnoozeThread(t, cx), INK.foreground))))
+        .child(this.action("cite-" + t.thread, "引用", (cx) => this.citeThread(t, cx), grp === "stalled" ? INK.foreground : INK.dim))
+        .when(grp === "stalled", (el) => el.child(this.action("wd-" + t.thread, confirming ? "确认撤回" : "撤回", (cx) => this.withdrawThread(t, cx), confirming ? INK.blocked : INK.dim)))
+        .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "取消暂缓", (cx) => this.unsnoozeThread(t, cx), INK.foreground))))
       .when(open, (el) => el.child(this.timeline(t, events, now)));
   }
 
   empty(text) {
-    const l = this.loaded ? text : "Loading…";
-    return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(24).text_size(12).font_family(MONO).text_color(INK.dim).child(l);
+    const l = this.loaded ? text : "加载中…";
+    return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(24).text_size(12).font_family(uiFont()).text_color(INK.dim).child(l);
   }
 
   // "<project> ▾": a menu button, and only that. It opens and closes the drawer; the drawer's chips pick the scope.
   scopeControl() {
     const now = Date.now(), open = this.scopeOpen, offBlocked = offScopeBlocked(this.threads.filter((t) => !(this.snoozed[t.thread] > now)), this.repo);
     return h_flex().id("scope-toggle").flex_none().h(28).px(8).mr(-4).gap(4).items_center().rounded(14).cursor_pointer().text_color(open ? INK.foreground : INK.muted)
-      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? "Close project list" : "Pick a project").on_click((_e, cx) => this.toggleScope(cx))
-      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? "All"))
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? "关闭项目列表" : "选择项目").on_click((_e, cx) => this.toggleScope(cx))
+      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? "全部"))
       .when(offBlocked > 0, (el) => el.child(txt("+" + offBlocked, 10.5, tinted() ? INK.blocked : INK.dim).font_medium()))
       .child(txt(open ? "▴" : "▾", 10, open ? INK.foreground : INK.dim));
   }
@@ -631,7 +632,7 @@ export default class Spec01Panel extends View {
     const krRow = (c) => h_flex().id(`okr-row-${o.thread}-${c.thread}`).items_center().gap(clean ? 8 : 6).w_full()
       .when(clean, (el) => el.min_h(28).pr(8).py(2).pl(8 + (c.depth - 1) * 12).rounded(7).hover((s) => s.bg(INK.hover)))
       .when(!clean, (el) => el.h(22).pl(c.depth * 12 - 12))
-      .child(div().flex_none().w(12).text_size(11).font_family(MONO).text_color(c.mark === "⟂" ? INK.blocked : c.mark === "●" ? (clean && !tinted() ? INK.foreground : INK.working) : INK.dim).child(c.mark))
+      .child(div().flex_none().w(12).text_size(11).font_family(monoFont()).text_color(c.mark === "⟂" ? INK.blocked : c.mark === "●" ? (clean && !tinted() ? INK.foreground : INK.working) : INK.dim).child(c.mark))
       .child(div().flex_1().min_w(0).truncate().text_size(clean ? 12.5 : 12).text_color(c.mark === "✓" ? (clean ? INK.dim : INK.muted) : INK.foreground).child(c.title ?? c.thread))
       .when(Boolean(c.terminal), (el) => el.child(this.badge(`okr-at-${o.thread}-${c.thread}`, c.terminal)));
     const okrDot = (t, c) => h_flex().flex_none().gap(4).items_center().child(div().size(6).flex_none().rounded_full().bg(c)).child(this.meta(t, c));
@@ -639,17 +640,17 @@ export default class Spec01Panel extends View {
       .when(clean, (el) => el.px(18).pt(first ? 8 : 18).pb(18)).when(!clean, (el) => el.px(14).py(12).border_b(1).border_color(INK.hair))
       .child(clean
         ? v_flex().gap(4).w_full()
-          .child(h_flex().items_start().gap(10).w_full().child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(o.stalled ? INK.muted : INK.foreground).child(o.title ?? o.thread)).child(div().flex_none().h(22).px(8).rounded(11).flex().items_center().bg(fill).text_size(11.5).font_family(MONO).font_medium().text_color(o.done ? (tinted() ? INK.working : INK.foreground) : INK.muted).child(`${o.verified}/${o.total}`)))
-          .child(h_flex().items_center().gap(6).w_full().child(txt(stateLabel, 11.5, o.stalled && tinted() ? INK.blocked : INK.dim)).when(o.live > 0, (el) => el.child(txt(`· Live ${o.live}`, 11.5, tinted() ? INK.working : INK.muted))).when(o.blocked > 0, (el) => el.child(txt(`· Blocked ${o.blocked}`, 11.5, tinted() ? INK.blocked : INK.foreground).font_medium())))
+          .child(h_flex().items_start().gap(10).w_full().child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(o.stalled ? INK.muted : INK.foreground).child(o.title ?? o.thread)).child(div().flex_none().h(22).px(8).rounded(11).flex().items_center().bg(fill).text_size(11.5).font_family(monoFont()).font_medium().text_color(o.done ? (tinted() ? INK.working : INK.foreground) : INK.muted).child(`${o.verified}/${o.total}`)))
+          .child(h_flex().items_center().gap(6).w_full().child(txt(stateLabel, 11.5, o.stalled && tinted() ? INK.blocked : INK.dim)).when(o.live > 0, (el) => el.child(txt(`· 活跃 ${o.live}`, 11.5, tinted() ? INK.working : INK.muted))).when(o.blocked > 0, (el) => el.child(txt(`· 阻塞 ${o.blocked}`, 11.5, tinted() ? INK.blocked : INK.foreground).font_medium())))
         : v_flex().gap(6).w_full()
           .child(h_flex().items_center().gap(8).w_full().child(txt("◎", 12, o.stalled ? INK.dim : INK.accent)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(o.stalled ? INK.muted : INK.foreground).child(o.title ?? o.thread)).child(this.meta(`${o.verified}/${o.total} KR✓`, o.done ? INK.working : INK.muted)))
-          .child(h_flex().items_center().gap(10).w_full().child(this.meta(o.thread)).when(o.live > 0, (el) => el.child(okrDot("Live " + o.live, INK.working))).when(o.blocked > 0, (el) => el.child(okrDot("Blocked " + o.blocked, INK.blocked))).child(div().flex_1()).child(this.meta(stateLabel, o.stalled ? INK.blocked : INK.dim))))
+          .child(h_flex().items_center().gap(10).w_full().child(this.meta(o.thread)).when(o.live > 0, (el) => el.child(okrDot("活跃 " + o.live, INK.working))).when(o.blocked > 0, (el) => el.child(okrDot("阻塞 " + o.blocked, INK.blocked))).child(div().flex_1()).child(this.meta(stateLabel, o.stalled ? INK.blocked : INK.dim))))
       .children(o.artifacts.map((a, i) => clean
         ? h_flex().id(`okr-pin-${o.thread}-${i}`).items_center().gap(8).w_full().min_h(34).pl(12).pr(6).py(5).rounded(10).bg(fill)
           .child(h_flex().id(`okr-open-${o.thread}-${i}`).flex_1().min_w(0).items_center().gap(6).cursor_pointer().text_color(tinted() ? INK.accent : INK.foreground).hover((s) => s.opacity(0.75)).on_click(stop((cx) => this.openArtifact(a.url, cx))).child(txt("↗", 11)).child(div().flex_1().min_w(0).truncate().text_size(12).child(pinText(a))))
-          .child(div().id(`okr-copy-${o.thread}-${i}`).flex_none().px(8).py(3).rounded(7).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.copyArtifact(a.url, cx))).child("Copy"))
+          .child(div().id(`okr-copy-${o.thread}-${i}`).flex_none().px(8).py(3).rounded(7).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.copyArtifact(a.url, cx))).child("复制"))
         : h_flex().id(`okr-pin-${o.thread}-${i}`).items_center().gap(6).w_full().h(22).px(4).rounded(4).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.openArtifact(a.url, cx))).child(div().flex_none().text_size(11).child("🔗")).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.accent).child(pinText(a)))))
-      .when(o.children.length === 0, (el) => el.child(clean ? txt("No KRs yet · loomr post --parent " + o.thread) : this.meta("No KRs yet · loomr post --parent " + o.thread)))
+      .when(o.children.length === 0, (el) => el.child(clean ? txt("还没有 KR · loomr post --parent " + o.thread) : this.meta("还没有 KR · loomr post --parent " + o.thread)))
       .when(o.children.length > 0, (el) => clean ? el.child(v_flex().gap(2).w_full().pt(2).children(o.children.map(krRow))) : el.children(o.children.map(krRow)));
   }
 
@@ -677,7 +678,7 @@ export default class Spec01Panel extends View {
       return v_flex().id("grp-" + key).w_full()
         .child(bar)
         .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child("Show more")));
+        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child("显示更多")));
     }
     const { shown, rest } = sliceGroup(items, this.groupLimitOf(limKey));
     const expandedMore = this.groupLimitOf(limKey) > GROUP_ROWS && items.length > GROUP_ROWS;
@@ -686,8 +687,8 @@ export default class Spec01Panel extends View {
         .child(txt(title, 11.5, INK.dim).font_medium())
         .child(txt(String(items.length), 11, INK.dim)))
       .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child("Show more")))
-      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(4).mb(4).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child("Show less")));
+      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child("显示更多")))
+      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(4).mb(4).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child("收起")));
   }
 
   groupsFor(threads, now, query = "") {
@@ -704,8 +705,8 @@ export default class Spec01Panel extends View {
       const pending = groups.needsYou.map((c) => c.thread);
       return v_flex().id("pending-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(clean, (el) => el.bg(INK.chrome))
         .when(pending.length === 0, (el) => el.child(v_flex().px(18).items_center().gap(10)
-          .child(this.empty("No pending decisions"))
-          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(`${groups.snoozed.length} snoozed · View`)))))
+          .child(this.empty("没有待处理的决策"))
+          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(`已暂缓 ${groups.snoozed.length} 条 · 查看`)))))
         .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f)) : pending.map((t) => this.pendingCard(t, now)));
     }
     const query = this.search.value(), skey = `${this.repo}|${query}`;
@@ -714,13 +715,13 @@ export default class Spec01Panel extends View {
     const sections = [];
     if (searching) {
       const order = [
-        ["needsYou", "Inbox"],
-        ["inProgress", "Active"],
-        ["recent", "Recent"],
-        ["stalled", "Stalled"],
-        ["snoozed", "Snoozed"],
-        ["archived", "Older"],
-        ["queued", "Queued"],
+        ["needsYou", "收件箱"],
+        ["inProgress", "进行中"],
+        ["recent", "最近"],
+        ["stalled", "已停滞"],
+        ["snoozed", "已暂缓"],
+        ["archived", "更早"],
+        ["queued", "排队中"],
       ];
       for (const [k, label] of order) {
         const el = this.deliverableSection(k, label, groups[k], now, { folded: false, searching: true, first: sections.length === 0 });
@@ -728,15 +729,15 @@ export default class Spec01Panel extends View {
       }
     } else {
       // Only Active opens by default; Recent (finished work) folds to one header row like the archive groups.
-      const active = this.deliverableSection("inProgress", "Active", groups.inProgress, now, { folded: false, searching: false, first: true });
+      const active = this.deliverableSection("inProgress", "进行中", groups.inProgress, now, { folded: false, searching: false, first: true });
       if (active) sections.push(active);
-      const foldedOrder = [["recent", "Recent"], ["stalled", "Stalled"], ["snoozed", "Snoozed"], ["archived", "Older"], ["queued", "Queued"]];
+      const foldedOrder = [["recent", "最近"], ["stalled", "已停滞"], ["snoozed", "已暂缓"], ["archived", "更早"], ["queued", "排队中"]];
       const foldedEls = [];
       for (const [k, label] of foldedOrder) {
         const el = this.deliverableSection(k, label, groups[k], now, { folded: true, searching: false });
         if (el) foldedEls.push(el);
       }
-      if (!sections.length && foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(groups.recent.length ? "Nothing active" : "Nothing active or done in the last 48h"));
+      if (!sections.length && foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(groups.recent.length ? "没有进行中的事项" : "过去 48 小时没有进行中或已完成的事项"));
       if (foldedEls.length) sections.push(v_flex().w_full().pt(sections.length ? 8 : 0).children(foldedEls));
     }
     return v_flex().flex_1().min_h(0).gap(clean ? 0 : 8).when(clean, (el) => el.bg(INK.chrome))
@@ -747,7 +748,7 @@ export default class Spec01Panel extends View {
             .when(Boolean(query), (el) => el.child(flexCenter().id("search-clear").size(20).rounded(10).cursor_pointer().text_size(12).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.search.set_value(""); cx.notify(); }).child("×"))))
         : div().flex_none().px(14).child(hwGroove(Input.new(this.search).h(30).px(10))))
       .child(v_flex().id("stream-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(!clean, (el) => el.border_t(1).border_color(INK.hair))
-        .when(sections.length === 0, (el) => el.child(div().px(18).child(this.empty(searching ? "No matching threads" : "No threads yet"))))
+        .when(sections.length === 0, (el) => el.child(div().px(18).child(this.empty(searching ? "没有匹配的线程" : "还没有线程"))))
         .children(sections));
   }
 
@@ -767,12 +768,12 @@ export default class Spec01Panel extends View {
       const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length;
       this.viewCache = { key: vkey, chips, threads, view, pending };
     }
-    const { chips, threads, view, pending } = this.viewCache, notice = this.error ? { ok: false, text: "Feed read failed · " + this.error } : liveReceipt(this.receipt, now);
+    const { chips, threads, view, pending } = this.viewCache, notice = this.error ? { ok: false, text: "读取 feed 失败 · " + feedErrorText(this.error) } : liveReceipt(this.receipt, now);
     const controls = panelHidden() ? null : windowControls(INK);
     const head = clean
-      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "Inbox", pending, pending > 0)).child(this.cleanTab("stream", "Threads")).child(div().flex_1()).child(this.scopeControl()).when(Boolean(controls), (el) => el.child(controls))
-      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", "Threads", INK.working))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`)).when(Boolean(controls), (el) => el.child(controls));
-    return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
+      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "收件箱", pending, pending > 0)).child(this.cleanTab("stream", "线程")).child(div().flex_1()).child(this.scopeControl()).when(Boolean(controls), (el) => el.child(controls))
+      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `收件箱 (${pending})`, INK.blocked)).child(this.tabKey("stream", "线程", INK.working))).child(div().flex_1()).child(hwReadout(`${threads.length} 个线程${this.error ? " · 读取失败" : ""}`)).when(Boolean(controls), (el) => el.child(controls));
+    return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).font_family(uiFont()).text_color(INK.foreground)
       .child(head)
       .when(clean && this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))
       .when(Boolean(notice), (el) => el.child(h_flex().id("notice").flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26).rounded(clean ? 10 : 4).bg(clean ? softFill() : INK.well).child(div().size(5).flex_none().rounded_full().bg(notice.ok ? (clean && !tinted() ? INK.muted : INK.working) : INK.blocked)).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(notice.ok ? INK.muted : INK.blocked).child(notice.text))))

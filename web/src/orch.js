@@ -9,7 +9,7 @@ export const orchLabel = (o) => o.terminal + " · " + orchAgent(o.agent);
 // What a human reads for each live agent of leadsOf (capsules, placeholder): a real lead is "Lead <custom name>", or
 // "Lead · <engine>" while nobody named it; a plain session its explicit name, else "Session · <engine>"; "#1"/"#2" only when a
 // label repeats. The raw terminal address stays in tooltips only.
-export const orchKind = (o) => (o?.orch ? "Lead" : "Session");
+export const orchKind = (o) => (o?.orch ? "Lead" : "会话");
 // { terminal: "#n" } for the entries whose label repeats, shared by the capsules and the rail. Numbered by terminal id, not by
 // list order: the list moves whoever is working to the front, and a number must stay with its agent.
 export const repeatTags = (list, label) => {
@@ -27,7 +27,7 @@ export const orchNames = (list = []) => {
 // The kind every capsule shares (the header says it once, the capsules drop it), or null when Leads and sessions mix.
 export const sharedKind = (list = []) => (new Set(list.map(orchKind)).size === 1 ? orchKind(list[0]) : null);
 // A name without the kind the header already says.
-export const bareName = (name, kind) => name.replace(kind === "Lead" ? /^Lead (· )?/ : kind ? /^Session · / : "", "");
+export const bareName = (name, kind) => name.replace(kind === "Lead" ? /^Lead (· )?/ : kind ? /^会话 · / : "", "");
 // A thread event's author, as panel.js names it.
 export const roleName = (role) => ROLE_NAME[role] ?? role;
 export { postByline as byline };
@@ -39,13 +39,13 @@ export const pickOrch = (list, ...want) => want.find((w) => w && list.some((o) =
 // The Chat tab's mode: wait for the first /api/orch/list answer, then a live Herdr lead wins over the local /api/chat/* one.
 export const chatMode = (orch) => (!orch.repo ? "local" : !orch.loaded ? "loading" : orch.list.length ? "herdr" : "local");
 
-const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+const count = (n, unit) => `${n} ${unit}`;
 // A folded run of <loomr>/<hc> notes and tool calls: one quiet chip, its breakdown on click.
-export const quietText = (q) => [q.notes && plural(q.notes, "note"), (q.tools || !q.notes) && plural(q.tools || 0, "quiet tool call")].filter(Boolean).join(" · ");
+export const quietText = (q) => [q.notes && count(q.notes, "条备注"), (q.tools || !q.notes) && count(q.tools || 0, "次后台工具调用")].filter(Boolean).join(" · ");
 export const quietDetail = (q) => [
-  q.tools ? plural(q.tools, "tool call") + " (read, edit, shell…) done without a reply" : null,
-  q.notes ? plural(q.notes, "collaboration note") + " from <loomr> / <hc> (worker evidence, idle nudges)" : null,
-  plural(q.count ?? 0, "folded row"),
+  q.tools ? count(q.tools, "次工具调用") + "（读取、编辑、shell 等）无需回复即已完成" : null,
+  q.notes ? count(q.notes, "条协作备注") + "，来自 <loomr> / <hc>（worker 证据、空闲提醒）" : null,
+  count(q.count ?? 0, "行已折叠"),
 ].filter(Boolean);
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -66,12 +66,12 @@ export const withPending = (rows, pending) => [...rows, ...pending.map((p) => ({
 export const UPLOAD_MAX = 10 * 1024 * 1024, ATTACH_MAX = 10, PICS_SHOWN = 6;
 export const IMAGE_MIME = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 // Why a file cannot be attached, or null.
-export const attachError = (f) => (!IMAGE_MIME.includes(f?.type) ? "Only PNG, JPEG, WebP or GIF" : !(f.size > 0) ? "Empty file" : f.size > UPLOAD_MAX ? "Over 10 MB" : null);
+export const attachError = (f) => (!IMAGE_MIME.includes(f?.type) ? "仅支持 PNG、JPEG、WebP 或 GIF" : !(f.size > 0) ? "文件为空" : f.size > UPLOAD_MAX ? "超过 10 MB" : null);
 // The pictures a row can draw: the ones the server gave a /api/orch/pic url (allowlisted).
 export const picsOf = (row) => (Array.isArray(row?.pics) ? row.pics : []).filter((p) => p && typeof p.url === "string" && p.url.startsWith("/api/orch/pic?"));
 // How many pictures the row has (modfeed's `images` count or its pics), for the "N images" label when none can be drawn.
 export const imageCount = (row) => Math.max(Number(row?.images) || 0, Array.isArray(row?.pics) ? row.pics.length : 0);
-export const imagesLabel = (n) => (n === 1 ? "1 image" : n + " images");
+export const imagesLabel = (n) => (n === 1 ? "1 张图片" : n + " 张图片");
 // A user row's text without the uploaded pictures' paths it names (they show as thumbnails instead).
 const quoted = (p) => (/^[A-Za-z0-9_\/.,:@%+=~-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'");
 export const withoutPaths = (text, paths) => paths.reduce((t, p) => t.split(quoted(p)).join(" ").split(p).join(" "), String(text ?? "")).replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").trim();
@@ -79,4 +79,4 @@ export const withoutPaths = (text, paths) => paths.reduce((t, p) => t.split(quot
 // A failed or timed-out poll never replaces a conversation already on screen: with rows shown it is only a quiet "Retrying"
 // status (the next poll retries by itself); with nothing shown yet the note says why the pane is empty.
 export const orchStale = (orch, shown) => Boolean(orch.error && shown > 0);
-export const orchNote = (orch, shown) => orch.note || (orch.error && !(shown > 0) ? "Herdr feed unavailable · " + orch.error : "");
+export const orchNote = (orch, shown) => orch.note || (orch.error && !(shown > 0) ? "Herdr 对话流不可用 · " + orch.error : "");
