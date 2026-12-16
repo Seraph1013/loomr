@@ -86,7 +86,7 @@ function makeContext(parsed) {
   };
 }
 
-function feedAction(ctx) {
+async function feedAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
   const pathArg = ctx.opt("--path");
   const pictures = ctx.has("--pictures");
@@ -100,7 +100,7 @@ function feedAction(ctx) {
   if (beforeRaw != null) {
     const before = parseOffset(beforeRaw, "--before");
     if (!pathArg) throw new MfError("usage", "feed --before needs --path <log>");
-    const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+    const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
     if (found.path !== pathArg) throw new MfError("moved", "the agent now writes another log");
     feedOlder({ path: pathArg, before, pictures, emit: ctx.emit });
     return null;
@@ -109,12 +109,12 @@ function feedAction(ctx) {
     const after = parseOffset(afterRaw, "--after");
     const until = untilRaw != null ? parseOffset(untilRaw, "--until") : null;
     if (!pathArg) throw new MfError("usage", "feed --after needs --path <log>");
-    const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+    const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
     if (found.path !== pathArg) throw new MfError("moved", "the agent now writes another log");
     feedNewer({ path: pathArg, after, until, pictures, emit: ctx.emit });
     return null;
   }
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const previous = found.cache?.feeds?.[terminal.terminal] ?? null;
   const res = feedRun({
     path: found.path,
@@ -124,7 +124,7 @@ function feedAction(ctx) {
     pictures,
     emit: ctx.emit,
   });
-  if (ctx.cachePath) saveFeeds(ctx.cachePath, found.cache, terminal.terminal, res.state);
+  if (ctx.cachePath) await saveFeeds(ctx.cachePath, found.cache, terminal.terminal, res.state);
   return null;
 }
 
@@ -133,7 +133,7 @@ function versionAction(ctx) {
   return null;
 }
 
-function dispatch(cmd, ctx) {
+async function dispatch(cmd, ctx) {
   switch (cmd) {
     case "version": return versionAction(ctx);
     case "feed": return feedAction(ctx);
@@ -141,7 +141,7 @@ function dispatch(cmd, ctx) {
   }
 }
 
-function main() {
+async function main() {
   const started = Date.now();
   const parsed = parseArgs(process.argv.slice(2));
   const cmd = parsed.cmd;
@@ -159,7 +159,7 @@ function main() {
       const t = ctx.opt("--terminal");
       if (t == null) throw new MfError("usage", `${cmd} needs --terminal <addr>`);
     }
-    extra = dispatch(cmd, ctx);
+    extra = await dispatch(cmd, ctx);
   } catch (e) {
     const isMf = e && e.name === "MfError";
     let code = isMf && KNOWN_ERRORS.has(e.code) ? e.code : "core";
@@ -181,4 +181,6 @@ function main() {
   process.exitCode = 0;
 }
 
-main();
+main().catch((e) => {
+  try { process.stdout.write(JSON.stringify({ type: "error", code: "core", message: String(e?.message ?? e) }) + "\n"); } catch {}
+});

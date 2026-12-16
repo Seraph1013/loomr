@@ -1,14 +1,16 @@
 // Protocol v1 actions for flockbook-modfeed on Windows (Protocol v1): status, send, paste-image, picture,
 // open-check, card, approve, answer, commands, search, resources, helper.
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync,
-  unlinkSync, writeFileSync,
+  appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, realpathSync, statSync,
+  unlinkSync, utimesSync, writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve as pathResolve, sep } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import {
   DOC_EXTS, IS_WIN, atomicReplace, homeDir, isShellAgent, normPath, quotedPath, resolveWinSpawn, validateOpenCheckPath, whichBin,
 } from "../platform.js";
+import { tryWithFileLock } from "../lock.js";
 import { MfError, REMOTE_OFF, hcKeys, hcReadScreen, hcSend, hcGet, loadConfig, locate, locateForSend, parseTerminalArg, spawnHc } from "./locate.js";
 import { spawnSync } from "node:child_process";
 import {
@@ -72,9 +74,9 @@ function contextTag(o) {
   return null;
 }
 
-function statusAction(ctx) {
+async function statusAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   let model = null, effort = null, context = null;
   if (found.path) {
     const lines = readTailLines(found.path, 512 * 1024);
@@ -563,9 +565,9 @@ export function buildCommands(kind, home, cwd) {
   return out;
 }
 
-function commandsAction(ctx) {
+async function commandsAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const home = homeDir(ctx.env);
   const kind = found.kind;
   const list = TABLES[kind] ? buildCommands(kind, home, found.cwd) : [];
@@ -751,38 +753,261 @@ function pendingLogQuestion(items) {
   return null;
 }
 
-function cardAction(ctx) {
+const CLAIM_TTL_MS = 60000;
+const ANSWERED_LOCK_MESSAGE = "Another approval is in progress for this terminal. Try again.";
+
+function terminalBaseDir(ctx) {
+  if (ctx.cachePath) return dirname(ctx.cachePath);
+  return join(tmpdir(), "loomr-modfeed");
+}
+function answeredDir(ctx) {
+  return join(terminalBaseDir(ctx), "answered");
+}
+function terminalLockPath(ctx, terminal) {
+  return join(answeredDir(ctx), fnv1a(terminal) + ".lock");
+}
+function claimPath(ctx, terminal, request) {
+  return join(answeredDir(ctx), fnv1a(`${terminal}:${request}`) + ".json");
+}
+function writeClaimFile(p, data) {
+  if (!p) return false;
+  try {
+    mkdirSync(dirname(p), { recursive: true });
+    const tmp = p + "." + process.pid + "." + Math.random().toString(36).slice(2, 8) + ".tmp";
+    writeFileSync(tmp, JSON.stringify(data), "utf8");
+    atomicReplace(tmp, p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function writeClaim(p, extra) {
+  if (!p) return false;
+  return writeClaimFile(p, { at: Date.now(), ...extra });
+}
+function updateClaim(p, patch) {
+  if (!p) return;
+  let cur = {};
+  try { cur = JSON.parse(readFileSync(p, "utf8")); } catch {}
+  if (!cur || typeof cur !== "object" || Array.isArray(cur)) cur = {};
+  writeClaimFile(p, { ...cur, ...patch, at: typeof cur.at === "number" ? cur.at : Date.now() });
+}
+function removeClaim(p) {
+  if (!p) return;
+  try { unlinkSync(p); } catch {}
+}
+function terminalClaimFiles(ctx, terminal) {
+  const dir = answeredDir(ctx);
+  let names;
+  try { names = readdirSync(dir); } catch { return []; }
+  const out = [];
+  for (const name of names) {
+    if (!name.endsWith(".json") || name.endsWith(".tmp")) continue;
+    const p = join(dir, name);
+    try {
+      const claim = JSON.parse(readFileSync(p, "utf8"));
+      if (claim && typeof claim === "object" && claim.terminal === terminal) out.push({ path: p, claim });
+    } catch {}
+  }
+  return out;
+}
+function claimMatchesApproval(claim, approval) {
+  if (!claim || !approval) return false;
+  if (claim.request && claim.request === approval.id) return true;
+  const hasIdentity = Boolean(claim.tool || claim.command);
+  return hasIdentity && claim.tool === approval.tool && claim.command === approval.command;
+}
+// A successful screen read releases claims when no approval box or another command is shown.
+// A failed read keeps them. An unconfirmed claim lasts while the agent stays blocked.
+function pruneTerminalClaims(ctx, terminal, screenResult, approval) {
+  if (!screenResult || !screenResult.ok) return;
+  const now = Date.now();
+  for (const { path, claim } of terminalClaimFiles(ctx, terminal)) {
+    const matches = approval && claimMatchesApproval(claim, approval);
+    if (claim.status === "unconfirmed") {
+      if (!matches) removeClaim(path);
+      continue;
+    }
+    const age = now - (Number.isFinite(claim.at) ? claim.at : 0);
+    if (!matches || age >= CLAIM_TTL_MS) removeClaim(path);
+  }
+}
+function findActiveClaim(ctx, terminal, approval, screenResult) {
+  pruneTerminalClaims(ctx, terminal, screenResult, approval);
+  const now = Date.now();
+  for (const { claim } of terminalClaimFiles(ctx, terminal)) {
+    if (!claimMatchesApproval(claim, approval)) continue;
+    if (claim.status === "unconfirmed") {
+      if (!screenResult || !screenResult.ok || approval) return claim;
+      continue;
+    }
+    const age = now - (Number.isFinite(claim.at) ? claim.at : 0);
+    if (age < CLAIM_TTL_MS) return claim;
+  }
+  return null;
+}
+
+const BLOCKED_COMMA_OPTION = "Option \"%s\" contains a comma that the terminal's question screen cannot show.";
+const BLOCKED_MARK_OPTION = "Option \"%s\" contains a mark that the terminal's question screen cannot show.";
+const BLOCKED_ARROW_OPTION = "Option \"%s\" contains an arrow that the terminal's question screen cannot show.";
+const BLOCKED_DUP_OPTION = "Two options are both named \"%s\"; the terminal's question screen cannot tell them apart.";
+const BLOCKED_OWN_COMMA = "Your own answer to question %d contains a comma that the terminal's question screen cannot show.";
+const BLOCKED_OWN_MARK = "Your own answer to question %d contains a mark that the terminal's question screen cannot show.";
+const BLOCKED_OWN_ARROW = "Your own answer to question %d contains an arrow that the terminal's question screen cannot show.";
+const BLOCKED_OWN_NEWLINE = "Your own answer to question %d has a line break that the terminal's question screen cannot show.";
+const BLOCKED_OWN_CONTROL = "Your own answer to question %d has a control character that the terminal's question screen cannot show.";
+const fmtReason = (template, value) => template.replace("%s", String(value)).replace("%d", String(value));
+
+function questionBlockedReason(q, answers = null) {
+  if (!q || q.agent !== "claude" || (q.delivery || "picker") === "message") return null;
+  const qs = Array.isArray(q.questions) ? q.questions : [];
+  for (const question of qs) {
+    const seen = new Set();
+    for (const o of Array.isArray(question?.options) ? question.options : []) {
+      const label = String(o?.label ?? "");
+      if (label.includes(",")) return fmtReason(BLOCKED_COMMA_OPTION, label);
+      if (label.includes("\u25cf")) return fmtReason(BLOCKED_MARK_OPTION, label);
+      if (label.includes("\u2192")) return fmtReason(BLOCKED_ARROW_OPTION, label);
+      const key = label.trim();
+      if (seen.has(key)) return fmtReason(BLOCKED_DUP_OPTION, label);
+      seen.add(key);
+    }
+  }
+  if (Array.isArray(answers)) {
+    for (let i = 0; i < answers.length; i++) {
+      const other = answers[i]?.other;
+      if (typeof other !== "string" || other.length === 0) continue;
+      if (other.includes(",")) return fmtReason(BLOCKED_OWN_COMMA, i + 1);
+      if (other.includes("\u25cf")) return fmtReason(BLOCKED_OWN_MARK, i + 1);
+      if (other.includes("\u2192")) return fmtReason(BLOCKED_OWN_ARROW, i + 1);
+      if (/[\r\n]/.test(other)) return fmtReason(BLOCKED_OWN_NEWLINE, i + 1);
+      if (/[\u0000-\u001f\u007f]/.test(other)) return fmtReason(BLOCKED_OWN_CONTROL, i + 1);
+    }
+  }
+  return null;
+}
+
+function normalizeQuestionObject(o, fallbackAgent) {
+  if (!o || typeof o !== "object" || Array.isArray(o) || !Array.isArray(o.questions) || !o.questions.length) return null;
+  return {
+    toolUseId: typeof o.toolUseId === "string" ? o.toolUseId : "",
+    agent: typeof o.agent === "string" ? o.agent : (fallbackAgent || "claude"),
+    delivery: typeof o.delivery === "string" ? o.delivery : "picker",
+    state: typeof o.state === "string" ? o.state : "pending",
+    questions: o.questions.filter((x) => x && typeof x === "object").map((x) => ({
+      id: String(x.id ?? x.text ?? ""),
+      header: String(x.header ?? ""),
+      text: String(x.text ?? ""),
+      multi: Boolean(x.multi),
+      options: Array.isArray(x.options) ? x.options.filter((opt) => opt && typeof opt === "object").map((opt) => ({
+        label: String(opt.label ?? ""),
+        detail: String(opt.detail ?? ""),
+        recommended: Boolean(opt.recommended),
+      })) : [],
+    })),
+  };
+}
+
+function matchingLogQuestionIndex(screenQ, logQ) {
+  const sq = screenQ?.questions?.[0];
+  if (!sq) return -1;
+  const sqText = String(sq.text ?? "").trim();
+  const sqLabels = (sq.options || []).map((o) => String(o.label ?? "").trim());
+  const qs = Array.isArray(logQ?.questions) ? logQ.questions : [];
+  for (let i = 0; i < qs.length; i++) {
+    const q = qs[i];
+    const text = String(q.text ?? "").trim();
+    const labels = (q.options || []).map((o) => String(o.label ?? "").trim());
+    if (sqText === text && sqLabels.length === labels.length && sqLabels.every((l, j) => l === labels[j])) return i;
+  }
+  return -1;
+}
+function screenPickerMatchesLogQuestion(screenQ, logQ) {
+  return matchingLogQuestionIndex(screenQ, logQ) >= 0;
+}
+
+function buildQuestionCard(q, { all = false, answers = null, visibleIndex = 0 } = {}) {
+  const qs = Array.isArray(q.questions) ? q.questions : [];
+  let shown = qs;
+  let unread = 0;
+  if (!all && qs.length > 1) {
+    const idx = Math.min(Math.max(0, visibleIndex), qs.length - 1);
+    shown = [qs[idx]];
+    unread = qs.length - 1;
+  }
+  const visibleQ = { ...q, questions: shown };
+  const card = {
+    type: "card",
+    kind: "question",
+    request: q.toolUseId,
+    question: serializeQuestion(visibleQ),
+    unread,
+  };
+  if (unread === 0) {
+    const reason = questionBlockedReason(q, answers);
+    if (reason) card.blocked = reason;
+  }
+  return card;
+}
+
+async function cardAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const screen = hcReadScreen(terminal.terminal, ctx.env);
+  const all = ctx.has("--all");
+  const answersRaw = ctx.opt("--answers");
+  let answers = null;
+  if (answersRaw != null) {
+    answers = parseAnswers(answersRaw);
+    if (!answers) throw new MfError("usage", "card --answers is not valid answers JSON");
+  }
+  const questionRaw = ctx.opt("--question");
+  let suppliedQ = null;
+  if (questionRaw != null) {
+    let parsed = null;
+    try { parsed = JSON.parse(questionRaw); } catch {}
+    suppliedQ = normalizeQuestionObject(parsed, found.kind);
+    if (!suppliedQ) throw new MfError("usage", "card --question is not a question");
+  }
   let approval = null;
   if (screen.ok) {
     approval = detectScreenApproval(screen.text);
     if (approval) {
-      let answered = false;
-      const claim = claimPath(ctx, terminal.terminal, approval.id);
-      if (claim && isFreshClaim(claim)) answered = true;
+      const claim = findActiveClaim(ctx, terminal.terminal, approval, screen);
       const card = {
         type: "card", kind: "approval", request: approval.id,
         title: approval.clipped ? CLIPPED_TITLE : approval.header,
         command: cutText(approval.command, TEXT_CAP),
         tool: approval.tool,
       };
-      if (answered) card.answered = true;
+      if (claim) card.answered = true;
       ctx.emit(card);
       return null;
     }
+    pruneTerminalClaims(ctx, terminal.terminal, screen, null);
+  }
+  if (suppliedQ) {
+    ctx.emit(buildQuestionCard(suppliedQ, { all: true, answers }));
+    return null;
   }
   const items = readLogItems(found);
   const q = pendingLogQuestion(items);
   if (q) {
-    ctx.emit({ type: "card", kind: "question", request: q.toolUseId, question: serializeQuestion(q), unread: 0 });
+    let visibleIndex = 0;
+    if (screen.ok && q.questions.length > 1) {
+      const sq = detectScreenQuestion(screen.text, found.kind);
+      if (sq) {
+        const idx = matchingLogQuestionIndex(sq, q);
+        if (idx >= 0) visibleIndex = idx;
+      }
+    }
+    ctx.emit(buildQuestionCard(q, { all, answers, visibleIndex }));
     return null;
   }
   if (screen.ok) {
     const sq = detectScreenQuestion(screen.text, found.kind);
     if (sq) {
-      ctx.emit({ type: "card", kind: "question", request: sq.toolUseId, question: serializeQuestion(sq), unread: 0 });
+      ctx.emit(buildQuestionCard(sq, { all, answers }));
       return null;
     }
   }
@@ -790,60 +1015,68 @@ function cardAction(ctx) {
   return null;
 }
 
-function claimPath(ctx, terminal, request) {
-  if (!ctx.cachePath) return null;
-  return join(dirname(ctx.cachePath), "answered", fnv1a(`${terminal}:${request}`) + ".json");
-}
-function isFreshClaim(p) {
-  try {
-    const st = statSync(p);
-    if (!st.isFile()) return false;
-    const d = JSON.parse(readFileSync(p, "utf8"));
-    const at = typeof d.at === "number" ? d.at : st.mtimeMs;
-    return Date.now() - at < 60000;
-  } catch {
-    return false;
-  }
-}
-function writeClaim(p, extra) {
-  if (!p) return;
-  try {
-    mkdirSync(dirname(p), { recursive: true });
-    const tmp = p + "." + process.pid + ".tmp";
-    writeFileSync(tmp, JSON.stringify({ at: Date.now(), ...extra }), "utf8");
-    atomicReplace(tmp, p);
-  } catch {}
-}
-
-function approveAction(ctx) {
+async function approveAction(ctx) {
   const terminalRaw = ctx.opt("--terminal");
   const request = ctx.opt("--request");
   const allow = ctx.has("--allow");
   const deny = ctx.has("--deny");
   if (!request || allow === deny) throw new MfError("usage", "approve needs --request <id> and one of --allow, --deny");
   const terminal = parseTerminalArg(terminalRaw, ctx.home);
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const changed = () => ctx.emit({ type: "done", result: "changed", message: "the approval on screen is not the one shown" });
   const screen = hcReadScreen(terminal.terminal, ctx.env);
   if (!screen.ok) { changed(); return null; }
   const approval = detectScreenApproval(screen.text);
-  if (!approval || approval.id !== request) { changed(); return null; }
-  const claim = claimPath(ctx, terminal.terminal, approval.id);
-  if (claim && isFreshClaim(claim)) {
-    ctx.emit({ type: "done", result: "answered", message: "this approval was already answered; waiting for the agent to move on" });
+  if (!approval || approval.id !== request) {
+    pruneTerminalClaims(ctx, terminal.terminal, screen, approval);
+    changed();
     return null;
   }
-  // Re-read right before the key, confirming the same prompt is still on screen.
-  const again = hcReadScreen(terminal.terminal, ctx.env);
-  const now = again.ok ? detectScreenApproval(again.text) : null;
-  if (!now || now.id !== request) { changed(); return null; }
-  const keys = allow ? ["1"] : ["esc"];
-  const ok = hcKeys(terminal.terminal, keys, ctx.env);
-  if (ok) {
-    if (claim) writeClaim(claim, { terminal: terminal.terminal, request: approval.id, tool: approval.tool, command: approval.command });
-    ctx.emit({ type: "done", result: "sent" });
-  } else {
-    ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the keys" });
+  const lock = await tryWithFileLock(terminalLockPath(ctx, terminal.terminal), async () => {
+    // 1. Existing durable claim: same screen id or same tool+command, active/unexpired.
+    const active = findActiveClaim(ctx, terminal.terminal, approval, screen);
+    if (active) {
+      ctx.emit({ type: "done", result: "answered", message: "this approval was already answered; waiting for the agent to move on" });
+      return null;
+    }
+    // 2. Re-read the screen right before keys, confirming the same prompt is still on screen.
+    const again = hcReadScreen(terminal.terminal, ctx.env);
+    const nowApproval = again.ok ? detectScreenApproval(again.text) : null;
+    if (!again.ok || !nowApproval || nowApproval.id !== request) {
+      if (again.ok) pruneTerminalClaims(ctx, terminal.terminal, again, nowApproval);
+      changed();
+      return null;
+    }
+    // 3. Write the durable claim atomically BEFORE sending the key.
+    const claim = claimPath(ctx, terminal.terminal, request);
+    const claimed = writeClaim(claim, {
+      terminal: terminal.terminal, request: nowApproval.id, tool: nowApproval.tool, command: nowApproval.command, status: "pending",
+    });
+    if (!claimed) {
+      ctx.emit({ type: "done", result: "failed", message: "the approval could not be recorded" });
+      return null;
+    }
+    // 4. Send the key.
+    const keys = allow ? ["1"] : ["esc"];
+    const res = spawnHc(["keys", terminal.terminal, ...keys], ctx.env, { timeout: 25000 });
+    if (res.code === 0) {
+      updateClaim(claim, { status: "sent" });
+      ctx.emit({ type: "done", result: "sent" });
+    } else {
+      const timedOut = Boolean(res.error && (res.error.code === "ETIMEDOUT" || /timed?\s*out|ETIMEDOUT/i.test(String(res.error.message ?? ""))));
+      if (timedOut) {
+        updateClaim(claim, { status: "unconfirmed" });
+        ctx.emit({ type: "done", result: "unconfirmed", message: "herdr-core did not answer in time" });
+      } else {
+        removeClaim(claim);
+        ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the keys" });
+      }
+    }
+    return null;
+  });
+  if (!lock.acquired) {
+    ctx.emit({ type: "done", result: "busy", message: ANSWERED_LOCK_MESSAGE });
+    return null;
   }
   return null;
 }
@@ -873,31 +1106,41 @@ function parseAnswers(raw) {
   return out;
 }
 
-function answerAction(ctx) {
+async function answerAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
   const request = ctx.opt("--request");
   const answers = ctx.opt("--answers") != null ? parseAnswers(ctx.opt("--answers")) : null;
   if (!request || !answers) throw new MfError("usage", "answer needs --request <id> and --answers <json>");
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const screen = hcReadScreen(terminal.terminal, ctx.env);
   const changed = () => ctx.emit({ type: "done", result: "changed", message: "the question on screen is not the one shown" });
   let q = null;
+  let source = null; // "screen" | "log-message" | "log-picker"
+  let logQ = null;
+  let sq = null;
   if (screen.ok) {
     const approval = detectScreenApproval(screen.text);
     if (approval) { changed(); return null; }
-    const sq = detectScreenQuestion(screen.text, found.kind);
-    if (sq && sq.toolUseId === request) q = sq;
+    sq = detectScreenQuestion(screen.text, found.kind);
+    if (sq && sq.toolUseId === request) { q = sq; source = "screen"; }
   }
   if (!q) {
     const items = readLogItems(found);
     const lq = pendingLogQuestion(items);
-    if (lq && lq.toolUseId === request) q = lq;
+    if (lq && lq.toolUseId === request) {
+      if (lq.delivery === "message") {
+        q = lq;
+        source = "log-message";
+      } else {
+        // Picker-delivery log question: screen must prove the requested question is the active picker.
+        if (!screen.ok || !sq || !screenPickerMatchesLogQuestion(sq, lq)) { changed(); return null; }
+        q = lq;
+        source = "log-picker";
+        logQ = lq;
+      }
+    }
   }
   if (!q) { changed(); return null; }
-  if (q.agent === "claude" && q.toolUseId && !q.toolUseId.startsWith("screen-")) {
-    const second = hcReadScreen(terminal.terminal, ctx.env);
-    if (!second.ok) { changed(); return null; }
-  }
   if (q.state !== "pending") {
     ctx.emit({ type: "done", result: "failed", message: "the question is not pending" });
     return null;
@@ -916,10 +1159,17 @@ function answerAction(ctx) {
     const other = trimWs(a.other ?? "");
     if (!a.picks.length && !other) { ctx.emit({ type: "done", result: "failed", message: `question ${k + 1}: no answer` }); return null; }
     if (!question.multi && a.picks.length > 1) { ctx.emit({ type: "done", result: "failed", message: `question ${k + 1}: one choice only` }); return null; }
-    if (/[\r\n]/.test(a.other ?? "")) { ctx.emit({ type: "done", result: "failed", message: `question ${k + 1}: line break in the text` }); return null; }
+  }
+  // Shared pre-key blocked validation for hooked Claude question sets and own answers.
+  if (source !== "log-message") {
+    const blocked = questionBlockedReason(q, answers);
+    if (blocked) { ctx.emit({ type: "done", result: "failed", message: blocked }); return null; }
+  }
+  for (let k = 0; k < answers.length; k++) {
+    if (/[\r\n]/.test(answers[k].other ?? "")) { ctx.emit({ type: "done", result: "failed", message: `question ${k + 1}: line break in the text` }); return null; }
   }
   // Message delivery: compose the answer text and send it.
-  if (q.delivery === "message") {
+  if (source === "log-message") {
     const parts = q.questions.map((question, k) => {
       const a = answers[k];
       const picks = a.picks.slice().sort((x, y) => x - y).map((p) => question.options[p]?.label ?? "").filter(Boolean);
@@ -932,7 +1182,15 @@ function answerAction(ctx) {
     else ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the text" });
     return null;
   }
-  // Picker keys.
+  // Picker keys: both the initial check and this second screen read must prove the active picker.
+  const second = hcReadScreen(terminal.terminal, ctx.env);
+  if (!second.ok) { changed(); return null; }
+  const sq2 = detectScreenQuestion(second.text, found.kind);
+  if (source === "screen") {
+    if (!sq2 || sq2.toolUseId !== request) { changed(); return null; }
+  } else {
+    if (!sq2 || !logQ || !screenPickerMatchesLogQuestion(sq2, logQ)) { changed(); return null; }
+  }
   const keys = [];
   const sends = [];
   const multiple = q.questions.length > 1 || q.questions[q.questions.length - 1]?.multi;
@@ -988,14 +1246,37 @@ function trimBoxRows(rows, mark) {
   while (out.length && out[out.length - 1] === "") out.pop();
   return out;
 }
+function claudePromptSuggestionEnabled(home) {
+  if (!home) return true;
+  try {
+    const p = join(home, ".claude", "settings.json");
+    const st = statSync(p);
+    if (!st.isFile() || st.size > 16 * 1024 * 1024) return true;
+    const s = JSON.parse(readFileSync(p, "utf8"));
+    if (s && typeof s === "object" && s.promptSuggestionEnabled === false) return false;
+  } catch {}
+  return true;
+}
+function claudeBoxHasText(rows, suggestionsEnabled) {
+  const cleaned = rows.map((r) => trimWs(r)).filter((t) => {
+    if (!t) return false;
+    if (t.startsWith('Try "') && t.endsWith('"')) return false;
+    if (t === "Press up to edit queued messages") return false;
+    return true;
+  });
+  if (!cleaned.length) return false;
+  if (suggestionsEnabled === false) return true;
+  return cleaned.join("\n").startsWith("/");
+}
+
 function boxHasText(kind, screen, home) {
   const lines = linesOfScreen(screen);
   if (kind === "claude") {
+    const suggestionsEnabled = claudePromptSuggestionEnabled(home);
     const inside = rowsOfScreen(screen);
     if (inside && inside.length) {
-      let rows = trimBoxRows(inside, "❯");
-      if (rows.length === 1 && ((rows[0].startsWith('Try "') && rows[0].endsWith('"')) || rows[0] === "Press up to edit queued messages")) rows = [];
-      return rows.some((r) => trimWs(r) !== "");
+      const rows = trimBoxRows(inside, "❯");
+      return claudeBoxHasText(rows, suggestionsEnabled);
     }
     // Fallback for simple screens: last "❯ " prompt line not an approval option.
     for (let i = lines.length - 1; i >= 0; i--) {
@@ -1003,8 +1284,7 @@ function boxHasText(kind, screen, home) {
       if (t.startsWith("❯")) {
         const rest = t.slice(1).trim();
         if (!rest || /^\d+\./.test(rest)) continue;
-        if ((rest.startsWith('Try "') && rest.endsWith('"')) || rest === "Press up to edit queued messages") return false;
-        return true;
+        return claudeBoxHasText([rest], suggestionsEnabled);
       }
     }
     return false;
@@ -1035,13 +1315,13 @@ function boxHasText(kind, screen, home) {
   return false;
 }
 
-function sendAction(ctx) {
+async function sendAction(ctx) {
   const terminalRaw = ctx.opt("--terminal");
   const text = ctx.opt("--text");
   if (!terminalRaw) throw new MfError("usage", "send needs --terminal <addr>");
   if (!text) throw new MfError("usage", "send needs --text <s>");
   const terminal = parseTerminalArg(terminalRaw, ctx.home);
-  const found = locateForSend(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locateForSend(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   const kind = found.kind;
   const path = found.path;
   const expectKind = ctx.opt("--expect-kind");
@@ -1390,11 +1670,125 @@ function fitSize(w, h, bw, bh) {
   const s = Math.min(bw / Math.max(1, w), bh / Math.max(1, h), 1);
   return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s))];
 }
-function solidPng(w, h) {
-  const rgba = Buffer.alloc(w * h * 4);
-  for (let i = 3; i < rgba.length; i += 4) rgba[i] = 255;
-  rgba[0] = 128; rgba[1] = 128; rgba[2] = 128;
-  return encodePngRgba(w, h, rgba);
+const PICTURE_HOUR_MS = 3600 * 1000;
+const PICTURE_DAY_MS = 7 * 24 * 3600 * 1000;
+const PICTURE_MAX_BYTES = 200 * 1024 * 1024;
+
+// Constant PowerShell script: paths and sizes arrive strictly through environment variables (no interpolation).
+export const PICTURE_PS_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "$in = $env:LOOMR_IMG_IN",
+  "$out = $env:LOOMR_IMG_OUT",
+  "$w = [int]$env:LOOMR_IMG_W",
+  "$h = [int]$env:LOOMR_IMG_H",
+  "$fmt = $env:LOOMR_IMG_FMT",
+  "$kind = $env:LOOMR_IMG_SRC",
+  "if ($kind -eq 'webp') {",
+  "  Add-Type -AssemblyName PresentationCore",
+  "  $uri = New-Object System.Uri -ArgumentList $in",
+  "  $dec = [System.Windows.Media.Imaging.BitmapDecoder]::Create($uri, [System.Windows.Media.Imaging.BitmapCreateOptions]::PreservePixelFormat, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad)",
+  "  $frame = $dec.Frames[0]",
+  "  $sx = [double]$w / [double]$frame.PixelWidth",
+  "  $sy = [double]$h / [double]$frame.PixelHeight",
+  "  $scale = New-Object System.Windows.Media.ScaleTransform -ArgumentList $sx, $sy",
+  "  $tb = New-Object System.Windows.Media.Imaging.TransformedBitmap -ArgumentList $frame, $scale",
+  "  if ($fmt -eq 'jpg') { $enc = New-Object System.Windows.Media.Imaging.JpegBitmapEncoder; $enc.QualityLevel = 90 } else { $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder }",
+  "  $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($tb))",
+  "  $fs = [System.IO.File]::Open($out, [System.IO.FileMode]::Create)",
+  "  try { $enc.Save($fs) } finally { $fs.Dispose() }",
+  "} else {",
+  "  Add-Type -AssemblyName System.Drawing",
+  "  $src = [System.Drawing.Image]::FromFile($in)",
+  "  try {",
+  "    $bmp = New-Object System.Drawing.Bitmap -ArgumentList $w, $h",
+  "    try {",
+  "      $g = [System.Drawing.Graphics]::FromImage($bmp)",
+  "      try {",
+  "        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic",
+  "        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality",
+  "        $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality",
+  "        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality",
+  "        $g.DrawImage($src, 0, 0, $w, $h)",
+  "      } finally { $g.Dispose() }",
+  "      if ($fmt -eq 'jpg') { $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Jpeg) } else { $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png) }",
+  "    } finally { $bmp.Dispose() }",
+  "  } finally { $src.Dispose() }",
+  "}",
+].join("\n");
+
+function picturePsArgv(env = process.env) {
+  const ps = (env && env.LOOMR_PICTURE_PS) || whichBin("pwsh", env) || whichBin("powershell", env) || "powershell.exe";
+  const base = [ps, "-NoProfile", "-NonInteractive", "-Command", PICTURE_PS_SCRIPT];
+  return /\.(cmd|bat)$/i.test(ps) ? resolveWinSpawn(base, env) : base;
+}
+function pictureMagicOk(bytes, ext) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 4) return false;
+  if (ext === "png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (ext === "jpg" || ext === "jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  return false;
+}
+function transcodePicture(loaded, tw, th, outExt, dir, env = process.env) {
+  const tag = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const inTmp = join(dir, `.picture-in-${tag}.tmp`);
+  const outTmp = join(dir, `.picture-out-${tag}.tmp`);
+  try {
+    writeFileSync(inTmp, loaded.bytes);
+    const childEnv = {
+      ...env,
+      LOOMR_IMG_IN: inTmp,
+      LOOMR_IMG_OUT: outTmp,
+      LOOMR_IMG_W: String(tw),
+      LOOMR_IMG_H: String(th),
+      LOOMR_IMG_FMT: outExt === "jpg" ? "jpg" : "png",
+      LOOMR_IMG_SRC: loaded.format === "webp" ? "webp" : "other",
+    };
+    const argv = picturePsArgv(env);
+    const r = spawnSync(argv[0], argv.slice(1), { env: childEnv, encoding: "utf8", windowsHide: true, timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
+    if (r.error || r.status !== 0 || !existsSync(outTmp)) return { error: "The picture could not be decoded." };
+    const out = readFileSync(outTmp);
+    if (!pictureMagicOk(out, outExt)) return { error: "The picture could not be decoded." };
+    return { bytes: out };
+  } catch {
+    return { error: "The picture could not be decoded." };
+  } finally {
+    try { unlinkSync(inTmp); } catch {}
+    try { unlinkSync(outTmp); } catch {}
+  }
+}
+function touchFile(p) {
+  try { const now = new Date(); utimesSync(p, now, now); } catch {}
+}
+function picturePrune(dir, env = process.env) {
+  let maxBytes = PICTURE_MAX_BYTES;
+  const rawCap = env && env.LOOMR_PIC_MAX_BYTES;
+  if (rawCap != null && /^\d+$/.test(String(rawCap))) {
+    const n = Number(rawCap);
+    if (Number.isFinite(n) && n >= 0) maxBytes = n;
+  }
+  const now = Date.now();
+  let names;
+  try { names = readdirSync(dir); } catch { return; }
+  const thumbs = [];
+  for (const name of names) {
+    const p = join(dir, name);
+    let st;
+    try { st = statSync(p); } catch { continue; }
+    if (!st.isFile()) continue;
+    if (name.startsWith("full-")) {
+      if (now - st.mtimeMs > PICTURE_HOUR_MS) { try { unlinkSync(p); } catch {} }
+      continue;
+    }
+    if (!/^(?:v-)?[0-9a-fA-F]{16}-\d+x\d+\.(?:png|jpg|jpeg)$/.test(name)) continue;
+    if (now - st.mtimeMs > PICTURE_DAY_MS) { try { unlinkSync(p); } catch {}; continue; }
+    thumbs.push({ path: p, size: st.size, mtimeMs: st.mtimeMs });
+  }
+  let total = thumbs.reduce((a, b) => a + b.size, 0);
+  if (total <= maxBytes) return;
+  thumbs.sort((a, b) => a.mtimeMs - b.mtimeMs || String(a.path).localeCompare(String(b.path)));
+  for (const f of thumbs) {
+    if (total <= maxBytes) break;
+    try { unlinkSync(f.path); total -= f.size; } catch {}
+  }
 }
 
 function pictureAction(ctx) {
@@ -1429,14 +1823,21 @@ function pictureAction(ctx) {
     ctx.emit({ type: "picture", ok: false, why: "The picture folder cannot be written." });
     return null;
   }
+  picturePrune(dir, ctx.env);
+  const emitError = (why) => {
+    ctx.emit({ type: "picture", ok: false, why });
+    return null;
+  };
   const digest = pic.digest;
   const ext = { png: "png", jpeg: "jpg", webp: "webp", gif: "gif" }[pic.format];
   if (full) {
     const path = join(dir, `full-${digest}.${ext}`);
     if (!existsSync(path)) {
       const loaded = loadPictureBytes(pic, log);
-      if (loaded.error) { ctx.emit({ type: "picture", ok: false, why: loaded.error }); return null; }
-      try { putFile(path, loaded.bytes); } catch { ctx.emit({ type: "picture", ok: false, why: "The picture cannot be saved." }); return null; }
+      if (loaded.error) return emitError(loaded.error);
+      try { putFile(path, loaded.bytes); } catch { return emitError("The picture cannot be saved."); }
+    } else {
+      touchFile(path);
     }
     // keep one full copy
     try {
@@ -1449,19 +1850,35 @@ function pictureAction(ctx) {
   }
   if (view) {
     const [tw, th] = fitSize(pic.width, pic.height, VIEW_SIDE, VIEW_SIDE);
-    const wantExt = pic.format === "jpeg" ? "jpg" : "png";
-    const path = join(dir, `v-${digest}-${tw}x${th}.${wantExt}`);
-    if (!existsSync(path)) {
-      const loaded = loadPictureBytes(pic, log);
-      if (loaded.error) { ctx.emit({ type: "picture", ok: false, why: loaded.error }); return null; }
-      let out;
-      if (pic.format === "jpeg" && tw === pic.width && th === pic.height) out = loaded.bytes;
-      else if (pic.format === "png") {
-        const dec = decodePng(loaded.bytes);
-        out = dec ? encodePngRgba(tw, th, scaleRgba(dec.width, dec.height, dec.rgba, tw, th)) : solidPng(tw, th);
-      } else out = solidPng(tw, th);
-      try { putFile(path, out); } catch { ctx.emit({ type: "picture", ok: false, why: "The picture cannot be saved." }); return null; }
+    let wantExt = pic.format === "jpeg" ? "jpg" : "png";
+    if (pic.format === "png") {
+      const pngPath = join(dir, `v-${digest}-${tw}x${th}.png`);
+      const jpgPath = join(dir, `v-${digest}-${tw}x${th}.jpg`);
+      if (existsSync(pngPath)) { touchFile(pngPath); ctx.emit({ type: "picture", ok: true, path: pngPath, width: tw, height: th }); return null; }
+      if (existsSync(jpgPath)) { touchFile(jpgPath); ctx.emit({ type: "picture", ok: true, path: jpgPath, width: tw, height: th }); return null; }
     }
+    let path = join(dir, `v-${digest}-${tw}x${th}.${wantExt}`);
+    if (existsSync(path)) { touchFile(path); ctx.emit({ type: "picture", ok: true, path, width: tw, height: th }); return null; }
+    const loaded = loadPictureBytes(pic, log);
+    if (loaded.error) return emitError(loaded.error);
+    if (pic.format === "png" && loaded.bytes.length > 6 * 1024 * 1024) {
+      wantExt = "jpg";
+      path = join(dir, `v-${digest}-${tw}x${th}.jpg`);
+      if (existsSync(path)) { touchFile(path); ctx.emit({ type: "picture", ok: true, path, width: tw, height: th }); return null; }
+    }
+    let out = null;
+    if (wantExt === "png" && pic.format === "png") {
+      const dec = decodePng(loaded.bytes);
+      if (dec) out = encodePngRgba(tw, th, scaleRgba(dec.width, dec.height, dec.rgba, tw, th));
+    } else if (wantExt === "jpg" && pic.format === "jpeg" && tw === pic.width && th === pic.height) {
+      out = loaded.bytes;
+    }
+    if (!out) {
+      const tr = transcodePicture(loaded, tw, th, wantExt, dir, ctx.env);
+      if (tr.error) return emitError(tr.error);
+      out = tr.bytes;
+    }
+    try { putFile(path, out); } catch { return emitError("The picture cannot be saved."); }
     ctx.emit({ type: "picture", ok: true, path, width: tw, height: th });
     return null;
   }
@@ -1469,22 +1886,24 @@ function pictureAction(ctx) {
   bh = Math.min(MAX_BOX, Math.max(1, bh));
   const [tw, th] = fitSize(pic.width, pic.height, bw, bh);
   const path = join(dir, `${digest}-${tw}x${th}.png`);
-  if (!existsSync(path)) {
-    const loaded = loadPictureBytes(pic, log);
-    if (loaded.error) { ctx.emit({ type: "picture", ok: false, why: loaded.error }); return null; }
-    let out;
-    if (pic.format === "png") {
-      const dec = decodePng(loaded.bytes);
-      out = dec ? encodePngRgba(tw, th, scaleRgba(dec.width, dec.height, dec.rgba, tw, th)) : null;
-      if (!out) { ctx.emit({ type: "picture", ok: false, why: "The picture could not be read." }); return null; }
-    } else if (tw === pic.width && th === pic.height) {
-      // keep the original bytes; dimensions are returned in the picture line
-      out = loaded.bytes;
-    } else {
-      out = solidPng(tw, th);
-    }
-    try { putFile(path, out); } catch { ctx.emit({ type: "picture", ok: false, why: "The picture cannot be saved." }); return null; }
+  if (existsSync(path)) {
+    touchFile(path);
+    ctx.emit({ type: "picture", ok: true, path, width: tw, height: th });
+    return null;
   }
+  const loaded = loadPictureBytes(pic, log);
+  if (loaded.error) return emitError(loaded.error);
+  let out = null;
+  if (pic.format === "png") {
+    const dec = decodePng(loaded.bytes);
+    if (dec) out = encodePngRgba(tw, th, scaleRgba(dec.width, dec.height, dec.rgba, tw, th));
+  }
+  if (!out) {
+    const tr = transcodePicture(loaded, tw, th, "png", dir, ctx.env);
+    if (tr.error) return emitError(tr.error);
+    out = tr.bytes;
+  }
+  try { putFile(path, out); } catch { return emitError("The picture cannot be saved."); }
   ctx.emit({ type: "picture", ok: true, path, width: tw, height: th });
   return null;
 }
@@ -1500,12 +1919,12 @@ function openCheckAction(ctx) {
 }
 
 // ── search ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-function searchAction(ctx) {
+async function searchAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
   const q = ctx.opt("--q");
   if (!q) throw new MfError("usage", "search needs --q <text>");
   let before = null;
-  if (ctx.has("--before")) {
+  if (ctx.opt("--before") != null) {
     const raw = ctx.opt("--before");
     if (raw == null || !/^\d+$/.test(raw)) throw new MfError("usage", "search --before needs a number");
     before = Number(raw);
@@ -1522,7 +1941,7 @@ function searchAction(ctx) {
     const n = Number(limitRaw);
     if (Number.isFinite(n)) limit = Math.max(1, n);
   }
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   if (!found.path) return { path: null, before: 0, size: 0, hits: 0, more: false, capped: false };
   if (before != null && ctx.opt("--path") !== found.path) throw new MfError("moved", "the agent now writes another log");
   let done;
@@ -1538,33 +1957,219 @@ function searchAction(ctx) {
 }
 
 // ── resources ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-function readPrefix(path, n) {
+let READ_STATS_PATH = null;
+function initReadStats(ctx) {
+  READ_STATS_PATH = ctx.env && ctx.env.LOOMR_MODFEED_READ_STATS ? String(ctx.env.LOOMR_MODFEED_READ_STATS) : null;
+  if (READ_STATS_PATH) {
+    try { writeFileSync(READ_STATS_PATH, ""); } catch { READ_STATS_PATH = null; }
+  }
+}
+function noteRead(bytes) {
+  if (!READ_STATS_PATH || !bytes) return;
+  try { appendFileSync(READ_STATS_PATH, JSON.stringify({ bytes }) + "\n"); } catch {}
+}
+function readAt(fd, offset, len) {
+  if (len <= 0) return Buffer.alloc(0);
+  const buf = Buffer.alloc(len);
+  let got = 0;
+  while (got < len) {
+    const n = readSync(fd, buf, got, len - got, offset + got);
+    if (n <= 0) break;
+    got += n;
+  }
+  if (got > 0) noteRead(got);
+  return buf.subarray(0, got);
+}
+function readHeadSample(path, n) {
   const st = statSync(path);
-  const want = Math.min(n, st.size);
+  const want = Math.max(0, Math.min(n, st.size));
+  if (want <= 0) return Buffer.alloc(0);
   const fd = openSync(path, "r");
-  try {
-    const buf = Buffer.alloc(want);
-    let got = 0;
-    while (got < want) {
-      const r = readSync(fd, buf, got, want - got, got);
-      if (r <= 0) break;
-      got += r;
-    }
-    return buf.subarray(0, got);
-  } finally { closeSync(fd); }
+  try { return readAt(fd, 0, want); } finally { closeSync(fd); }
 }
 function markAt(path, n, st) {
   const st2 = st || statSync(path);
-  const buf = readPrefix(path, n);
-  return fnv1a(`${Math.round(st2.birthtimeMs || 0)}:${n}:${fnv1a(buf.toString("utf8"))}`);
+  const sample = readHeadSample(path, Math.min(Math.max(0, n), 4096));
+  return fnv1a(`${st2.dev ?? 0}:${st2.ino ?? 0}:${Math.round(st2.birthtimeMs || 0)}:${n}:${fnv1a(sample.toString("utf8"))}`);
 }
 function r4Cursor(path, size, newest, mark, resHash) {
   return `r4.${fnv1a(path)}.${size}.${newest}.${mark}.${resHash}`;
 }
 
-function resourcesAction(ctx) {
+const CHUNK_READ_STEP = 4096;
+function lineStartAtOrBefore(fd, offset, fileSize) {
+  let end = Math.min(Math.max(0, offset), fileSize);
+  while (end > 0) {
+    const start = Math.max(0, end - CHUNK_READ_STEP);
+    const buf = readAt(fd, start, end - start);
+    if (!buf.length) return Math.max(0, end);
+    const nl = buf.lastIndexOf(0x0a);
+    if (nl >= 0) return start + nl + 1;
+    end = start;
+  }
+  return 0;
+}
+function lineStartBefore(fd, lineStart) {
+  if (lineStart <= 1) return 0;
+  let end = lineStart - 1;
+  while (end > 0) {
+    const start = Math.max(0, end - CHUNK_READ_STEP);
+    const buf = readAt(fd, start, end - start);
+    if (!buf.length) return 0;
+    const nl = buf.lastIndexOf(0x0a);
+    if (nl >= 0) return start + nl + 1;
+    end = start;
+  }
+  return 0;
+}
+function readLineAt(fd, start, fileSize) {
+  const chunks = [];
+  let at = start;
+  const MAX_LINE_SCAN = 64 * 1024 * 1024;
+  while (at < fileSize) {
+    const buf = readAt(fd, at, Math.min(CHUNK_READ_STEP, fileSize - at));
+    if (!buf.length) break;
+    const nl = buf.indexOf(0x0a);
+    if (nl >= 0) { chunks.push(buf.subarray(0, nl)); break; }
+    chunks.push(buf);
+    at += buf.length;
+    if (at - start > MAX_LINE_SCAN) break;
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+function boundaryLineClass(line) {
+  let o;
+  try { o = JSON.parse(line); } catch { return "other"; }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return "other";
+  if ((o.type === "user" || o.type === "assistant") && o.message && typeof o.message === "object") {
+    const content = o.message.content;
+    let first = null;
+    let hasResult = false;
+    if (typeof content === "string") first = { type: "text", text: content };
+    else if (Array.isArray(content)) {
+      for (const block of content) {
+        if (!block || typeof block !== "object") continue;
+        if (block.type === "tool_result") hasResult = true;
+        if (!first && block.type !== "thinking" && block.type !== "redacted_thinking") first = block;
+      }
+    }
+    if (!first) return "other";
+    if (first.type === "tool_result" || hasResult) return "result";
+    if (first.type === "tool_use") return "call";
+    if (first.type === "text") return "text";
+    return "other";
+  }
+  if (o.type === "response_item" && o.payload && typeof o.payload === "object") {
+    const p = o.payload;
+    if (p.type === "message" && (p.role === "user" || p.role === "assistant")) {
+      const blocks = Array.isArray(p.content) ? p.content : [];
+      const first = blocks.find((b) => b && typeof b === "object");
+      if (first && (first.type === "input_text" || first.type === "output_text" || typeof first.text === "string")) return "text";
+      return "other";
+    }
+    if (p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call") return "call";
+    if (p.type === "function_call_output" || p.type === "custom_tool_call_output" || p.type === "local_shell_call_output") return "result";
+  }
+  return "other";
+}
+function isSafeTextBoundary(fd, lineStart, fileSize) {
+  const line = readLineAt(fd, lineStart, fileSize);
+  if (boundaryLineClass(line) !== "text") return false;
+  const prev = lineStartBefore(fd, lineStart);
+  if (prev < lineStart) {
+    const prevLine = readLineAt(fd, prev, fileSize);
+    if (boundaryLineClass(prevLine) === "call") return false;
+  }
+  return true;
+}
+function alignChunkStart(path, targetFrom, sizeLimit = null) {
+  const st = statSync(path);
+  const fileSize = Math.min(sizeLimit != null ? sizeLimit : st.size, st.size);
+  const target = Math.max(0, Math.min(targetFrom, fileSize));
+  if (target <= 0) return 0;
+  const fd = openSync(path, "r");
+  try {
+    let lineStart = lineStartAtOrBefore(fd, target, fileSize);
+    let guard = 0;
+    while (lineStart > 0 && guard++ < 200000) {
+      if (isSafeTextBoundary(fd, lineStart, fileSize)) return lineStart;
+      lineStart = lineStartBefore(fd, lineStart);
+    }
+    return 0;
+  } finally { closeSync(fd); }
+}
+
+function resourcesDirPath(ctx) {
+  return join(terminalBaseDir(ctx), "resources");
+}
+function chunkStatePath(ctx, terminal) {
+  return join(resourcesDirPath(ctx), fnv1a(terminal) + ".chunk.json");
+}
+function readChunkState(ctx, terminal) {
+  if (!ctx.cachePath) return null;
+  try {
+    const p = chunkStatePath(ctx, terminal);
+    const st = statSync(p);
+    if (!st.isFile() || st.size > 64 * 1024 * 1024) return null;
+    const v = JSON.parse(readFileSync(p, "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+}
+function writeChunkState(ctx, terminal, state) {
+  if (!ctx.cachePath) return false;
+  const p = chunkStatePath(ctx, terminal);
+  try {
+    mkdirSync(dirname(p), { recursive: true });
+    const tmp = p + "." + process.pid + "." + Math.random().toString(36).slice(2, 8) + ".tmp";
+    writeFileSync(tmp, JSON.stringify(state), "utf8");
+    atomicReplace(tmp, p);
+    return true;
+  } catch { return false; }
+}
+function deleteChunkState(ctx, terminal) {
+  if (!ctx.cachePath) return;
+  try { unlinkSync(chunkStatePath(ctx, terminal)); } catch {}
+}
+function mergeChunkResources(newer, older) {
+  const map = new Map();
+  const order = [];
+  const add = (r, newerSide) => {
+    if (!r || typeof r !== "object") return;
+    const id = r.id != null ? String(r.id) : `${r.kind}:${r.target}`;
+    const ex = map.get(id);
+    if (!ex) {
+      const copy = { ...r };
+      map.set(id, copy);
+      order.push(copy);
+      return;
+    }
+    ex.mentions = (Number(ex.mentions) || 0) + (Number(r.mentions) || 0);
+    if (r.first_ts != null) ex.first_ts = ex.first_ts == null ? r.first_ts : Math.min(ex.first_ts, r.first_ts);
+    const oldLast = ex.last_ts;
+    if (r.last_ts != null) ex.last_ts = oldLast == null ? r.last_ts : Math.max(oldLast, r.last_ts);
+    const rIsNewer = (r.last_ts ?? -Infinity) > (oldLast ?? -Infinity)
+      || ((r.last_ts ?? -Infinity) === (oldLast ?? -Infinity) && newerSide);
+    if (rIsNewer) {
+      ex.row = r.row;
+      ex.target = r.target;
+      if (r.title) ex.title = r.title;
+      if (r.detail) ex.detail = r.detail;
+    }
+  };
+  for (const r of Array.isArray(newer) ? newer : []) add(r, true);
+  for (const r of Array.isArray(older) ? older : []) add(r, false);
+  const idx = new Map(order.map((r, i) => [r, i]));
+  return order.sort((a, b) => {
+    const at = a.last_ts ?? -Infinity, bt = b.last_ts ?? -Infinity;
+    if (bt !== at) return bt - at;
+    return idx.get(a) - idx.get(b);
+  });
+}
+const newestTsOf = (list) => (Array.isArray(list) ? list : []).reduce((mx, r) => (r.last_ts != null && r.last_ts > mx ? r.last_ts : mx), 0);
+
+async function resourcesAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
-  const found = locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
+  const found = await locate(terminal.terminal, { cache: ctx.cachePath, env: ctx.env, home: ctx.home });
   if (!found.path) return { cursor: null, full: true };
   const path = found.path;
   let st;
@@ -1583,73 +2188,88 @@ function resourcesAction(ctx) {
   const resHash = fnv1a("resources-v1");
   const pathHash = fnv1a(path);
   const emitResources = (list) => { for (const r of list) ctx.emit(r); };
+  initReadStats(ctx);
+  const canChunk = chunk != null && Boolean(ctx.cachePath) && (kind === "claude" || kind === "codex");
 
   // Continuing a chunked load (`p1.` cursor).
-  if (typeof since === "string" && since.startsWith("p1.") && chunk != null) {
+  if (typeof since === "string" && since.startsWith("p1.") && canChunk) {
     const p = since.split(".");
     // p1.<hash>.<size0>.<from>.<nextLen>.<mark>
     if (p.length === 6 && p[1] === pathHash && /^\d+$/.test(p[2]) && /^\d+$/.test(p[3]) && /^\d+$/.test(p[4])) {
       const size0 = Number(p[2]);
       const prevFrom = Number(p[3]);
       const nextLen = Number(p[4]);
-      if (size0 <= realSize) {
+      const cursorMark = p[5];
+      if (size0 > 0 && size0 <= realSize) {
         const curMark = markAt(path, size0, st);
-        if (curMark === p[5]) {
-          let newFrom = Math.max(0, prevFrom - nextLen);
-          let finalFrom = 0;
-          if (newFrom > 0) {
-            const head = readPrefix(path, size0).subarray(newFrom);
-            const nl = head.indexOf(0x0a);
-            if (nl < 0) finalFrom = size0;
-            else finalFrom = newFrom + nl + 1;
-          }
-          let res;
-          if (finalFrom >= size0) {
-            res = resourcesForFile(path, { home, cwd, kind, from: 0, sizeLimit: size0 });
-          } else {
-            res = resourcesForFile(path, { home, cwd, kind, from: finalFrom, sizeLimit: size0 });
-          }
-          const list = finalFrom >= size0 ? [] : res.resources;
-          if (finalFrom > 0 && finalFrom < size0) {
-            emitResources(list);
+        const state = readChunkState(ctx, terminal.terminal);
+        if (curMark === cursorMark && state && state.pathHash === pathHash && state.size0 === size0
+          && state.mark === cursorMark && state.from === prevFrom && state.nextLen === nextLen
+          && Array.isArray(state.resources)) {
+          const target = Math.max(0, prevFrom - nextLen);
+          const finalFrom = target <= 0 ? 0 : alignChunkStart(path, target, size0);
+          if (finalFrom < prevFrom) {
+            let part;
+            try {
+              part = resourcesForFile(path, { home, cwd, kind, from: finalFrom, sizeLimit: prevFrom });
+            } catch (e) {
+              throw new MfError("read", `cannot read the log: ${e?.message ?? e}`);
+            }
+            const cumulative = mergeChunkResources(state.resources, part.resources);
+            if (finalFrom === 0) {
+              deleteChunkState(ctx, terminal.terminal);
+              emitResources(cumulative);
+              const newest = newestTsOf(cumulative);
+              return { cursor: r4Cursor(path, size0, newest, curMark, resHash), full: true };
+            }
             const nextNext = Math.min(nextLen * 2, chunk * 8);
-            const cursor = `p1.${pathHash}.${size0}.${finalFrom}.${nextNext}.${curMark}`;
-            return { cursor, full: true, more: true, read: size0 - finalFrom, size: size0 };
+            const newState = { pathHash, size0, mark: curMark, from: finalFrom, nextLen: nextNext, resources: cumulative };
+            if (writeChunkState(ctx, terminal.terminal, newState)) {
+              emitResources(cumulative);
+              const cursor = `p1.${pathHash}.${size0}.${finalFrom}.${nextNext}.${curMark}`;
+              return { cursor, full: true, more: true, read: size0 - finalFrom, size: size0 };
+            }
           }
-          // Last part: full list from start to size0, r4 cursor of the log as it was when the load began.
-          const fullRes = resourcesForFile(path, { home, cwd, kind, from: 0, sizeLimit: size0 });
+          // Last part fallback: full list from start to size0, r4 cursor of the log as it was when the load began.
+          let fullRes;
+          try {
+            fullRes = resourcesForFile(path, { home, cwd, kind, from: 0, sizeLimit: size0 });
+          } catch (e) {
+            throw new MfError("read", `cannot read the log: ${e?.message ?? e}`);
+          }
+          deleteChunkState(ctx, terminal.terminal);
           emitResources(fullRes.resources);
-          const newest = fullRes.resources.reduce((mx, r) => (r.last_ts != null && r.last_ts > mx ? r.last_ts : mx), 0);
+          const newest = newestTsOf(fullRes.resources);
           return { cursor: r4Cursor(path, size0, newest, curMark, resHash), full: true };
         }
       }
     }
-    // invalid state: start over from the newest part
+    // Invalid p1 state: a fresh chunked load starts over from the newest part below.
   }
 
   // Fresh chunked load: only linear logs with --cache and a size over the chunk.
   let r4Since = since;
-  if (chunk != null && ctx.cachePath && (kind === "claude" || kind === "codex") && realSize > chunk &&
-      !(typeof since === "string" && since.startsWith("r4."))) {
-    const curMark = markAt(path, realSize, st);
-    const prevFrom = realSize;
-    const step = chunk;
-    let newFrom = Math.max(0, prevFrom - step);
-    let finalFrom = 0;
-    if (newFrom > 0) {
-      const head = readPrefix(path, realSize).subarray(newFrom);
-      const nl = head.indexOf(0x0a);
-      if (nl < 0) finalFrom = realSize;
-      else finalFrom = newFrom + nl + 1;
-    }
-    if (finalFrom > 0 && finalFrom < realSize) {
-      const res = resourcesForFile(path, { home, cwd, kind, from: finalFrom, sizeLimit: realSize });
-      emitResources(res.resources);
+  if (canChunk && realSize > chunk && !(typeof since === "string" && since.startsWith("r4."))) {
+    const size0 = realSize;
+    const mark = markAt(path, size0, st);
+    const target = Math.max(0, size0 - chunk);
+    const finalFrom = target <= 0 ? 0 : alignChunkStart(path, target, size0);
+    if (finalFrom > 0 && finalFrom < size0) {
+      let part;
+      try {
+        part = resourcesForFile(path, { home, cwd, kind, from: finalFrom, sizeLimit: size0 });
+      } catch (e) {
+        throw new MfError("read", `cannot read the log: ${e?.message ?? e}`);
+      }
       const nextLen = Math.min(chunk * 2, chunk * 8);
-      const cursor = `p1.${pathHash}.${realSize}.${finalFrom}.${nextLen}.${curMark}`;
-      return { cursor, full: true, more: true, read: realSize - finalFrom, size: realSize };
+      const state = { pathHash, size0, mark, from: finalFrom, nextLen, resources: part.resources };
+      if (writeChunkState(ctx, terminal.terminal, state)) {
+        emitResources(part.resources);
+        const cursor = `p1.${pathHash}.${size0}.${finalFrom}.${nextLen}.${mark}`;
+        return { cursor, full: true, more: true, read: size0 - finalFrom, size: size0 };
+      }
+      // State cannot be kept: read the whole log instead.
     }
-    // log small enough after alignment: fall through to whole read with r4
     r4Since = null;
   }
 
@@ -1661,7 +2281,7 @@ function resourcesAction(ctx) {
   }
   const all = fullRes.resources;
   const curMark = markAt(path, realSize, st);
-  const newestAll = all.reduce((mx, r) => (r.last_ts != null && r.last_ts > mx ? r.last_ts : mx), 0);
+  const newestAll = newestTsOf(all);
   const cursor = r4Cursor(path, realSize, newestAll, curMark, resHash);
   let full = true;
   let outRes = all;
@@ -1722,4 +2342,4 @@ export function runAction(cmd, ctx) {
   }
 }
 
-export { parseAnswers, detectScreenApproval, detectScreenQuestion, screenBox, boxHasText, parsePicArg };
+export { parseAnswers, detectScreenApproval, detectScreenQuestion, screenBox, boxHasText, parsePicArg, decodePng };

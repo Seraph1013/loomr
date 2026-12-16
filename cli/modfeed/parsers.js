@@ -2782,18 +2782,12 @@ export function resourcesForFile(path, { home = null, cwd = null, kind = null, f
   const st = statSync(path);
   const size = sizeLimit != null ? Math.min(sizeLimit, st.size) : st.size;
   if (from > size) return { resources: [], size };
-  const data = from === 0 ? readFileSync(path) : readSpan(path, from, st.size);
-  const buf = from === 0 && size < data.length ? data.subarray(0, size) : data;
-  // Whole lines only up to `size`
-  let end = buf.length;
-  if (from === 0 && size < st.size) {
-    const nl = buf.lastIndexOf(0x0a);
-    end = nl >= 0 ? nl + 1 : 0;
-  } else if (size === st.size) {
-    const nl = buf.lastIndexOf(0x0a);
-    end = nl >= 0 ? nl + 1 : 0;
-  }
-  const body = buf.subarray(0, end);
+  // Always clamp the read range to the snapshot limit, including when from > 0.
+  const data = readSpan(path, from, size);
+  // Whole lines only up to `size` (never past the snapshot limit).
+  const nl = data.lastIndexOf(0x0a);
+  const end = nl >= 0 ? nl + 1 : 0;
+  const body = data.subarray(0, end);
   const r = linesFromBuffer(body, from);
   const parsed = parseConversation(r.lines, r.offsets);
   const resources = collectResources(parsed.items, { home, cwd, kind, cwds: parsed.cwds });

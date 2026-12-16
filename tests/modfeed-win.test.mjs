@@ -3,11 +3,11 @@
 // no real ~/.config/herdr-app, real agent logs or live hc terminals are touched.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync,
-  utimesSync, writeFileSync,
+  appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync,
+  symlinkSync, truncateSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,23 +21,50 @@ const BUN = process.execPath;
 after(() => { try { rmSync(ROOT, { recursive: true, force: true }); } catch {} });
 
 const fakeHcSrc = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const state = JSON.parse(readFileSync(process.env.LOOMR_HC_STATE, "utf8"));
 const args = process.argv.slice(2);
 const [cmd, term, ...rest] = args;
 const log = (rec) => { try { appendFileSync(process.env.LOOMR_HC_LOG, JSON.stringify(rec) + "\\n"); } catch {} };
 const die = (code, text) => { process.stdout.write(text); process.exit(code); };
+const barrier = async (dir) => {
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  const own = join(dir, "count-" + process.pid);
+  let count = 1;
+  try { count = Number(readFileSync(own, "utf8")) + 1; } catch {}
+  writeFileSync(own, String(count));
+  if (count <= 2) {
+    writeFileSync(join(dir, "ready-" + process.pid), "ready");
+    const until = Date.now() + 10000;
+    while (readdirSync(dir).filter((n) => n.startsWith("ready-")).length < 2 && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+};
 if (state.noCore) die(5, JSON.stringify({ error: { kind: "unavailable", message: "core did not stop or start within 15 s" } }));
 if (cmd === "get") {
   if (state.getFail) process.exit(2);
   const info = state.terminals && state.terminals[term];
   if (!info) die(3, JSON.stringify({ error: { kind: "not_found", message: 'no terminal "' + term + '"' } }));
+  await barrier(process.env.LOOMR_HC_GET_BARRIER);
   log({ cmd, term });
   process.stdout.write(JSON.stringify(info));
 } else if (cmd === "read") {
   if (state.readFail) process.exit(2);
+  await barrier(process.env.LOOMR_HC_BARRIER);
   log({ cmd, term });
-  process.stdout.write(state.screens?.[term] ?? state.screen ?? "");
+  if (state.readSleepMs) await new Promise((resolve) => setTimeout(resolve, state.readSleepMs));
+  let text = state.screens?.[term] ?? state.screen ?? "";
+  if (Array.isArray(state.screenOnRead)) {
+    const cp = process.env.LOOMR_HC_STATE + ".reads";
+    let n = 0;
+    try { n = Number(readFileSync(cp, "utf8")) || 0; } catch {}
+    try { writeFileSync(cp, String(n + 1)); } catch {}
+    if (n < state.screenOnRead.length) text = state.screenOnRead[n];
+  }
+  process.stdout.write(text);
 } else if (cmd === "send") {
   if (state.sendFail) process.exit(2);
   log({ cmd, term, text: rest[0] });
@@ -101,6 +128,40 @@ function parseJsonl(stdout) {
   });
 }
 
+function runCliAsync(sb, args, extraEnv = {}, { timeout = 30000 } = {}) {
+  const full = [...args, "--home", sb.home];
+  return new Promise((resolve, reject) => {
+    const p = spawn(BUN, [CLI, ...full], { env: sb.env(extraEnv), stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "", settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { p.kill(); } catch {}
+      reject(new Error("timeout: " + args.join(" ") + " stderr=" + stderr));
+    }, timeout);
+    p.stdout.on("data", (d) => { stdout += d; });
+    p.stderr.on("data", (d) => { stderr += d; });
+    p.on("error", (e) => { if (settled) return; settled = true; clearTimeout(timer); reject(e); });
+    p.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        const lines = parseJsonl(stdout);
+        resolve({
+          code, stdout, stderr, lines,
+          end: lines[lines.length - 1],
+          error: lines.find((l) => l.type === "error") ?? null,
+          find: (type) => lines.find((l) => l.type === type) ?? null,
+          all: (type) => lines.filter((l) => l.type === type),
+        });
+      } catch (e) {
+        reject(new Error(e.message + " stderr=" + stderr));
+      }
+    });
+  });
+}
+
 function runCli(sb, args, extraEnv = {}, { withHome = true, timeout = 30000 } = {}) {
   const full = withHome ? [...args, "--home", sb.home] : args;
   const r = spawnSync(BUN, [CLI, ...full], { env: sb.env(extraEnv), encoding: "utf8", timeout, maxBuffer: 64 * 1024 * 1024 });
@@ -161,6 +222,9 @@ function claudeAssistant(content, ts = T0 + 1000, extra = {}) {
   const message = { role: "assistant", content: blocks, model: extra.model ?? "claude-opus-5-5", ...(extra.message ?? {}) };
   return JSON.stringify({ type: "assistant", uuid: uid("a"), timestamp: iso(ts), message, ...(extra.top ?? {}) });
 }
+function claudeQuestionLine(id, questions, ts = T0 + 1000) {
+  return claudeAssistant([{ type: "tool_use", id, name: "AskUserQuestion", input: { questions } }], ts);
+}
 function claudeMeta(cwd, ts = T0) {
   return JSON.stringify({ type: "user", uuid: uid("m"), timestamp: iso(ts), cwd, message: { role: "user", content: "meta" }, isMeta: true });
 }
@@ -174,7 +238,7 @@ function writeClaudeLog(sb, name, lines, cwd = sb.work) {
   return p;
 }
 
-function makePng(w = 2, h = 2) {
+function makePng(w = 2, h = 2, rgb = [200, 30, 30]) {
   const crcTable = (() => {
     const t = new Uint32Array(256);
     for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); t[n] = c >>> 0; }
@@ -193,7 +257,7 @@ function makePng(w = 2, h = 2) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = y * (w * 4 + 1) + 1 + x * 4;
-      raw[o] = 200; raw[o + 1] = 30; raw[o + 2] = 30; raw[o + 3] = 255;
+      raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2]; raw[o + 3] = 255;
     }
   }
   return Buffer.concat([
@@ -204,6 +268,85 @@ function makePng(w = 2, h = 2) {
 const PNG = makePng(2, 2);
 const PNG_B64 = PNG.toString("base64");
 const PNG_DIGEST = createHash("sha256").update(PNG_B64).digest("hex").slice(0, 16);
+const JPEG_RED_B64 = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxKiiivyo/v0//2Q==";
+const JPEG_BLUE_B64 = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5Eooor+9T4o//2Q==";
+const WEBP_RED_B64 = "UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAdQj3LXo/+BiOh/AAA=";
+const WEBP_BLUE_B64 = "UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAdQlHqUu/+BiOh/AAA=";
+const JPEG_WIDE_B64 = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAABCDQDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxKiiivyo/v0KKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z";
+
+function makeGif(frames, w, h, palette) {
+  const chunks = [];
+  chunks.push(Buffer.from("GIF89a", "latin1"));
+  const bits = Math.max(1, Math.ceil(Math.log2(palette.length))) - 1;
+  const hdr = Buffer.alloc(7);
+  hdr.writeUInt16LE(w, 0);
+  hdr.writeUInt16LE(h, 2);
+  hdr[4] = 0x80 | bits;
+  chunks.push(hdr);
+  const gct = Buffer.alloc((1 << (bits + 1)) * 3);
+  palette.forEach(([r, g, b], i) => { gct[i * 3] = r; gct[i * 3 + 1] = g; gct[i * 3 + 2] = b; });
+  chunks.push(gct);
+  const clear = 4;
+  const end = 5;
+  for (const indices of frames) {
+    chunks.push(Buffer.from([0x21, 0xf9, 0x04, 0x00, 0x0a, 0x00, 0x00, 0x00]));
+    const desc = Buffer.alloc(10);
+    desc[0] = 0x2c;
+    desc.writeUInt16LE(w, 5);
+    desc.writeUInt16LE(h, 7);
+    chunks.push(desc);
+    chunks.push(Buffer.from([2]));
+    const codes = [];
+    for (const idx of indices) { codes.push(clear, idx); }
+    codes.push(end);
+    let bitBuf = 0;
+    let bitCount = 0;
+    const bytes = [];
+    for (const c of codes) {
+      bitBuf |= (c << bitCount);
+      bitCount += 3;
+      while (bitCount >= 8) { bytes.push(bitBuf & 0xff); bitBuf >>>= 8; bitCount -= 8; }
+    }
+    if (bitCount > 0) bytes.push(bitBuf & 0xff);
+    for (let i = 0; i < bytes.length; i += 255) chunks.push(Buffer.from([Math.min(255, bytes.length - i), ...bytes.slice(i, i + 255)]));
+    chunks.push(Buffer.from([0]));
+  }
+  chunks.push(Buffer.from([0x3b]));
+  return Buffer.concat(chunks);
+}
+function pictureLog(sb, name, entries) {
+  const meta = claudeMeta(sb.work);
+  const content = entries.map((e) => ({ type: "image", source: { type: "base64", media_type: "image/" + e.format, data: e.b64 } }));
+  const userLine = claudeUser("pics", T0, { content });
+  const log = writeClaudeLog(sb, name, [meta, userLine]);
+  const offset = Buffer.byteLength(meta + "\n", "utf8");
+  return {
+    log,
+    pics: entries.map((e, i) => ({ ...e, offset, index: i, digest: createHash("sha256").update(e.b64).digest("hex").slice(0, 16) })),
+  };
+}
+function picArg(p) {
+  return JSON.stringify({ format: p.format, width: p.width, height: p.height, offset: p.offset, index: p.index, digest: p.digest });
+}
+function avgRgb(dec) {
+  let r = 0, g = 0, b = 0;
+  const n = dec.width * dec.height;
+  for (let i = 0; i < n; i++) { r += dec.rgba[i * 4]; g += dec.rgba[i * 4 + 1]; b += dec.rgba[i * 4 + 2]; }
+  return [r / n, g / n, b / n];
+}
+function jpegSize(buf) {
+  let i = 2;
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) { i += 1; continue; }
+    const marker = buf[i + 1];
+    i += 2;
+    if (marker === 0xd8 || marker === 0xd9) continue;
+    const len = buf.readUInt16BE(i);
+    if (marker >= 0xc0 && marker <= 0xc3) return { height: buf.readUInt16BE(i + 3), width: buf.readUInt16BE(i + 5) };
+    i += len;
+  }
+  return null;
+}
 
 // ── framing, version, errors, terminals ───────────────────────────────────────────────────────────────────────────────
 test("version: valid framing, advertises only implemented commands", () => {
@@ -876,7 +1019,7 @@ test("send: done results sent, opens_screen, box_not_empty, file validation, fai
   assert.equal(r.find("done").result, "sent");
 
   // box_not_empty: Claude input box between two rule lines
-  const boxScreen = "some output\n────────────────────\n❯ draft message\n────────────────────\nPress up to edit queued messages\n";
+  const boxScreen = "some output\n────────────────────\n❯ /draft message\n────────────────────\nPress up to edit queued messages\n";
   sb.setState({ screen: boxScreen });
   sb.clearHcLog();
   r = runCli(sb, ["send", "--terminal", "t1", "--text", "new text", "--cache", sb.cache]);
@@ -1052,6 +1195,16 @@ const QUESTION_SCREEN = [
   "",
   "Enter to select · ↑/↓ to navigate · Esc to cancel",
 ].join("\n");
+const DB_SCREEN = [
+  " ☐ DB",
+  "Which database?",
+  "❯ 1. Postgres",
+  "     sql",
+  "  2. SQLite",
+  "     file",
+  "",
+  "Enter to select · ↑/↓ to navigate · Esc to cancel",
+].join("\n");
 
 test("card/approve: approval detection, stable request, re-read guard, allow/deny keys, answered", () => {
   const sb = sandbox();
@@ -1157,10 +1310,605 @@ test("card/answer: question picker detection, recommended strip, key sending, ch
   assert.equal(lcard.request, lcard.question.toolUseId);
   assert.equal(lcard.question.questions[0].text, "Which database?");
   assert.ok(qlog);
+  // B3: a picker log question is not answered on an empty screen, and sends zero keys
+  sb.clearHcLog();
+  r = runCli(sb, ["answer", "--terminal", "t1", "--request", lcard.request, "--answers", JSON.stringify([{ picks: [1] }]), "--cache", qcache]);
+  assert.equal(r.find("done").result, "changed");
+  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+  // matching active picker screen (question text and option labels match) -> sent, keys ["2"]
+  sb.setState({ screen: DB_SCREEN });
   sb.clearHcLog();
   r = runCli(sb, ["answer", "--terminal", "t1", "--request", lcard.request, "--answers", JSON.stringify([{ picks: [1] }]), "--cache", qcache]);
   assert.equal(r.find("done").result, "sent");
   assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["2"]]);
+});
+
+// ── B3–B6 regressions ────────────────────────────────────────────────────────────────────────────────────────────────────
+test("answer: picker must be the requested question on screen before and right before keys", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const askLine = claudeQuestionLine("toolu_db", [{ question: "Which database?", header: "DB", multiSelect: false, options: [{ label: "Postgres", description: "sql" }, { label: "SQLite", description: "file" }] }], T0 + 1000);
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("set up db"), askLine]);
+  const args = ["answer", "--terminal", "t1", "--request", "toolu_db", "--answers", JSON.stringify([{ picks: [1] }]), "--cache", sb.cache];
+
+  // (a) different active screen question -> changed, zero keys
+  sb.setState({ screen: QUESTION_SCREEN });
+  sb.clearHcLog();
+  let r = runCli(sb, args);
+  assert.equal(r.find("done").result, "changed");
+  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+
+  // (b) empty screen -> changed, zero keys
+  sb.setState({ screen: "" });
+  sb.clearHcLog();
+  r = runCli(sb, args);
+  assert.equal(r.find("done").result, "changed");
+  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+
+  // (c) screen changes between first and second read -> changed, zero keys
+  try { rmSync(sb.statePath + ".reads", { force: true }); } catch {}
+  sb.state.screenOnRead = [DB_SCREEN, QUESTION_SCREEN];
+  sb.writeState();
+  sb.clearHcLog();
+  r = runCli(sb, args);
+  assert.equal(r.find("done").result, "changed");
+  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+  delete sb.state.screenOnRead;
+  sb.writeState();
+
+  // (d) matching active picker on both reads -> sent, exactly one keys event ["2"]
+  sb.setState({ screen: DB_SCREEN });
+  sb.clearHcLog();
+  r = runCli(sb, args);
+  assert.equal(r.find("done").result, "sent");
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["2"]]);
+});
+
+test("approve: concurrent processes on one terminal yield one sent key event", async () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "a.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  sb.setState({ screen: APPROVAL_SCREEN });
+  const c = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
+  const request = c.find("card").request;
+  assert.ok(request);
+  // Hold the winner inside its in-lock second screen read so the other press hits the live lock and returns busy.
+  sb.setState({ readSleepMs: 250 });
+  sb.clearHcLog();
+  const barrier = join(sb.dir, "read-barrier");
+  const args = ["approve", "--terminal", "t1", "--request", request, "--allow", "--cache", sb.cache];
+  const [a, b] = await Promise.all([
+    runCliAsync(sb, args, { LOOMR_HC_BARRIER: barrier }),
+    runCliAsync(sb, args, { LOOMR_HC_BARRIER: barrier }),
+  ]);
+  assert.equal(a.end.ok, true, JSON.stringify(a.lines));
+  assert.equal(b.end.ok, true, JSON.stringify(b.lines));
+  const results = [a.find("done").result, b.find("done").result].sort();
+  assert.deepEqual(results, ["busy", "sent"], JSON.stringify(results));
+  const keyEvents = sb.hcLogEntries().filter((e) => e.cmd === "keys");
+  assert.equal(keyEvents.length, 1, JSON.stringify(sb.hcLogEntries()));
+  assert.deepEqual(keyEvents[0].keys, ["1"]);
+  const card2 = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
+  assert.equal(card2.find("card").answered, true);
+});
+
+test("card: multi-question unread vs --all, answers, question revalidation, blocked option/own-answer rules", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const twoQ = [
+    { question: "Which database?", header: "DB", multiSelect: false, options: [{ label: "Alpha, beta", description: "comma" }, { label: "Other", description: "other" }] },
+    { question: "Which region?", header: "Region", multiSelect: false, options: [{ label: "East", description: "east" }, { label: "West", description: "west" }] },
+  ];
+  writeClaudeLog(sb, "q2.jsonl", [claudeMeta(sb.work), claudeUser("choose"), claudeQuestionLine("toolu_blocked", twoQ)]);
+  sb.setState({ screen: "" });
+  const base = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]).find("card");
+  assert.equal(base.kind, "question");
+  assert.equal(base.unread, 1);
+  assert.equal(base.question.questions.length, 1);
+  assert.equal(base.question.questions[0].text, "Which database?");
+  assert.equal(base.blocked, undefined);
+  const all = runCli(sb, ["card", "--terminal", "t1", "--all", "--cache", sb.cache]).find("card");
+  assert.equal(all.unread, 0);
+  assert.equal(all.question.questions.length, 2);
+  assert.ok(typeof all.blocked === "string" && all.blocked.toLowerCase().includes("comma"), all.blocked);
+
+  // own answer through --answers is validated before keys
+  const ownBlocked = runCli(sb, ["card", "--terminal", "t1", "--all", "--answers", JSON.stringify([{ picks: [], other: "a, b" }, { picks: [0] }]), "--cache", sb.cache]).find("card");
+  assert.ok(typeof ownBlocked.blocked === "string" && ownBlocked.blocked.toLowerCase().includes("comma"), ownBlocked.blocked);
+
+  // --question revalidation reports blocked with no keys and no sends
+  sb.clearHcLog();
+  const q = base.question;
+  const suppliedBlocked = runCli(sb, ["card", "--terminal", "t1", "--question", JSON.stringify(q), "--answers", JSON.stringify([{ picks: [0] }]), "--cache", sb.cache]).find("card");
+  assert.equal(suppliedBlocked.kind, "question");
+  assert.equal(suppliedBlocked.unread, 0);
+  assert.ok(typeof suppliedBlocked.blocked === "string" && suppliedBlocked.blocked.toLowerCase().includes("comma"), suppliedBlocked.blocked);
+  const cleanQ = { ...q, questions: [{ ...q.questions[0], options: [{ label: "Alpha", detail: "a", recommended: false }, { label: "Beta", detail: "b", recommended: false }] }] };
+  const suppliedOk = runCli(sb, ["card", "--terminal", "t1", "--question", JSON.stringify(cleanQ), "--cache", sb.cache]).find("card");
+  assert.equal(suppliedOk.blocked, undefined);
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 0);
+
+  // option label classes blocked by shared validation
+  const cases = [
+    ["comma", [{ label: "A, B", description: "" }, { label: "C", description: "" }], "comma"],
+    ["arrow", [{ label: "A \u2192 B", description: "" }, { label: "C", description: "" }], "arrow"],
+    ["mark", [{ label: "A \u25cf B", description: "" }, { label: "C", description: "" }], "mark"],
+    ["dup", [{ label: "Same", description: "" }, { label: "Same", description: "" }], "named"],
+  ];
+  for (const [name, options, needle] of cases) {
+    writeClaudeLog(sb, "q2.jsonl", [claudeMeta(sb.work), claudeUser("choose"), claudeQuestionLine("toolu_case", [{ question: "Pick one?", header: "Pick", multiSelect: false, options }], T0 + 1000)]);
+    const card = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]).find("card");
+    assert.equal(card.unread, 0, name);
+    assert.equal(typeof card.blocked, "string", name);
+    assert.ok(card.blocked.toLowerCase().includes(needle), name + ": " + card.blocked);
+    assert.equal(card.question.questions[0].options.length, options.length, name);
+  }
+});
+
+test("answer: blocked options and own answers fail before any keys", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  sb.setState({ screen: QUESTION_SCREEN });
+  const card = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]).find("card");
+  sb.clearHcLog();
+  for (const [other, needle] of [["red, blue", "comma"], ["a\u2192b", "arrow"], ["a\u25cfb", "mark"], ["a\u0007b", "control"]]) {
+    const r = runCli(sb, ["answer", "--terminal", "t1", "--request", card.request, "--answers", JSON.stringify([{ picks: [], other }]), "--cache", sb.cache]);
+    assert.equal(r.find("done").result, "failed", other);
+    assert.ok(r.find("done").message.toLowerCase().includes(needle), other + ": " + r.find("done").message);
+  }
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+
+  // comma option from the log + matching screen is refused before keys
+  const ask = claudeQuestionLine("toolu_comma", [{ question: "Which database?", header: "DB", multiSelect: false, options: [{ label: "Postgres, one", description: "sql" }, { label: "SQLite", description: "file" }] }], T0 + 1000);
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi"), ask]);
+  const commaScreen = [" ☐ DB", "Which database?", "❯ 1. Postgres, one", "     sql", "  2. SQLite", "     file", "", "Enter to select · ↑/↓ to navigate · Esc to cancel"].join("\n");
+  sb.setState({ screen: commaScreen });
+  sb.clearHcLog();
+  const r = runCli(sb, ["answer", "--terminal", "t1", "--request", "toolu_comma", "--answers", JSON.stringify([{ picks: [0] }]), "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "failed");
+  assert.ok(r.find("done").message.toLowerCase().includes("comma"), r.find("done").message);
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
+});
+
+test("search --before: pagination excludes earlier hits and strictly advances the cursor", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const lines = [
+    claudeMeta(sb.work),
+    claudeUser("needle oldest " + "x".repeat(120), T0 + 1000),
+    claudeUser("needle middle " + "y".repeat(120), T0 + 2000),
+    claudeUser("needle newest " + "z".repeat(120), T0 + 3000),
+  ];
+  const log = writeClaudeLog(sb, "paging.jsonl", lines);
+  const search = (extra) => runCli(sb, ["search", "--terminal", "t1", "--q", "needle", "--bytes", "250", "--cache", sb.cache, ...extra]);
+  const p1 = search([]);
+  assert.equal(p1.end.ok, true, JSON.stringify(p1.error));
+  const h1 = p1.all("hit");
+  assert.ok(h1.length >= 1);
+  assert.equal(p1.end.more, true);
+  assert.ok(p1.end.before > 0);
+  const feed = runCli(sb, ["feed", "--terminal", "t1", "--cache", sb.cache]);
+  const byId = new Map(feed.rows.map((r) => [r.id, r.text]));
+  const texts1 = h1.map((x) => byId.get(x.row) ?? "");
+  assert.ok(texts1.some((t) => t.includes("needle newest")), JSON.stringify(texts1));
+  assert.ok(!texts1.some((t) => t.includes("needle oldest")), JSON.stringify(texts1));
+
+  const p2 = search(["--before", String(p1.end.before), "--path", log]);
+  assert.equal(p2.end.ok, true, JSON.stringify(p2.error));
+  const h2 = p2.all("hit");
+  assert.ok(h2.length >= 1);
+  const ids1 = new Set(h1.map((x) => x.row));
+  assert.ok(h2.every((x) => !ids1.has(x.row)), "page 2 excludes every page 1 hit");
+  assert.ok(p2.end.before < p1.end.before, `cursor advances: ${p2.end.before} < ${p1.end.before}`);
+  const texts2 = h2.map((x) => byId.get(x.row) ?? "");
+  assert.ok(texts2.some((t) => t.includes("needle middle") || t.includes("needle oldest")), JSON.stringify(texts2));
+
+  const seen = new Set([...ids1, ...h2.map((x) => x.row)]);
+  let cursor = p2.end;
+  let guard = 0;
+  while (cursor.more && guard++ < 10) {
+    const p = search(["--before", String(cursor.before), "--path", log]);
+    assert.equal(p.end.ok, true);
+    assert.ok(p.end.before < cursor.before || p.end.more === false);
+    for (const x of p.all("hit")) seen.add(x.row);
+    cursor = p.end;
+  }
+  assert.equal(seen.size, 3);
+
+  // numeric validation and moved-path checking remain
+  assert.equal(runCli(sb, ["search", "--terminal", "t1", "--q", "needle", "--before", "nope", "--path", log]).error.code, "usage");
+  const other = join(sb.dir, "other.jsonl");
+  writeFileSync(other, claudeMeta(sb.work) + "\n");
+  const moved = runCli(sb, ["search", "--terminal", "t1", "--q", "needle", "--before", String(p1.end.before), "--path", other, "--cache", sb.cache]);
+  assert.equal(moved.error.code, "moved");
+});
+
+// ── B7–B8 regressions ────────────────────────────────────────────────────────────────────────────────────────────────────
+test("picture: JPEG boxes decode to real PNG pixels unscaled and scaled", async () => {
+  const { decodePng } = await import("../cli/modfeed/actions.js");
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const { log, pics } = pictureLog(sb, "pics.jsonl", [
+    { b64: JPEG_RED_B64, format: "jpeg", width: 8, height: 8 },
+    { b64: JPEG_BLUE_B64, format: "jpeg", width: 8, height: 8 },
+  ]);
+  const dir = join(sb.dir, "pics");
+  const outputs = [];
+  for (const p of pics) {
+    for (const [box, size] of [["16x16", 8], ["4x4", 4]]) {
+      const r = runCli(sb, ["picture", "--log", log, "--pic", picArg(p), "--dir", dir, "--box", box]);
+      const out = r.find("picture");
+      assert.equal(out.ok, true, JSON.stringify(r.lines));
+      assert.equal(out.width, size);
+      assert.equal(out.height, size);
+      assert.ok(out.path.endsWith(`-${size}x${size}.png`), out.path);
+      const bytes = readFileSync(out.path);
+      assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const dec = decodePng(bytes);
+      assert.ok(dec, "valid PNG thumbnail");
+      assert.equal(dec.width, size);
+      assert.equal(dec.height, size);
+      const [R, G, B] = avgRgb(dec);
+      if (p === pics[0]) assert.ok(R > 150 && G < 100 && B < 100, `red JPEG RGB ${R},${G},${B}`);
+      else assert.ok(B > 150 && R < 100 && G < 100, `blue JPEG RGB ${R},${G},${B}`);
+      outputs.push(bytes);
+    }
+  }
+  assert.ok(!outputs[0].equals(outputs[1]), "red and blue JPEG thumbnails differ");
+  assert.ok(!outputs[2].equals(outputs[3]), "red and blue scaled JPEG thumbnails differ");
+});
+
+test("picture: GIF box uses frame 0 and WebP decodes to real PNG pixels", async () => {
+  const { decodePng } = await import("../cli/modfeed/actions.js");
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const gif = makeGif([Array(8).fill(1), Array(8).fill(2)], 4, 2, [[0, 0, 0], [0, 190, 0], [0, 0, 190], [255, 255, 255]]);
+  const gifLog = pictureLog(sb, "gif.jsonl", [{ b64: gif.toString("base64"), format: "gif", width: 4, height: 2 }]);
+  const dir = join(sb.dir, "pics");
+  for (const [box, wantW, wantH] of [["4x2", 4, 2], ["1x1", 1, 1]]) {
+    const r = runCli(sb, ["picture", "--log", gifLog.log, "--pic", picArg(gifLog.pics[0]), "--dir", dir, "--box", box]);
+    const out = r.find("picture");
+    assert.equal(out.ok, true, JSON.stringify(r.lines));
+    assert.equal(out.width, wantW);
+    assert.equal(out.height, wantH);
+    assert.ok(out.path.endsWith(`-${wantW}x${wantH}.png`));
+    const bytes = readFileSync(out.path);
+    assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const dec = decodePng(bytes);
+    assert.ok(dec);
+    assert.equal(dec.width, wantW);
+    assert.equal(dec.height, wantH);
+    const [R, G, B] = avgRgb(dec);
+    assert.ok(G > 140 && R < 90 && B < 90, `GIF frame 0 should be green, got RGB ${R},${G},${B}`);
+  }
+  const webpLog = pictureLog(sb, "webp.jsonl", [{ b64: WEBP_RED_B64, format: "webp", width: 4, height: 4 }]);
+  for (const [box, size] of [["4x4", 4], ["2x2", 2]]) {
+    const r = runCli(sb, ["picture", "--log", webpLog.log, "--pic", picArg(webpLog.pics[0]), "--dir", dir, "--box", box]);
+    const out = r.find("picture");
+    assert.equal(out.ok, true, JSON.stringify(r.lines));
+    assert.equal(out.width, size);
+    assert.equal(out.height, size);
+    assert.ok(out.path.endsWith(`-${size}x${size}.png`));
+    const bytes = readFileSync(out.path);
+    assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const dec = decodePng(bytes);
+    assert.ok(dec);
+    assert.equal(dec.width, size);
+    assert.equal(dec.height, size);
+    const [R, G, B] = avgRgb(dec);
+    assert.ok(R > 150 && G < 100 && B < 100, `WebP red RGB ${R},${G},${B}`);
+  }
+});
+
+test("picture: view extensions/magic match real pixel content for PNG and JPEG", async () => {
+  const { decodePng } = await import("../cli/modfeed/actions.js");
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const pngWide = makePng(2100, 1, [10, 200, 10]);
+  const { log, pics } = pictureLog(sb, "views.jsonl", [
+    { b64: PNG_B64, format: "png", width: 2, height: 2 },
+    { b64: pngWide.toString("base64"), format: "png", width: 2100, height: 1 },
+    { b64: JPEG_RED_B64, format: "jpeg", width: 8, height: 8 },
+    { b64: JPEG_BLUE_B64, format: "jpeg", width: 8, height: 8 },
+    { b64: JPEG_WIDE_B64, format: "jpeg", width: 2100, height: 1 },
+  ]);
+  const dir = join(sb.dir, "views");
+
+  // PNG view unscaled: .png with PNG magic and real red pixels
+  let r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pics[0]), "--dir", dir, "--view"]);
+  let out = r.find("picture");
+  assert.equal(out.ok, true, JSON.stringify(r.lines));
+  assert.ok(out.path.endsWith("-2x2.png"), out.path);
+  let bytes = readFileSync(out.path);
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  let dec = decodePng(bytes);
+  assert.equal(dec.width, 2);
+  assert.equal(dec.height, 2);
+  let [R, G, B] = avgRgb(dec);
+  assert.ok(R > 150 && G < 90 && B < 90, `PNG view red RGB ${R},${G},${B}`);
+
+  // PNG view scaled from 2100x1 to 2048x1: .png with green pixels
+  r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pics[1]), "--dir", dir, "--view"]);
+  out = r.find("picture");
+  assert.equal(out.ok, true, JSON.stringify(r.lines));
+  assert.ok(out.path.endsWith("-2048x1.png"), out.path);
+  bytes = readFileSync(out.path);
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  dec = decodePng(bytes);
+  assert.equal(dec.width, 2048);
+  assert.equal(dec.height, 1);
+  [R, G, B] = avgRgb(dec);
+  assert.ok(G > 150 && R < 80 && B < 80, `PNG scaled view green RGB ${R},${G},${B}`);
+
+  // JPEG views unscaled: .jpg magic, real distinct source pixels retained
+  r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pics[2]), "--dir", dir, "--view"]);
+  const redOut = r.find("picture");
+  assert.equal(redOut.ok, true, JSON.stringify(r.lines));
+  assert.ok(redOut.path.endsWith(".jpg"), redOut.path);
+  const redBytes = readFileSync(redOut.path);
+  assert.deepEqual([...redBytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.deepEqual(jpegSize(redBytes), { width: 8, height: 8 });
+  r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pics[3]), "--dir", dir, "--view"]);
+  const blueOut = r.find("picture");
+  assert.equal(blueOut.ok, true, JSON.stringify(r.lines));
+  assert.ok(blueOut.path.endsWith(".jpg"), blueOut.path);
+  const blueBytes = readFileSync(blueOut.path);
+  assert.deepEqual([...blueBytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.deepEqual(jpegSize(blueBytes), { width: 8, height: 8 });
+  assert.ok(!redBytes.equals(blueBytes), "red and blue view JPEGs differ");
+
+  // Scaled JPEG view (2100x1 -> 2048x1) exercises real JPEG encoding
+  r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pics[4]), "--dir", dir, "--view"]);
+  out = r.find("picture");
+  assert.equal(out.ok, true, JSON.stringify(r.lines));
+  assert.ok(out.path.endsWith("-2048x1.jpg"), out.path);
+  const wideBytes = readFileSync(out.path);
+  assert.deepEqual([...wideBytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.deepEqual(jpegSize(wideBytes), { width: 2048, height: 1 });
+});
+
+test("send: Claude ghost suggestions are ignored when prompt suggestions are enabled", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "send.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  const box = (line) => `some output\n────────────────────\n❯ ${line}\n────────────────────\nPress up to edit queued messages\n`;
+
+  // Default (settings missing): enabled; ghost suggestion is not a draft, so send succeeds.
+  sb.setState({ screen: box("ghost suggestion") });
+  sb.clearHcLog();
+  let r = runCli(sb, ["send", "--terminal", "t1", "--text", "hello", "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "sent", JSON.stringify(r.lines));
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 1);
+
+  // Explicit true: same rule; a slash-prefixed line is real text and blocks.
+  mkdirSync(join(sb.home, ".claude"), { recursive: true });
+  const settings = join(sb.home, ".claude", "settings.json");
+  writeFileSync(settings, JSON.stringify({ promptSuggestionEnabled: true }));
+  sb.setState({ screen: box("ghost suggestion") });
+  sb.clearHcLog();
+  r = runCli(sb, ["send", "--terminal", "t1", "--text", "hello", "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "sent", JSON.stringify(r.lines));
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 1);
+
+  sb.setState({ screen: box("/status") });
+  sb.clearHcLog();
+  r = runCli(sb, ["send", "--terminal", "t1", "--text", "hello", "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "box_not_empty");
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 0);
+
+  // Disabled: any non-placeholder text counts as text.
+  writeFileSync(settings, JSON.stringify({ promptSuggestionEnabled: false }));
+  for (const draft of ["ghost suggestion", "draft message"]) {
+    sb.setState({ screen: box(draft) });
+    sb.clearHcLog();
+    r = runCli(sb, ["send", "--terminal", "t1", "--text", "hello", "--cache", sb.cache]);
+    assert.equal(r.find("done").result, "box_not_empty", draft);
+    assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 0);
+  }
+  // Placeholder remains empty even with suggestions disabled.
+  sb.setState({ screen: "────────────────────\n❯ Try \"fix the tests\"\n────────────────────\n" });
+  sb.clearHcLog();
+  r = runCli(sb, ["send", "--terminal", "t1", "--text", "go", "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "sent", JSON.stringify(r.lines));
+  assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "send").length, 1);
+});
+
+// ── B9 / N1 / N2 regressions ────────────────────────────────────────────────────────────────────────────────────────────
+test("resources --chunk: growth during load stays out until final r4 cursor; state under resources is deleted", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const lines = [claudeMeta(sb.work)];
+  let i = 0;
+  while (Buffer.byteLength(lines.join("\n") + "\n") < 6500) {
+    lines.push(claudeUser("filler " + i + " " + "q".repeat(100), T0 + i * 1000));
+    if (i % 2 === 0) lines.push(claudeAssistant("see https://example.com/res/" + i, T0 + i * 1000 + 500));
+    i++;
+  }
+  const log = writeClaudeLog(sb, "chunk.jsonl", lines);
+  const size0 = readFileSync(log).length;
+  const chunk = 900;
+  const c1 = runCli(sb, ["resources", "--terminal", "t1", "--chunk", String(chunk), "--cache", sb.cache]);
+  assert.equal(c1.end.ok, true, JSON.stringify(c1.error));
+  assert.ok(c1.end.cursor.startsWith("p1."), c1.end.cursor);
+  assert.equal(c1.end.more, true);
+  assert.equal(c1.end.size, size0);
+  const resDir = join(sb.dir, "resources");
+  const chunkFiles = readdirSync(resDir).filter((n) => n.endsWith(".chunk.json"));
+  assert.equal(chunkFiles.length, 1);
+  assert.ok(existsSync(join(resDir, chunkFiles[0])));
+
+  const newUrl = "https://example.com/new-after-snapshot";
+  appendFileSync(log, claudeAssistant("late " + newUrl, T0 + 999999) + "\n");
+
+  const seen = new Set(c1.all("res").map((x) => x.target));
+  let cur = c1.end.cursor;
+  let lastEnd = c1.end;
+  let guard = 0;
+  while (lastEnd.more && guard++ < 30) {
+    const next = runCli(sb, ["resources", "--terminal", "t1", "--chunk", String(chunk), "--since", cur, "--cache", sb.cache]);
+    assert.equal(next.end.ok, true, JSON.stringify(next.error));
+    for (const x of next.all("res")) seen.add(x.target);
+    lastEnd = next.end;
+    cur = lastEnd.cursor;
+  }
+  assert.ok(lastEnd.cursor.startsWith("r4."), lastEnd.cursor);
+  assert.equal(lastEnd.more, undefined);
+  assert.equal(lastEnd.cursor.split(".")[2], String(size0), "final r4 cursor is at the initial snapshot size");
+  assert.ok(!seen.has(newUrl), "post-snapshot URL must not appear during chunked loading");
+  assert.ok([...seen].some((u) => u.includes("example.com/res/")));
+  const remaining = existsSync(resDir) ? readdirSync(resDir).filter((n) => n.endsWith(".chunk.json")) : [];
+  assert.equal(remaining.length, 0, "chunk state is deleted on completion");
+
+  const tail = runCli(sb, ["resources", "--terminal", "t1", "--since", lastEnd.cursor, "--cache", sb.cache]);
+  assert.equal(tail.end.ok, true, JSON.stringify(tail.error));
+  assert.equal(tail.end.full, false);
+  assert.ok(tail.all("res").some((x) => x.target === newUrl), JSON.stringify(tail.all("res")));
+});
+
+test("resources --chunk: safe boundary avoids tool-call/result splits and reads stay bounded", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const meta = claudeMeta(sb.work);
+  const text1 = claudeAssistant("intro see https://example.com/intro", T0);
+  const result = claudeUser("tool result", T0 + 100, { content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }] });
+  const call1 = claudeAssistant([{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "echo hi" } }], T0 + 200);
+  const call2 = claudeAssistant([{ type: "tool_use", id: "toolu_2", name: "Read", input: { file_path: "x" } }], T0 + 300);
+  const text2 = claudeAssistant("after see https://example.com/after", T0 + 400);
+  const extra = claudeUser("trailing " + "z".repeat(600), T0 + 500);
+  const lines = [meta, text1, result, call1, call2, text2, extra];
+  const log = writeClaudeLog(sb, "boundary.jsonl", lines);
+  const offsets = [];
+  let off = 0;
+  for (const l of lines) { offsets.push(off); off += Buffer.byteLength(l + "\n", "utf8"); }
+  assert.equal(readFileSync(log).length, off);
+  const chunk = off - (offsets[4] + 5); // target falls inside the tool-call line 4
+  const rb = runCli(sb, ["resources", "--terminal", "t1", "--chunk", String(chunk), "--cache", sb.cache]);
+  assert.equal(rb.end.ok, true, JSON.stringify(rb.error));
+  assert.ok(rb.end.cursor.startsWith("p1."), rb.end.cursor);
+  assert.equal(rb.end.cursor.split(".")[3], String(offsets[1]), "chunk starts at safe assistant text line, not tool call/result");
+  assert.ok(rb.all("res").some((x) => x.target === "https://example.com/intro"));
+
+  // Bounded reads on a larger log with small chunks
+  const sb2 = sandbox();
+  term(sb2, "t1", { argv: ["claude"] });
+  const big = [claudeMeta(sb2.work)];
+  let i = 0;
+  while (Buffer.byteLength(big.join("\n") + "\n") < 50000) {
+    big.push(claudeUser("row " + i + " " + "y".repeat(80), T0 + i * 1000));
+    if (i % 3 === 0) big.push(claudeAssistant("link https://example.com/big/" + i, T0 + i * 1000 + 300));
+    i++;
+  }
+  const bigLog = writeClaudeLog(sb2, "big-chunk.jsonl", big);
+  const size0 = readFileSync(bigLog).length;
+  assert.ok(size0 > 45000);
+  const stats = join(sb2.dir, "reads.jsonl");
+  const c1 = runCli(sb2, ["resources", "--terminal", "t1", "--chunk", "1000", "--cache", sb2.cache], { LOOMR_MODFEED_READ_STATS: stats });
+  assert.equal(c1.end.ok, true, JSON.stringify(c1.error));
+  let recs = readFileSync(stats, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+  assert.ok(recs.length > 0);
+  const maxFirst = Math.max(...recs.map((x) => x.bytes));
+  const sumFirst = recs.reduce((a, x) => a + x.bytes, 0);
+  assert.ok(maxFirst < 16384, `max first read ${maxFirst}`);
+  assert.ok(sumFirst < size0 / 2, `first call read ${sumFirst} of ${size0}`);
+  let cur = c1.end.cursor;
+  let lastEnd = c1.end;
+  let guard = 0;
+  while (lastEnd.more && guard++ < 100) {
+    const next = runCli(sb2, ["resources", "--terminal", "t1", "--chunk", "1000", "--since", cur, "--cache", sb2.cache], { LOOMR_MODFEED_READ_STATS: stats });
+    assert.equal(next.end.ok, true, JSON.stringify(next.error));
+    recs = readFileSync(stats, "utf8").split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    const maxStep = Math.max(...recs.map((x) => x.bytes), 0);
+    assert.ok(maxStep < 16384, `max chunk read ${maxStep} of ${size0}`);
+    lastEnd = next.end;
+    cur = lastEnd.cursor;
+  }
+  assert.ok(lastEnd.cursor.startsWith("r4."), lastEnd.cursor);
+  assert.equal(lastEnd.cursor.split(".")[2], String(size0));
+});
+
+test("cache: concurrent feed processes preserve both terminal entries and feeds", async () => {
+  const sb = sandbox();
+  const work1 = join(sb.dir, "w1");
+  const work2 = join(sb.dir, "w2");
+  mkdirSync(work1, { recursive: true });
+  mkdirSync(work2, { recursive: true });
+  term(sb, "t1", { argv: ["claude"], cwd: work1 });
+  term(sb, "t2", { argv: ["claude"], cwd: work2 });
+  writeClaudeLog(sb, "one.jsonl", [claudeMeta(work1), claudeUser("one")], work1);
+  writeClaudeLog(sb, "two.jsonl", [claudeMeta(work2), claudeUser("two")], work2);
+  sb.setState({ screen: "" });
+  const barrier = join(sb.dir, "get-barrier");
+  const [r1, r2] = await Promise.all([
+    runCliAsync(sb, ["feed", "--terminal", "t1", "--cache", sb.cache], { LOOMR_HC_GET_BARRIER: barrier }),
+    runCliAsync(sb, ["feed", "--terminal", "t2", "--cache", sb.cache], { LOOMR_HC_GET_BARRIER: barrier }),
+  ]);
+  assert.equal(r1.end.ok, true, JSON.stringify(r1.lines));
+  assert.equal(r2.end.ok, true, JSON.stringify(r2.lines));
+  const cache = JSON.parse(readFileSync(sb.cache, "utf8"));
+  assert.ok(cache.entries && cache.entries.t1 && cache.entries.t2, JSON.stringify(cache.entries));
+  assert.ok(cache.feeds && cache.feeds.t1 && cache.feeds.t2, JSON.stringify(Object.keys(cache.feeds || {})));
+});
+
+test("picture retention: 7-day expiry, 1-hour full expiry, size cap eviction and mtime touch on reuse", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const { log, pics } = pictureLog(sb, "ret.jsonl", [{ b64: PNG_B64, format: "png", width: 2, height: 2 }]);
+  const pic = pics[0];
+  const dir = join(sb.dir, "retention");
+  mkdirSync(dir, { recursive: true });
+  const now = Date.now() / 1000;
+  const mk = (d, name, size, mtime) => {
+    writeFileSync(join(d, name), Buffer.alloc(size, 7));
+    utimesSync(join(d, name), mtime, mtime);
+  };
+  mk(dir, "aaaaaaaaaaaaaaaa-4x4.png", 50, now - 8 * 86400);
+  mk(dir, "v-bbbbbbbbbbbbbbbb-8x8.jpg", 50, now - 8 * 86400);
+  mk(dir, "cccccccccccccccc-4x4.png", 50, now - 86400);
+  mk(dir, "full-dddddddddddddddd.webp", 50, now - 7200);
+  mk(dir, "full-eeeeeeeeeeeeeeee.webp", 50, now - 600);
+  writeFileSync(join(dir, "notes.txt"), "keep");
+  const r = runCli(sb, ["picture", "--log", log, "--pic", picArg(pic), "--dir", dir, "--box", "2x2"]);
+  const out = r.find("picture");
+  assert.equal(out.ok, true, JSON.stringify(r.lines));
+  assert.ok(!existsSync(join(dir, "aaaaaaaaaaaaaaaa-4x4.png")));
+  assert.ok(!existsSync(join(dir, "v-bbbbbbbbbbbbbbbb-8x8.jpg")));
+  assert.ok(existsSync(join(dir, "cccccccccccccccc-4x4.png")));
+  assert.ok(!existsSync(join(dir, "full-dddddddddddddddd.webp")));
+  assert.ok(existsSync(join(dir, "full-eeeeeeeeeeeeeeee.webp")));
+  assert.ok(existsSync(join(dir, "notes.txt")));
+
+  // reuse touches mtime on the cached thumbnail
+  const cached = out.path;
+  const oldSec = Date.now() / 1000 - 2 * 86400;
+  utimesSync(cached, oldSec, oldSec);
+  const before = statSync(cached).mtimeMs;
+  const r2 = runCli(sb, ["picture", "--log", log, "--pic", picArg(pic), "--dir", dir, "--box", "2x2"]);
+  const out2 = r2.find("picture");
+  assert.equal(out2.ok, true, JSON.stringify(r2.lines));
+  assert.equal(out2.path, cached);
+  const after = statSync(cached).mtimeMs;
+  assert.ok(after > before + 1000, `updated mtime ${before} -> ${after}`);
+
+  // Small cap evicts oldest valid thumbnails only.
+  const dir2 = join(sb.dir, "cap");
+  mkdirSync(dir2, { recursive: true });
+  const names = ["1111111111111111-1x1.png", "2222222222222222-1x1.png", "3333333333333333-1x1.png", "4444444444444444-1x1.png"];
+  names.forEach((n, idx) => mk(dir2, n, 100, now - (4 - idx) * 10));
+  writeFileSync(join(dir2, "unrelated.bin"), Buffer.alloc(10000, 1));
+  const r3 = runCli(sb, ["picture", "--log", log, "--pic", picArg(pic), "--dir", dir2, "--box", "2x2"], { LOOMR_PIC_MAX_BYTES: "300" });
+  const out3 = r3.find("picture");
+  assert.equal(out3.ok, true, JSON.stringify(r3.lines));
+  assert.ok(!existsSync(join(dir2, names[0])), "oldest kept file evicted for cap");
+  assert.ok(existsSync(join(dir2, names[1])));
+  assert.ok(existsSync(join(dir2, names[2])));
+  assert.ok(existsSync(join(dir2, names[3])));
+  assert.ok(existsSync(join(dir2, "unrelated.bin")));
 });
 
 // ── commands ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
