@@ -57,11 +57,12 @@ Paste this into Claude Code, Codex, AGY or Pi:
 Install Loomr on this machine, step by step. If a step fails or prints "refuse:", stop and show me the output.
 
 1. Check that `hc --version` and `bun --version` both work.
-   - No hc: run `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`
+   - No hc: on macOS/Linux run `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`; on Windows,
+     install herdr-core (hc) for Windows as described at https://github.com/herdrdev/herdr-core
    - No bun: install it from https://bun.sh
    - Remind me to get the Herdr desktop app from https://herdr.dev if I want the desktop layout.
 2. Clone https://github.com/victorGPT/loomr.git into ~/loomr. If that is already a Loomr checkout,
-   run `git pull --ff-only` in it instead. Then run ./install.sh there.
+   run `git pull --ff-only` in it instead. Then run ./install.sh there (on Windows PowerShell, run .\install.ps1).
 3. Make sure ~/.local/bin is on my PATH, then run `loomr config`. Tell me which agent and model
    the Lead and the workers will use. If it says the worker model is unset, ask me which model
    I want and save it with `loomr config set worker.model <model>`.
@@ -75,12 +76,12 @@ When it is done, run the command it gives you, then open your screen as in step 
 
 **Install Herdr and `herdr-core` (`hc`) first, then Loomr and its Herdr mod.** Loomr does not bundle either one: `hc` keeps the agent terminals live and persistent, and the Herdr desktop app hosts the `loomr` mod.
 
-You also need macOS or Linux, and at least one agent CLI: Claude Code (`claude`), AGY (`agy`), Codex (`codex`) or Pi (`pi`). Any of them can lead or work.
+You also need macOS, Linux, or Windows 10/11 x64 (native, no WSL), and at least one agent CLI: Claude Code (`claude`), AGY (`agy`), Codex (`codex`) or Pi (`pi`). Any of them can lead or work.
 
 **1. Install Herdr & `hc` first**
 
 - **Herdr desktop app:** get it from [herdr.dev](https://herdr.dev).
-- **`herdr-core` (`hc`):** run the installer below, then check that `hc --version` answers.
+- **`herdr-core` (`hc`):** run the macOS/Linux installer below (on Windows, install the Windows `herdr-core` build from its [release page](https://github.com/herdrdev/herdr-core)), then check that `hc --version` answers.
 - **[Bun](https://bun.sh):** required, builds the `loomr` binary.
 
 ```sh
@@ -89,11 +90,24 @@ curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 
 **2. Install Loomr (CLI + Herdr mod)**
 
+macOS or Linux:
+
 ```sh
 cd ~ && git clone https://github.com/victorGPT/loomr.git && cd loomr && ./install.sh
 ```
 
-This one clone holds both the CLI and the `loomr` mod. Keep it at `~/loomr`: the ledger lives there, in `.state/feed-v2.jsonl`. Make sure `~/.local/bin` is on your `PATH`.
+Windows 10/11 x64 (Windows PowerShell 5.1 or PowerShell 7+, no WSL, Git Bash or Administrator shell needed):
+
+```powershell
+cd $HOME
+git clone https://github.com/victorGPT/loomr.git loomr
+cd loomr
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`install.ps1` builds `bin\loomr.exe` with Bun and puts `loomr.exe`, `loom.exe` and `feed.exe` in `%USERPROFILE%\.local\bin`, writing `%USERPROFILE%\.config\herdr-app\loomr\paths.json` so the Herdr desktop app finds the CLI even before a new terminal picks up `PATH`. Add that folder to your User `PATH` with `.\install.ps1 -AddToPath`, or follow the note it prints (it only reads `PATH` unless `-AddToPath` is given; `-NoPathEdit` silences it entirely). Layouts and themes are copied into `%USERPROFILE%\.config\herdr-app`, not linked, so **after a `git pull` run `.\install.ps1` again** to refresh the copies, the `mods\loomr` junction and the chat helper. The chat helper is a native `flockbook-modfeed.exe`: `install.ps1` compiles `cli\modfeed.js` with Bun, or downloads it SHA-256-verified when `FLOCKBOOK_RELEASE_URL` is set; pass `-SkipModfeed` (or set `LOOMR_SKIP_MODFEED=1`) offline. `-HerdrAppHome <dir>`, `-BinDir <dir>` and `-ModSrc <dir>` override the default locations.
+
+This one clone holds both the CLI and the `loomr` mod. Keep it at `~/loomr` (`$HOME\loomr` on Windows): the ledger lives there, in `.state/feed-v2.jsonl`. Make sure `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows) is on your `PATH`.
 
 **3. Start a Lead in your repo**, inside a Herdr terminal
 
@@ -102,9 +116,11 @@ cd ~/your-repo
 loomr lead          # uses an agent CLI you have installed; or pick one: --agent claude|agy|codex|pi
 ```
 
+The same commands run in Windows PowerShell once `%USERPROFILE%\.local\bin` is on your `PATH`.
+
 **4. Open your screen**
 
-- **Desktop:** switch Herdr to the `loomr` layout.
+- **Desktop:** switch Herdr to the `loomr` layout (on Windows, re-run `.\install.ps1` after a `git pull` so the copied `loomr.json` layout and themes are up to date).
 - **Phone, tablet or another computer:** run `loomr serve` and open `http://127.0.0.1:4200`. To reach it from other devices over Tailscale, use `loomr serve --host <tailnet IP>`, or keep `127.0.0.1` behind `tailscale serve`. There is no login: your tailnet is the access boundary.
 
 Then tell the Lead what you want to ship.
@@ -123,6 +139,20 @@ Then tell the Lead what you want to ship.
 - Installs the `flockbook-modfeed` chat helper (SHA256-verified, from the [Flockbook release](https://github.com/minchenlee/flockbook/releases/latest)) into `~/.config/herdr-app/flockbook/bin` if it is missing. Only that binary: no Flockbook mod, layout or theme. Offline, run `LOOMR_SKIP_MODFEED=1 ./install.sh`; Chat cannot read agent sessions until you run `./install.sh` again without it.
 - Adds the `loomr guard` hooks to `~/.claude/settings.json`.
 - Links the `loomr` and `lead` skills into `~/.claude/skills` and `~/.agents/skills` when those folders exist.
+
+It is safe to re-run, and [uninstall](#clean-zero-residue-uninstall) undoes it item by item.
+
+</details>
+
+<details>
+<summary><b>What <code>install.ps1</code> changes on Windows</b></summary>
+
+- Builds `bin\loomr.exe` and installs `loomr.exe`, `loom.exe` and `feed.exe` in `%USERPROFILE%\.local\bin`, recording them in `.loomr-bin-manifest.json`; it refuses to overwrite a binary it did not install.
+- Compiles `flockbook-modfeed.exe` with Bun into `%USERPROFILE%\.config\herdr-app\flockbook\bin` (or downloads the Windows release asset named by `FLOCKBOOK_RELEASE_URL`, SHA-256 verified) and marks it with `.loomr-installed`. Only that binary: no Flockbook mod, layout or theme.
+- Links `mods\loomr` and every `mods\spec01-*` as directory junctions (no Administrator shell needed; `spec01-kit\*.js` is copied into each mod's `kit\` folder) and runs `mods\loomr-flockbook\patch.js` when Flockbook is installed.
+- Copies `layouts\*.json` and `themes\*.json` into `%USERPROFILE%\.config\herdr-app` (layouts/themes are copies on Windows, so re-run `.\install.ps1` after `git pull`), records them in `.loomr-manifest.json`, and adds `layout:loomr` to `keys.json` if it is missing.
+- Writes `%USERPROFILE%\.config\herdr-app\loomr\paths.json` so the Herdr GUI finds `loomr.exe` before a new terminal refreshes `PATH`.
+- Adds the `loomr guard` hooks to `~/.claude/settings.json` and junctions the `loomr` and `lead` skills into `~/.claude/skills` and `~/.agents/skills` when those folders exist.
 
 It is safe to re-run, and [uninstall](#clean-zero-residue-uninstall) undoes it item by item.
 
@@ -252,12 +282,22 @@ Good to know about `loomr lead`:
 ./uninstall.sh --purge-state   # also delete .state, bin/ and Herdr's data for Loomr's mods
 ```
 
+On Windows 10/11 x64 (PowerShell):
+
+```powershell
+.\uninstall.ps1 -DryRun       # print every item it would remove; change nothing
+.\uninstall.ps1               # undo install.ps1, item by item; keeps .state
+.\uninstall.ps1 -PurgeState   # also delete .state, bin\ and Herdr's data for Loomr's mods
+```
+
 It removes only what Loomr added: symlinks that point into a Loomr checkout (or the linked `loomr` mod), the `loomr-flockbook` copy that carries Loomr's own mark, the `loomr guard` hooks, its two `keys.json` entries, and the `com.local.loomr-serve` launchd service if present. It removes the `flockbook-modfeed` chat helper only if Loomr installed it and Flockbook itself has not been installed since. **It never touches stock Herdr mods (Flockbook's own `mods/flockbook` included) or any of your other files.** Anything it does not recognise is printed as `keep` and left alone. Your `~/.config/loomr/config.json`, if you made one, also stays.
+
+On Windows, `uninstall.ps1` never recurses through a junction: a Loomr junction is unlinked with `[System.IO.Directory]::Delete(path, false)`, so the checkout it points at is untouched, and a junction that does not point into a Loomr checkout (or the `loomr` mod) is printed as `keep`. Copied layouts and themes are removed only when they are listed in `.loomr-manifest.json` with the recorded SHA-256; a file you modified is kept. `flockbook-modfeed.exe` is removed only with its `.loomr-installed` mark, and the binary is kept if Flockbook itself installed it (`flockbook\install.json`). The `loomr`/`loom`/`feed` aliases in `%USERPROFILE%\.local\bin` are removed only when listed in `.loomr-bin-manifest.json`; other files there, stock `mods\flockbook`, your layouts/themes/`keys.json` and `~/.config/loomr/config.json` stay.
 
 ## Built on & Credits
 
 - **[Herdr](https://herdr.dev) & [`herdr-core` (`hc`)](https://github.com/herdrdev/herdr-core)**: the persistent terminal runtime and desktop host that runs Loomr's live agent sessions and its native `loomr` mod.
-- **[Flockbook](https://github.com/minchenlee/flockbook)** by Minchen Lee (MIT, see [`mods/loomr/LICENSE`](mods/loomr/LICENSE)): the upstream project Loomr's native Herdr mod (`mods/loomr`) is forked from. `mods/loomr-flockbook` is a patch that builds a Loomr variant of the Flockbook you have installed. Chat also reads agent sessions through Flockbook's `flockbook-modfeed` helper, which `install.sh` downloads from Flockbook's release when it is missing.
+- **[Flockbook](https://github.com/minchenlee/flockbook)** by Minchen Lee (MIT, see [`mods/loomr/LICENSE`](mods/loomr/LICENSE)): the upstream project Loomr's native Herdr mod (`mods/loomr`) is forked from. `mods/loomr-flockbook` is a patch that builds a Loomr variant of the Flockbook you have installed. Chat also reads agent sessions through Flockbook's `flockbook-modfeed` helper, which `install.sh` downloads from Flockbook's release when it is missing (on Windows, `install.ps1` builds the native `flockbook-modfeed.exe` with Bun, or downloads and SHA-256-verifies the Windows release asset named by `FLOCKBOOK_RELEASE_URL`).
 - **Loomr** adds the append-only thread ledger (`feed-v2.jsonl`), the Lead/Worker orchestration protocol and CLI, the single-Lead guard, the mobile and web workbench, and the `scripts/harness.sh` Golden Path contract.
 
 ---

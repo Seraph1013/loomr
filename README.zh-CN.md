@@ -57,11 +57,12 @@ worker 需要你决定时，不会卡在某个没人看的终端里。问题会�
 帮我在这台机器上安装 Loomr，按顺序一步步来。任何一步失败，或输出里出现 "refuse:"，就停下来把输出给我看。
 
 1. 检查 `hc --version` 和 `bun --version` 能不能用。
-   - 没有 hc：运行 `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`
+   - 没有 hc：macOS/Linux 运行 `curl -fsSL https://releases.herdr.dev/core/install.sh | sh`；
+     Windows 则按 https://github.com/herdrdev/herdr-core 的说明安装 Windows 版 herdr-core（hc）
    - 没有 bun：按 https://bun.sh 的说明安装
    - 提醒我：想用桌面布局的话，还要从 https://herdr.dev 安装 Herdr 桌面应用。
 2. 把 https://github.com/victorGPT/loomr.git 克隆到 ~/loomr；如果那里已经是 Loomr 仓库，
-   就改为在里面运行 `git pull --ff-only`。然后在 ~/loomr 里运行 ./install.sh。
+   就改为在里面运行 `git pull --ff-only`。然后在 ~/loomr 里运行 ./install.sh（Windows PowerShell 里运行 .\install.ps1）。
 3. 确认 ~/.local/bin 在我的 PATH 里，再运行 `loomr config`，告诉我 Lead 和 worker 分别会用哪个
    agent 和模型。如果显示 worker 的 model 是 unset，先问我想用哪个模型，再用
    `loomr config set worker.model <模型>` 保存。
@@ -75,12 +76,12 @@ worker 需要你决定时，不会卡在某个没人看的终端里。问题会�
 
 **必须先装 Herdr 和 `herdr-core`（`hc`），再装 Loomr 和它的 Herdr mod。** 这两样 Loomr 都不自带：`hc` 让 agent 终端持续在线，Herdr 桌面应用承载 `loomr` mod。
 
-另外需要 macOS 或 Linux，以及至少一个 agent CLI：Claude Code（`claude`）、AGY（`agy`）、Codex（`codex`）或 Pi（`pi`），都可以当 Lead 或 worker。
+另外需要 macOS、Linux 或 Windows 10/11 x64（原生，无需 WSL），以及至少一个 agent CLI：Claude Code（`claude`）、AGY（`agy`）、Codex（`codex`）或 Pi（`pi`），都可以当 Lead 或 worker。
 
 **1. 先安装 Herdr 和 `hc`**
 
 - **Herdr 桌面应用：** 从 [herdr.dev](https://herdr.dev) 获取。
-- **`herdr-core`（`hc`）：** 运行下面的安装命令，再用 `hc --version` 确认能用。
+- **`herdr-core`（`hc`）：** 运行下面的 macOS/Linux 安装命令（Windows 从它的 [release 页面](https://github.com/herdrdev/herdr-core) 安装 Windows 版），再用 `hc --version` 确认能用。
 - **[Bun](https://bun.sh)：** 必需，用来编译 `loomr`。
 
 ```sh
@@ -89,11 +90,24 @@ curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 
 **2. 再安装 Loomr（CLI + Herdr mod）**
 
+macOS 或 Linux：
+
 ```sh
 cd ~ && git clone https://github.com/victorGPT/loomr.git && cd loomr && ./install.sh
 ```
 
-CLI 和 `loomr` mod 都在这一个仓库里。请克隆到 `~/loomr`：账本就在其中的 `.state/feed-v2.jsonl`。另外确认 `~/.local/bin` 在 `PATH` 里。
+Windows 10/11 x64（Windows PowerShell 5.1 或 PowerShell 7+，无需 WSL、Git Bash 或管理员权限）：
+
+```powershell
+cd $HOME
+git clone https://github.com/victorGPT/loomr.git loomr
+cd loomr
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`install.ps1` 用 Bun 编译 `bin\loomr.exe`，把 `loomr.exe`、`loom.exe`、`feed.exe` 装进 `%USERPROFILE%\.local\bin`，并写入 `%USERPROFILE%\.config\herdr-app\loomr\paths.json`，这样即使新终端还没刷新 `PATH`，Herdr 桌面应用也能找到 CLI。用 `.\install.ps1 -AddToPath` 把该目录加入用户 `PATH`，或按它打印的提示操作（不加 `-AddToPath` 时脚本只读 `PATH`；`-NoPathEdit` 连提示也不打印）。Windows 上 layout 和 theme 是**复制**进 `%USERPROFILE%\.config\herdr-app` 的（不是链接），所以 **`git pull` 之后要重新运行一次 `.\install.ps1`**，刷新复制过去的文件、`mods\loomr` junction 和聊天辅助程序。聊天辅助程序是原生 `flockbook-modfeed.exe`：`install.ps1` 用 Bun 编译 `cli\modfeed.js`，或设置了 `FLOCKBOOK_RELEASE_URL` 时下载并校验 SHA-256；离线时加 `-SkipModfeed`（或设置 `LOOMR_SKIP_MODFEED=1`）。`-HerdrAppHome <目录>`、`-BinDir <目录>`、`-ModSrc <目录>` 可覆盖默认位置。
+
+CLI 和 `loomr` mod 都在这一个仓库里。请克隆到 `~/loomr`（Windows 上是 `$HOME\loomr`）：账本就在其中的 `.state/feed-v2.jsonl`。另外确认 `~/.local/bin`（Windows 上是 `%USERPROFILE%\.local\bin`）在 `PATH` 里。
 
 **3. 在你的仓库里启动 Lead**（在 Herdr 终端中运行）
 
@@ -102,9 +116,11 @@ cd ~/your-repo
 loomr lead          # 自动使用已安装的 agent CLI；也可以指定：--agent claude|agy|codex|pi
 ```
 
+Windows PowerShell 里，只要 `%USERPROFILE%\.local\bin` 在 `PATH` 里，同样的命令也能直接运行。
+
 **4. 打开你的屏幕**
 
-- **桌面：** 把 Herdr 切到 `loomr` 布局。
+- **桌面：** 把 Herdr 切到 `loomr` 布局（Windows 上 `git pull` 后要重跑 `.\install.ps1`，更新复制过去的 `loomr.json` 布局和 theme）。
 - **手机、平板或另一台电脑：** 运行 `loomr serve`，打开 `http://127.0.0.1:4200`。要从其他设备经 Tailscale 访问，用 `loomr serve --host <tailnet IP>`，或保持 `127.0.0.1`，外面套一层 `tailscale serve`。没有登录：tailnet 就是访问边界。
 
 然后告诉 Lead 你想交付什么。
@@ -123,6 +139,20 @@ loomr lead          # 自动使用已安装的 agent CLI；也可以指定：--a
 - 缺少聊天辅助程序 `flockbook-modfeed` 时，从 [Flockbook release](https://github.com/minchenlee/flockbook/releases/latest) 下载，校验 SHA256 后装进 `~/.config/herdr-app/flockbook/bin`。只装这一个二进制，不装 Flockbook 的 mod、layout 或 theme。离线时运行 `LOOMR_SKIP_MODFEED=1 ./install.sh`；之后不带它重跑 `./install.sh`，Chat 才能读取 agent 会话。
 - 往 `~/.claude/settings.json` 添加 `loomr guard` 钩子。
 - `~/.claude/skills` 和 `~/.agents/skills` 存在时，把 `loomr` 与 `lead` 两个 skill 链接进去。
+
+可以重复运行；[卸载](#干净卸载零残留)会逐项撤销。
+
+</details>
+
+<details>
+<summary><b><code>install.ps1</code> 在 Windows 上会改动哪些东西</b></summary>
+
+- 编译 `bin\loomr.exe`，把 `loomr.exe`、`loom.exe`、`feed.exe` 装进 `%USERPROFILE%\.local\bin`，并记录在 `.loomr-bin-manifest.json`；不是 Loomr 装的二进制会拒绝覆盖。
+- 用 Bun 把 `flockbook-modfeed.exe` 编译进 `%USERPROFILE%\.config\herdr-app\flockbook\bin`（设置了 `FLOCKBOOK_RELEASE_URL` 时改为下载 Windows release 资产并校验 SHA-256），再写 `.loomr-installed` 标记。只装这一个二进制，不装 Flockbook 的 mod、layout 或 theme。
+- 把 `mods\loomr` 和所有 `mods\spec01-*` 作为目录 junction 链接进去（无需管理员权限；`spec01-kit\*.js` 会复制到各 mod 的 `kit\` 目录），装了 Flockbook 时运行 `mods\loomr-flockbook\patch.js`。
+- 把 `layouts\*.json` 和 `themes\*.json` 复制进 `%USERPROFILE%\.config\herdr-app`（Windows 上 layout/theme 是副本，`git pull` 后要重跑 `.\install.ps1`），记录到 `.loomr-manifest.json`，缺少 `layout:loomr` 时补进 `keys.json`。
+- 写入 `%USERPROFILE%\.config\herdr-app\loomr\paths.json`，让 Herdr GUI 在新终端刷新 `PATH` 之前也能找到 `loomr.exe`。
+- 往 `~/.claude/settings.json` 添加 `loomr guard` 钩子；`~/.claude/skills` 和 `~/.agents/skills` 存在时，把 `loomr`、`lead` 两个 skill 以 junction 链进去。
 
 可以重复运行；[卸载](#干净卸载零残留)会逐项撤销。
 
@@ -252,12 +282,22 @@ loomr verify --repo your-repo --head <sha> --cmd "bun test" --exit 0 --retire
 ./uninstall.sh --purge-state   # 另外删除 .state、bin/ 以及 Herdr 里 Loomr mod 的数据
 ```
 
+Windows 10/11 x64（PowerShell）：
+
+```powershell
+.\uninstall.ps1 -DryRun       # 列出将删除的每一项，不做任何改动
+.\uninstall.ps1               # 逐项撤销 install.ps1；保留 .state
+.\uninstall.ps1 -PurgeState   # 另外删除 .state、bin\ 以及 Herdr 里 Loomr mod 的数据
+```
+
 它只删 Loomr 加过的东西：指向 Loomr 仓库（或已链接的 `loomr` mod）的符号链接、带 Loomr 自有标记的 `loomr-flockbook` 副本、`loomr guard` 钩子、`keys.json` 里的两条条目，以及存在时的 `com.local.loomr-serve` launchd 服务。聊天辅助程序 `flockbook-modfeed` 只有是 Loomr 装的、且之后没再装过 Flockbook 本体时才会删除。**它从不碰 Herdr 自带的 mod（包括 Flockbook 自己的 `mods/flockbook`）或你的任何其他文件。** 认不出的东西一律打印 `keep` 并原样保留。如果你创建过 `~/.config/loomr/config.json`，它也会保留。
+
+在 Windows 上，`uninstall.ps1` 绝不递归穿过 junction：它用 `[System.IO.Directory]::Delete(path, false)` 只解开 Loomr 的 junction，目标检出原封不动；不指向 Loomr 检出（或 `loomr` mod）的 junction 会打印 `keep`。复制过去的 layout/theme 只有在 `.loomr-manifest.json` 中记录且 SHA-256 仍匹配时才删除，改过的文件保留。`flockbook-modfeed.exe` 只有存在 `.loomr-installed` 标记时才删除；如果 Flockbook 本体装了它（有 `flockbook\install.json`），二进制保留。`%USERPROFILE%\.local\bin` 里的 `loomr`/`loom`/`feed` 只在 `.loomr-bin-manifest.json` 记录时才删除；其他文件、Herdr 自带的 `mods\flockbook`、你的 layout/theme/`keys.json` 和 `~/.config/loomr/config.json` 全部保留。
 
 ## 基于与致谢
 
 - **[Herdr](https://herdr.dev) 与 [`herdr-core`（`hc`）](https://github.com/herdrdev/herdr-core)**：持久终端运行时和桌面宿主，Loomr 的实时 agent 会话和原生 `loomr` mod 都跑在上面。
-- **[Flockbook](https://github.com/minchenlee/flockbook)**，作者 Minchen Lee（MIT，见 [`mods/loomr/LICENSE`](mods/loomr/LICENSE)）：Loomr 原生 Herdr mod（`mods/loomr`）fork 自这个上游项目。`mods/loomr-flockbook` 是一份补丁，用你已安装的 Flockbook 构建出 Loomr 变体。Chat 还通过 Flockbook 的 `flockbook-modfeed` 辅助程序读取 agent 会话；缺少时由 `install.sh` 从 Flockbook 的 release 下载。
+- **[Flockbook](https://github.com/minchenlee/flockbook)**，作者 Minchen Lee（MIT，见 [`mods/loomr/LICENSE`](mods/loomr/LICENSE)）：Loomr 原生 Herdr mod（`mods/loomr`）fork 自这个上游项目。`mods/loomr-flockbook` 是一份补丁，用你已安装的 Flockbook 构建出 Loomr 变体。Chat 还通过 Flockbook 的 `flockbook-modfeed` 辅助程序读取 agent 会话；缺少时由 `install.sh` 从 Flockbook 的 release 下载（Windows 上由 `install.ps1` 用 Bun 编译原生 `flockbook-modfeed.exe`，或下载并校验 `FLOCKBOOK_RELEASE_URL` 指向的 Windows release 资产）。
 - **Loomr** 在此之上提供：只追加的线程账本（`feed-v2.jsonl`）、Lead/Worker 编排协议与 CLI、单 Lead 守卫、手机与 Web 工作台，以及 `scripts/harness.sh` 的 Golden Path 契约。
 
 ---
