@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   loadFeed, pendingOf, streamOf, streamCards, splitActiveCards, ACTIVE_WINDOW_MS, taskStatus, eventBodyText, evidenceUrl, isNoiseEvent, latestEventOf, historySlice, HISTORY_PAGE, HISTORY_STEP,
   deliverableGroups, GROUP_ROWS, RECENT_WINDOW_MS, STALLED_WINDOW_MS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
@@ -16,9 +17,10 @@ import {
   cardStatus, isCompactGroup, compactRow, COMPACT_GROUPS, terminalBlocked, rowTerminal, pastWorker, verifiedMark,
 } from "../mods/spec01-panel/panel.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
-import { fake, reset } from "./loomr/stub/herdr.mjs";
+import { fake, log, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
+import { agent, space } from "./loomr/fixtures.mjs";
 
 const snap = (thread, status, extra = {}) => ({ thread, status, repo: "r", title: thread + " title", updated: "2026-12-07T00:00:00Z", events: 1, terminal: null, needs: [], needs_open: [], ...extra });
 const ev = (id, role, kind, extra = {}) => ({ id, ts: "2026-12-07T00:00:00Z", role, kind, terminal: null, body: id + " body", evidence: null, assignee: null, ...extra });
@@ -120,12 +122,12 @@ test("badge click focuses the pane showing the terminal, else the agent, else pe
   ]);
 });
 
-test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", async () => {
+test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", { skip: process.platform === "win32" && "real feed CLI is POSIX-only in this branch" }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.jsonl"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/feed.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/feed.js", import.meta.url));
   const feed = async (args) => {
-    const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { code, stdout, stderr };
   };
@@ -192,12 +194,12 @@ test("a blocked card's options are its answers, the recommended one marked; a cl
   assert.deepEqual(calls, [["send", "--raw", "t9", "B"], ["reply", "b", "--kind", "reply", "--role", "human", "B"]]);
 });
 
-test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", async () => {
+test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", { skip: process.platform === "win32" && "real feed CLI is POSIX-only in this branch" }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-opt-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.jsonl"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/feed.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/feed.js", import.meta.url));
   const feed = async (args) => {
-    const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { code, stdout, stderr };
   };
@@ -513,7 +515,7 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
 test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-pick-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
     cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
     const { default: Panel } = await import(join(dir, "main.js"));
@@ -566,7 +568,7 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
 
 const herdrApp = Bun.which("herdr-app");
 test("herdr-app check materializes spec01-panel across clean/dark/light/spec01 skins and pending, okr, stream tabs", { skip: !herdrApp && "no herdr-app", timeout: 60_000 }, async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-check-"));
   try {
     const panelDir = join(dir, "spec01-panel");
@@ -1042,7 +1044,7 @@ test("Spec01Panel source: non-Active cards render foldedRow until unfolded, a cl
 });
 
 test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; blocked and idle keep their own ink", async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
   try {
     cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
@@ -1112,7 +1114,7 @@ test("pastWorker: the dead terminal, else the worker's name, never the Lead's or
 test("an unfolded verified card on every skin: the footer names the past worker in plain text, no ✓, and ▴ folds it back", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-fold-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("/kit") });
     cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
     const { default: Panel } = await import(join(dir, "main.js"));
@@ -1159,4 +1161,97 @@ test("Threads: only Active opens by default; Recent folds to one header row like
   const FOLDED = web.match(/^const FOLDED = (\[[^\n]*\]);/m)?.[1];
   assert.deepEqual(JSON.parse(FOLDED).map(([k]) => k), ["recent", "stalled", "snoozed", "archived", "queued"]);
   assert.ok(!web.includes('{section("recent", "Recent")}'), "web no longer opens Recent at the top");
+});
+
+
+async function loadPanelModule() {
+  const dir = await mkdtemp(join(tmpdir(), "spec01-panel-win-"));
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  cpSync(join(root, "mods/spec01-panel"), dir, { recursive: true, filter: (p) => !p.includes("\\kit") && !p.includes("/kit") });
+  cpSync(join(root, "mods/spec01-kit"), join(dir, "kit"), { recursive: true });
+  const mod = await import(join(dir, "main.js"));
+  return { dir, ...mod };
+}
+
+test("Windows frameless window controls: panel header when visible, chat header strip when panel hidden", async () => {
+  const { dir, default: Panel } = await loadPanelModule();
+  try {
+    reset();
+    const layoutWith = (hidden) => ({ id: "root", type: "row", children: [
+      { id: "sidebar", type: "column", hidden: false, children: [{ id: "side", type: "block", window_drag: true, content: { mod: "loomr", props: { view: "side" } } }] },
+      { id: "work", type: "column", children: [{ id: "screen", type: "stack", active: "chat", children: [{ id: "chat", type: "block", window_drag: true, content: { mod: "loomr", props: { view: "chat" } } }] }] },
+      { id: "panel", type: "block", window_drag: true, hidden, content: { mod: "spec01-panel", props: {} } },
+    ] });
+    const win = { platform: "windows", titlebar: "none", buttons: true, maximized: false, fullscreen: false, active: true, visible: true };
+    fake.window = win; fake.layout = layoutWith(false); fake.props = { skin: "linear-light" };
+    fake.exec = (_c, args) => (args[0] === "ls" ? { code: 0, stdout: "[]", stderr: "" } : { code: 0, stdout: "", stderr: "" });
+    const cx = fakeCx();
+    const panel = new Panel(); panel.init({}, cx); await cx.settle();
+    const pEl = panel.render();
+    assert.ok(byId(pEl, "window-controls"), "panel visible: controls live in the panel header");
+    log.run.length = 0;
+    let stops = 0; const clickCx = { ...cx, stop_propagation() { stops++; } };
+    byId(pEl, "win-min")._h.on_click({}, clickCx);
+    byId(pEl, "win-max")._h.on_click({}, clickCx);
+    byId(pEl, "win-close")._h.on_click({}, clickCx);
+    byId(pEl, "win-min")._h.on_mouse_down({}, clickCx);
+    assert.deepEqual(log.run.map(([c]) => c), ["window.minimize", "window.maximize", "window.close"]);
+    assert.equal(stops, 4, "controls stop propagation so dragging never fights the buttons");
+    assert.equal(byId(pEl, "win-max")._a.tooltip, "Maximize");
+    win.maximized = true;
+    assert.equal(byId(panel.render(), "win-max")._a.tooltip, "Restore");
+
+    // Chat draws no controls while the panel header holds them.
+    fake.spaces = [space()]; fake.agents = [agent("t1", "idle")];
+    const feedAns = (cmd) => ({ code: 0, stdout: [
+      { type: "header", protocol: 1, command: cmd },
+      ...(cmd === "feed" ? [{ type: "log", agent: "claude", path: "/logs/a.jsonl", start: 0, size: 1, cursor: "c1", model: null }, { type: "splice", at: 0, count: 0 }] : []),
+      { type: "end", ok: true },
+    ].map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
+    fake.exec = (_c, args) => feedAns(args[0]);
+    const { ChatView } = await import("../mods/loomr/chat.js");
+    const chatCx = fakeCx(); const v = new ChatView(chatCx); await chatCx.settle();
+    assert.equal(byId(v.render(chatCx), "window-controls"), null, "panel visible: chat has no duplicate controls");
+
+    // Panel hidden: the chat's top-right header strip carries them; panel itself draws none.
+    fake.layout = layoutWith(true);
+    const hiddenTree = v.render(chatCx);
+    assert.ok(byId(hiddenTree, "chat-head") && byId(hiddenTree, "window-controls"), "panel hidden: chat header strip has controls");
+    assert.equal(byId(panel.render(), "window-controls"), null);
+    log.run.length = 0;
+    byId(hiddenTree, "win-max")._h.on_click({}, clickCx);
+    assert.deepEqual(log.run.map(([c]) => c), ["window.maximize"]);
+    // Without native buttons (macOS traffic lights) no controls are drawn.
+    win.buttons = false;
+    assert.equal(byId(v.render(chatCx), "window-controls"), null);
+    assert.equal(byId(panel.render(), "window-controls"), null);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("Spec01Panel main on Windows resolves paths.json for feed/open/snooze and uses open_url for links", async () => {
+  const { dir, default: Panel } = await loadPanelModule();
+  try {
+    reset();
+    fake.window = { platform: "windows", titlebar: "none", buttons: false, maximized: false, fullscreen: false, active: true, visible: true };
+    fake.appHome = "C:\\Users\\me\\AppData\\Roaming\\herdr-app"; fake.home = "C:\\Users\\me";
+    const paths = "C:\\Users\\me\\AppData\\Roaming\\herdr-app\\loomr\\paths.json";
+    fake.readText = (p) => (p === paths ? JSON.stringify({ loomr: "C:\\bin\\loomr.exe", state: "C:\\state\\loomr" }) : null);
+    const execs = [];
+    fake.exec = (cmd, args) => { execs.push([cmd, args]); return args[0] === "ls" ? { code: 0, stdout: "[]", stderr: "" } : { code: 0, stdout: "", stderr: "" }; };
+    fake.props = { skin: "spec01" };
+    const cx = fakeCx(); const panel = new Panel(); panel.init({}, cx); await cx.settle();
+    assert.ok(execs.some(([cmd, args]) => cmd === "C:\\bin\\loomr.exe" && args[0] === "ls"), JSON.stringify(execs));
+    execs.length = 0;
+    const urls = []; cx.open_url = (u) => urls.push(u);
+    panel.openArtifact("https://example.com/a", cx);
+    assert.deepEqual(urls, ["https://example.com/a"]);
+    assert.equal(execs.length, 0);
+    panel.openArtifact("C:\\Users\\me\\docs\\a.html", cx); await cx.settle();
+    assert.deepEqual(execs, [["C:\\bin\\loomr.exe", ["open", "--kind", "doc", "--path", "C:\\Users\\me\\docs\\a.html"]]]);
+    panel.openArtifact("~/docs/b.md", cx); await cx.settle();
+    assert.ok(execs.some(([cmd, args]) => cmd === "C:\\bin\\loomr.exe" && args.includes("C:\\Users\\me\\docs\\b.md")), JSON.stringify(execs));
+    log.writes.length = 0;
+    panel.saveSnooze({ T1: Date.now() + 60000 }, cx); await cx.settle();
+    assert.ok(log.writes.some(([p]) => p === "C:\\state\\loomr\\snooze.json"), JSON.stringify(log.writes));
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

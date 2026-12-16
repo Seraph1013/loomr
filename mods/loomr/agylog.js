@@ -65,9 +65,11 @@ const PLACES = { hc: (home) => [`${home}/.local/bin/hc`, "/opt/homebrew/bin/hc",
 // folders, of which only a person's conversation starts with a USER_EXPLICIT step (a subagent's starts with a SYSTEM one).
 // Of several, the log written last. A terminal on another machine (`m/t7`) has its log there: null.
 // `exec(argv)` resolves { code, stdout }.
+const isWinPath = (p) => /^[A-Za-z]:/.test(String(p ?? "")) || String(p ?? "").includes("\\");
 export async function findAgyLog({ terminal, home, exec }) {
   try {
-    if (terminal.includes("/")) return null;
+    // Windows has no lsof/ls/head; the native sidecar handles AGY discovery itself.
+    if (isWinPath(home) || terminal.includes("/")) return null;
     // `ok`: whether an answer is one; else the program is tried where it may also be.
     const out = async ([cmd, ...args], ok = () => true) => {
       for (const bin of [cmd, ...(PLACES[cmd]?.(home) ?? [])]) {

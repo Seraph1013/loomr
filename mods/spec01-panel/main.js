@@ -1,14 +1,14 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile } from "herdr";
+import { exec, home, appHome, layout, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile } from "herdr";
 import { INK, skin, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove } from "./kit/tokens.js";
 import {
-  feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
-  snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine,
+  isWinPath, feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
+  parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine,
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, statusLed,
   blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt, okrTab, okrSummary,
-  looseLine, okrState, okrEmpty, openTarget, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker,
+  looseLine, okrState, okrEmpty, openTarget, hrefOf, pinText, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker,
 } from "./panel.js";
 
 const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
@@ -22,11 +22,40 @@ const subtleRule = () => alpha(INK.hair, "70");
 const tinted = () => INK.blocked !== INK.foreground;
 const softFill = () => (INK.surfaceSubtle === INK.chrome ? INK.surface : INK.surfaceSubtle);
 const stop = (fn) => (_e, cx) => { cx.stop_propagation(); fn(cx); };
-const stopOnly = (_e, cx) => cx.stop_propagation();
+const stopOnly = (_e, cx) => cx?.stop_propagation?.();
 const txt = (t, sz = 11.5, c = INK.dim) => div().flex_none().text_size(sz).text_color(c).child(t);
 const dot = (sz = 11.5) => txt("·", sz);
 const flexCenter = () => div().flex_none().flex().items_center().justify_center();
 const divided = (items, render) => items.flatMap((x, i) => (i ? [div().mx(18).h(1).flex_none().bg(subtleRule()), render(x, false)] : [render(x, true)]));
+
+// Window controls for frameless Windows/Linux windows (titlebar "none"): the rightmost visible header draws them.
+export function windowControls(t, w = window()) {
+  if (w?.buttons !== true) return null;
+  const btn = (id, glyph, tip, cmd) => div().id(id).flex_none().size(28).flex().items_center().justify_center().rounded(7)
+    .cursor_pointer().text_size(13).text_color(t.muted).tooltip(tip).accessibility_label(tip)
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_mouse_down("left", stopOnly)
+    .on_click((_e, cx) => { cx?.stop_propagation?.(); run(cmd); })
+    .child(glyph);
+  return h_flex().id("window-controls").flex_none().items_center().gap(2)
+    .child(btn("win-min", "\u2013", "Minimize", "window.minimize"))
+    .child(btn("win-max", w.maximized ? "\u2750" : "\u25a1", w.maximized ? "Restore" : "Maximize", "window.maximize"))
+    .child(btn("win-close", "\u00d7", "Close", "window.close"));
+}
+// Whether the panel block is hidden in the live layout tree (frameless controls then belong to the chat header).
+function panelHidden() {
+  const root = layout();
+  let found = null;
+  const walk = (n) => {
+    if (found || !n || typeof n !== "object") return;
+    if (n.id === "panel" || (n.type === "block" && n.content?.mod === "spec01-panel")) { found = n; return; }
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(root);
+  return Boolean(found?.hidden);
+}
+const pathsFile = (h) => `${String(h ?? "").replace(/[\\/]+$/, "")}${isWinPath(h) ? "\\" : "/"}loomr${isWinPath(h) ? "\\" : "/"}paths.json`;
+const stateFile = (state, homeDir) => `${String(state ?? "").replace(/[\\/]+$/, "")}${isWinPath(state) || isWinPath(homeDir) ? "\\" : "/"}snooze.json`;
 
 export default class Spec01Panel extends View {
   init(_props, cx) {
@@ -51,8 +80,9 @@ export default class Spec01Panel extends View {
       }
     });
     cx.spawn(async (cx) => {
+      const { state } = await this.pathsFor();
       for (;;) {
-        const ch = await watchFolder(stateDir(home()));
+        const ch = await watchFolder(state);
         if (!ch?.length) return;
         const onlySnooze = ch.every((p) => String(p).endsWith("snooze.json"));
         if (ch.some((p) => String(p).endsWith("snooze.json"))) this.loadSnooze(cx);
@@ -61,12 +91,36 @@ export default class Spec01Panel extends View {
     });
   }
 
-  feed(args) { return exec(feedBin(home()), args); }
+  // Resolves the CLI and state folder: <appHome>/loomr/paths.json when installed there (stale GUI PATH / checkout
+  // outside ~/loomr), else the defaults derived from the user's home.
+  pathsFor() {
+    const app = appHome(), h = home(), key = `${app}\u0000${h}`;
+    if (this.pathsKey !== key || !this.pathsPromise) {
+      this.pathsKey = key;
+      this.pathsPromise = (async () => {
+        let j = null;
+        try {
+          const raw = await readTextFile(pathsFile(app));
+          if (raw) j = JSON.parse(raw);
+        } catch {}
+        return {
+          bin: typeof j?.loomr === "string" && j.loomr ? j.loomr : feedBin(h),
+          state: typeof j?.state === "string" && j.state ? j.state : stateDir(h),
+        };
+      })();
+    }
+    return this.pathsPromise;
+  }
+
+  async feed(args) { const { bin } = await this.pathsFor(); return exec(bin, args); }
 
   loadSnooze(cx) {
     cx.spawn(async (cx) => {
       let raw = null;
-      try { raw = await readTextFile(snoozeFile(home())); } catch { raw = null; }
+      try {
+        const { state } = await this.pathsFor();
+        raw = await readTextFile(stateFile(state, home()));
+      } catch { raw = null; }
       if (this.snoozeLoaded && raw === this.snoozeRaw) return;
       this.snoozeRaw = raw; this.snoozeLoaded = true;
       const now = Date.now(), pruned = pruneSnooze(parseSnooze(raw), now);
@@ -87,8 +141,10 @@ export default class Spec01Panel extends View {
     if (toast) this.receipt = receiptOf(true, toast);
     cx.notify();
     if (checking()) return;
-    const path = snoozeFile(home()), text = JSON.stringify(cleanMap) + "\n";
+    const text = JSON.stringify(cleanMap) + "\n";
     cx.spawn(async (cx) => {
+      const { state } = await this.pathsFor();
+      const path = stateFile(state, home());
       try { await writeTextFile(path, text, this.snoozeRaw ?? null); this.snoozeRaw = text; }
       catch {
         try { const cur = await readTextFile(path); await writeTextFile(path, text, cur ?? null); this.snoozeRaw = text; }
@@ -225,7 +281,28 @@ export default class Spec01Panel extends View {
   openArtifact(url, cx) {
     const target = openTarget(url, home());
     this.receipt = target ? receiptOf(true, "Opened → " + target) : receiptOf(false, "Can't open · " + url); cx.notify();
-    if (target) cx.spawn(async (cx) => { if ((await exec("open", [target]))?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); } });
+    if (!target) return;
+    const platform = window()?.platform ?? (isWinPath(target) ? "windows" : "macos");
+    if (hrefOf(target)) {
+      if (typeof cx?.open_url === "function") { cx.open_url(target); return; }
+      if (platform === "windows") return;
+      cx.spawn(async (cx) => { if ((await exec(platform === "macos" ? "open" : "xdg-open", [target]))?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); } });
+      return;
+    }
+    if (platform === "windows") {
+      cx.spawn(async (cx) => {
+        const { bin } = await this.pathsFor();
+        let r = null;
+        try { r = await exec(bin, ["open", "--kind", "doc", "--path", target]); } catch { r = null; }
+        if (r?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); }
+      });
+      return;
+    }
+    cx.spawn(async (cx) => {
+      let r = null;
+      try { r = await exec(platform === "macos" ? "open" : "xdg-open", [target]); } catch { r = null; }
+      if (r?.code) { this.receipt = receiptOf(false, "Open failed · " + target); cx.notify(); }
+    });
   }
   copyArtifact(url, cx) { cx?.write_to_clipboard?.(url); this.receipt = receiptOf(true, "Copied → " + clip(url, 48)); cx.notify(); }
   focus(terminal, cx) { run(...focusCommand(terminal, { agents: agents(), panes: panes() })); this.receipt = receiptOf(true, "Focused → " + terminal); cx.notify(); }
@@ -691,9 +768,10 @@ export default class Spec01Panel extends View {
       this.viewCache = { key: vkey, chips, threads, view, pending };
     }
     const { chips, threads, view, pending } = this.viewCache, notice = this.error ? { ok: false, text: "Feed read failed · " + this.error } : liveReceipt(this.receipt, now);
+    const controls = panelHidden() ? null : windowControls(INK);
     const head = clean
-      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "Inbox", pending, pending > 0)).child(this.cleanTab("stream", "Threads")).child(div().flex_1()).child(this.scopeControl())
-      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", "Threads", INK.working))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
+      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).child(this.cleanTab("pending", "Inbox", pending, pending > 0)).child(this.cleanTab("stream", "Threads")).child(div().flex_1()).child(this.scopeControl()).when(Boolean(controls), (el) => el.child(controls))
+      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", "Threads", INK.working))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`)).when(Boolean(controls), (el) => el.child(controls));
     return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
       .child(head)
       .when(clean && this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))

@@ -39,7 +39,10 @@ export function shownIndexOf(shown, id) {
 
 export const LEAD = "LEAD";
 export const bare = (address) => String(address ?? "").replace(/^hc:/, "");
-const SHELLS = new Set(["zsh", "bash", "sh", "fish", "nu", "pwsh", "tmux"]);
+// Agent names may be full executable paths (Windows: C:\\...\\pwsh.exe); normalize basename and suffix.
+const shellKey = (s) => String(s ?? "").trim().split(/[\\/]/).pop().toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/i, "");
+const SHELLS = new Set(["zsh", "bash", "sh", "fish", "nu", "pwsh", "powershell", "tmux", "cmd", "conhost", "wsl", "wt", "shell"]);
+export const isShellAgent = (name) => SHELLS.has(shellKey(name));
 // The real Leads, the same rule as the web rail's leadsOf: a live top-level agent that is guarded (its address or its
 // name) or has a live worker (an agent, not a shell) right under it. One alone in its space is a plain session.
 export function orchestrators(agents = [], terms = [], guarded = new Set()) {
@@ -47,7 +50,7 @@ export function orchestrators(agents = [], terms = [], guarded = new Set()) {
   for (const k of terms) {
     const id = bare(k.address);
     term.set(id, k);
-    const worker = k.agent ? !SHELLS.has(k.agent) : known.has(id);
+    const worker = k.agent ? !isShellAgent(k.agent) : known.has(id);
     if (k.parent && worker && (k.state ?? "live") === "live") busy.add(bare(k.parent));
   }
   return new Set(ids.filter((id) => {
@@ -103,7 +106,7 @@ const termName = (k) => (k?.name && (bare(k.name) === bare(k.address) || /^(hc:)
 export function agentTitle(a, k, { orchestrator = false, space = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [termName(k), a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
-    ?? realName(String(k?.cwd ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
+    ?? realName(String(k?.cwd ?? "").split(/[\\/]/).filter(Boolean).pop(), [...prog, space ?? a?.space_name])
     ?? (orchestrator ? LEAD : a?.program?.name ?? a?.app ?? "Agent");
 }
 
@@ -192,7 +195,7 @@ export function buriedNeeds(needs, shown) {
   return new Set([...needs.values()].flatMap((keys) => [...keys]).filter((k) => !seen.has(k))).size;
 }
 // A row that runs no agent (a shell, a plain program): Lead mode leaves it out, as the web rail does.
-export const shellLike = (agent, term) => { const app = term?.agent ?? agent?.program?.key; return app ? SHELLS.has(app) : !agent; };
+export const shellLike = (agent, term) => { const app = term?.agent ?? agent?.program?.key; return app ? isShellAgent(app) : !agent; };
 
 // A terminal address's short form ("hc:t2qm" → "t2qm").
 export const shortAddr = (address) => bare(address).split(/[:/]/).filter(Boolean).pop() ?? "";

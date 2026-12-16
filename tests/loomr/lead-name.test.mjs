@@ -29,8 +29,8 @@ const rowText = (el, n) => textOf(byId(el, "side-tab-a" + n));
 const click = (el, id, e = {}) => byId(el, id)._h.on_click(e, { ...fakeCx(), stop_propagation() {} });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 // The CLI and the markers on disk: a rename answers `cli`, a marker read gives `disk`.
-const answers = (cli, disk = "") => { fake.exec = (cmd) => (cmd === "loomr" ? cli : { code: 0, stdout: disk, stderr: "" }); };
-const renames = () => log.exec.filter(([cmd]) => cmd === "loomr").map(([, args]) => args);
+const answers = (cli, disk = "") => { fake.exec = (cmd, args) => (cmd === "loomr" ? (args[0] === "guard" ? { code: 2, stdout: "", stderr: "" } : cli) : { code: 0, stdout: disk, stderr: "" }); };
+const renames = () => log.exec.filter(([cmd, args]) => cmd === "loomr" && args[0] === "lead").map(([, args]) => args);
 
 test("readMarkers: a guarded terminal, its name, and a name-only marker that never guards", () => {
   const { ids, names } = readMarkers([

@@ -6,6 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
 import { agents, panes, exec, hc, window } from "herdr";
+import * as herdr from "herdr";
 import { icon, SPIN_MS, revealTerminal } from "./state.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
@@ -47,12 +48,19 @@ export function tagsFor(agent, status) {
     .map((t) => ({ kind: t.kind, text: t.text, warn: Boolean(t.warn) }));
 }
 
-// The "+" button opens the macOS file dialog through osascript (a mod has no file picker of its own), so it
-// shows on macOS only. Elsewhere, drop files on the chat or paste an image.
-export const canPick = () => (window()?.platform ?? "macos") === "macos";
+// The "+" button opens Herdr's native file picker where the app has one (all platforms), else macOS's osascript dialog.
+export const canPick = () => typeof herdr.pickFiles === "function" || (window()?.platform ?? "macos") === "macos";
 
-// The macOS file dialog, through osascript. exec stops after 30 s.
+// The file dialog: Herdr's native picker when available, else osascript on macOS (exec stops after 30 s).
 export async function chooseFiles() {
+  if (typeof herdr.pickFiles === "function") {
+    try {
+      const picked = await herdr.pickFiles({ prompt: "Attach files", multiple: true });
+      return { files: Array.isArray(picked) ? picked.filter((p) => typeof p === "string" && p) : [], error: null };
+    } catch {
+      return { files: [], error: "The file dialog did not open. Drop the files on the chat instead." };
+    }
+  }
   const script = ['set l to choose file with prompt "Attach files" with multiple selections allowed',
     'set o to ""', "repeat with f in l", "set o to o & POSIX path of f & linefeed", "end repeat", "return o"];
   try {
@@ -64,11 +72,15 @@ export async function chooseFiles() {
   }
 }
 
-const base = (p) => p.split("/").pop();
+const isWinPath = (p) => /^[A-Za-z]:/.test(p) || p.includes("\\");
+export const base = (p) => String(p ?? "").split(/[\\/]/).pop();
 
-// A path as the agent reads it: in single quotes when it has a space or a shell character.
+// A path as the agent reads it: shell-safe paths stay bare; POSIX uses single quotes, Windows paths
+// (backslash or drive letter) use double quotes so single quotes in folder names stay literal.
 export function quoted(path) {
-  return /^[A-Za-z0-9_\/.,:@%+=~-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
+  const p = String(path ?? "");
+  if (isWinPath(p)) return /^[A-Za-z0-9_\\\/.,:@%+=~-]+$/.test(p) ? p : '"' + p.replace(/"/g, '\\"') + '"';
+  return /^[A-Za-z0-9_\/.,:@%+=~-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'";
 }
 
 // The text to send: the typed text, then each attached file's path. The sidecar's `send --file`

@@ -26,6 +26,8 @@ import { KEY_JUMP, KEY_INPUT_H, term } from "./resources.js";
 import { openViewer } from "./viewer.js";
 import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./pure.js";
 import { pureOn, sideHidden, sideButton } from "./loomr.js";
+import { windowControls, panelHidden } from "./window.js";
+export { windowControls } from "./window.js";
 // The key of a split row's second list item (ChatView.reveal): the row's id and this.
 const PART2 = "~part2";
 
@@ -735,6 +737,7 @@ export class ChatView {
     // not list rows (no guessed height, and their buttons can be clicked); a row that came takes its receipt away.
     if (f) this.composer.reconcile(f.address, liveRows(f));
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
+    const controls = panelHidden() ? windowControls(t) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
       .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
@@ -742,8 +745,9 @@ export class ChatView {
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       // Another agent's chat fades in; a new card fades in and rises into place.
       // No press stop on the content: an ancestor's stop_propagation on the left press makes TextView text
-      // unselectable (Herdr 0.1.13 to 0.1.16 at least). No stop is needed: the block has no window_drag, only
-      // the top bar above the screens moves the window.
+      // unselectable (Herdr 0.1.13 to 0.1.16 at least). The chat block carries window_drag in the layout; its
+      // buttons and interactive children stop the press themselves.
+      .when(Boolean(controls), (el) => el.child(h_flex().id("chat-head").flex_none().w_full().h(36).px(12).items_center().justify_end().child(controls)))
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
       .child(v_flex().flex_1().min_h(0)
         .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col())

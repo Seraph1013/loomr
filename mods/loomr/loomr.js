@@ -1,7 +1,9 @@
 // Native Loomr integration: Lead detection and names, vertical sidebar tabs & tools, composer quote bridge, and local skills.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, setShared, terminals, agents, spaces, openOverlay, exec, checking, run } from "herdr";
+import { shared, setShared, terminals, agents, spaces, openOverlay, exec, checking, run, appHome } from "herdr";
+import { isWindows, loomrBin } from "./platform.js";
+export { isWindows, isAbsPath, joinPath, stripExtended, loomrBin, forgetLoomrBin } from "./platform.js";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, openTerminal, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar } from "./state.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
@@ -17,14 +19,21 @@ const GUARD_SH = 'd="${FEED_FILE:+$(dirname "$FEED_FILE")}"; awk \'FNR == 1 { f 
 const NO_MARKS = { at: 0, ids: [], names: {} };
 let reading = 0;
 // Reads the markers now; an answer that a later read or a rename overtook is dropped.
-function readGuard(g) {
+// The CLI owns the marker sweep; POSIX falls back to the old sh/awk sweep only when it does not answer.
+async function readGuard(g) {
   const turn = ++reading;
   setShared(KEY_GUARDED, { at: Date.now(), ids: g?.ids ?? [], names: g?.names ?? {} });
-  return exec("sh", ["-c", GUARD_SH], { timeout: 3000 }).then((r) => {
-    if (turn !== reading) return;
-    const { ids, names } = readMarkers(r.stdout);
+  try {
+    let r = null;
+    try { r = await exec(await loomrBin(), ["guard", "markers"], { timeout: 3000 }); } catch { r = null; }
+    let text = r?.code === 0 ? r.stdout : null;
+    if (text == null && !isWindows(appHome())) {
+      try { const sh = await exec("sh", ["-c", GUARD_SH], { timeout: 3000 }); if (sh?.code === 0) text = sh.stdout; } catch {}
+    }
+    if (turn !== reading || text == null) return;
+    const { ids, names } = readMarkers(text);
     setShared(KEY_GUARDED, { at: Date.now(), ids: [...ids], names });
-  }, () => {});
+  } catch { /* keep the previous markers */ }
 }
 function guarded() {
   const g = shared(KEY_GUARDED);
@@ -36,7 +45,7 @@ function guarded() {
 // null when saved, else why not.
 export async function renameLead(id, name) {
   let r;
-  try { r = await exec("loomr", ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
+  try { r = await exec(await loomrBin(), ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
   if (r?.code !== 0) return String(r?.stderr || r?.stdout || "loomr did not answer").trim().split("\n")[0];
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};
@@ -270,7 +279,7 @@ export function watchComposerQuote(composer, cx) {
 // Every local Skill for a folder, from `loomr skills`; [] when it is missing or fails.
 export async function skillList(cwd) {
   try {
-    const r = await exec("loomr", ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
+    const r = await exec(await loomrBin(), ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
     const j = JSON.parse(r.stdout);
     return j.ok ? j.skills : [];
   } catch { return []; }
