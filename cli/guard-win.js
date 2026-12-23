@@ -19,7 +19,7 @@ export function spellings(path) {
 }
 export const under = (path, dir) => path.startsWith(dir.endsWith("\\") ? dir : dir + "\\");
 
-const HERE = /@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g, HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)(?:\n[ \t]*\2(?=\n|$)|$)/g;
+const HERE = /@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g, HEREDOC = /(?<!<)<<(?!<)-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)(?:\n[ \t]*\2(?=\n|$)|$)/g;
 
 export function commandsIn(command, dialect) {
   const docs = [], hold = (body) => { docs.push(body); return " \u0002" + (docs.length - 1) + " "; };
@@ -91,9 +91,9 @@ const KIND = Object.fromEntries(Object.entries({
   copy: "copy-item cpi cp copy xcopy robocopy install ln rsync", shell: "sh bash zsh dash ksh", ps: "powershell pwsh",
   code: "sed gsed python python3 py pypy pypy3 node bun deno ruby perl php", iex: "iex invoke-expression", eval: "eval",
 }).flatMap(([k, v]) => v.split(" ").map((n) => [n, k])));
-const PARAMS = { path: "path", literalpath: "path", lp: "path", pspath: "path", filepath: "path", destination: "dest", newname: "dest", name: "name", force: null, recurse: null, value: "skip", itemtype: "skip", type: "skip", encoding: "skip", filter: "skip", include: "skip", exclude: "skip", stream: "skip", width: "skip", inputobject: "skip", erroraction: "skip", ea: "skip", delimiter: "skip", variable: "skip" };
+const PARAMS = { path: "path", literalpath: "path", lp: "path", pspath: "path", filepath: "path", destinationpath: "dest", outfile: "out", destination: "dest", newname: "dest", name: "name", force: null, recurse: null, value: "skip", itemtype: "skip", type: "skip", encoding: "skip", filter: "skip", include: "skip", exclude: "skip", stream: "skip", width: "skip", inputobject: "skip", erroraction: "skip", ea: "skip", delimiter: "skip", variable: "skip" };
 function split(args, dialect) {
-  const r = { pos: [], path: [], dest: [], name: [], skip: [] };
+  const r = { pos: [], path: [], dest: [], name: [], skip: [], out: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i], p = dialect === "ps" ? /^-([a-z]+)(?::(.*))?$/i.exec(a) : null;
     if (p) {
@@ -176,6 +176,37 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
       if (!literals.some((q) => /\.\w{1,6}$/.test(q))) opaque("an inline script that writes a file it does not name");
     }
 
+    const leaf = (url) => basename(plain(fill(url, dir)).replace(/[?#].*$/, "").replace(/\/+$/, ""));
+    function download(prog, args, p) {
+      if (prog === "start-bitstransfer" && !p.dest.length) p.dest.push(...p.pos.slice(1, 2));
+      if (p.out.length || p.dest.length) { for (const f of p.out) file(f, prog); if (p.dest.length) into(p.dest[0], [leaf(p.pos[0] ?? "")], prog); return; }
+      if (!/^(?:curl|wget)$/.test(prog)) return;
+      const wget = prog === "wget", urls = args.filter((a) => /^[a-z]+:\/\//i.test(a));
+      let to = null, at = ".", own = wget && !args.some((a) => /^(?:--spider|-V|--version|-h|--help)$/.test(a));
+      args.forEach((a, i) => {
+        const long = /^--(output|output-document|output-dir|directory-prefix)(?:=(.*))?$/.exec(a), short = (wget ? /^-[a-zA-Z]*?([OP])(.*)$/ : /^-[a-zA-Z#]*?(o)(.*)$/).exec(a);
+        const key = long?.[1] ?? { o: "output", O: "output-document", P: "directory-prefix" }[short?.[1]], value = long ? long[2] ?? args[i + 1] : short?.[2] || args[i + 1];
+        if (key && a[0] === "-") { if (/^output(?:-document)?$/.test(key)) to = value ?? ""; else at = value ?? "."; }
+        else if (!wget && /^(?:-[a-zA-Z#]*O[a-zA-Z]*|--remote-name(?:-all)?)$/.test(a)) own = true;
+      });
+      const beside = plain(fill(at, dir));
+      if (to !== null) file(at === "." ? to : join(beside, plain(fill(to, dir))).replaceAll("$", LITERAL), prog);
+      else if (own) for (const u of urls) file(join(beside, leaf(u)).replaceAll("$", LITERAL), prog);
+    }
+    function unpack(prog, args, p) {
+      let to = null;
+      if (prog === "expand-archive") to = p.dest[0] ?? p.pos[p.path.length ? 0 : 1] ?? ".";
+      else if (prog === "unzip") { if (!args.some((a) => /^-[a-zA-Z]*[lptvzZ]/.test(a))) to = args[args.indexOf("-d") + 1 || args.length] ?? "."; }
+      else if (/tar$/.test(prog)) {
+        const pull = args.some((a, i) => /^--(?:extract|get)$/.test(a) || (/^-?[a-zA-Z]*x[a-zA-Z]*$/.test(a) && (i === 0 || a[0] === "-"))), at = args.findIndex((a) => /^(?:-C|--directory)$/.test(a));
+        if (pull && !args.some((a) => /^(?:-[a-zA-Z]*O[a-zA-Z]*|--to-stdout)$/.test(a))) to = args.find((a) => a.startsWith("--directory="))?.slice(12) ?? (at < 0 ? "." : args[at + 1] ?? ".");
+      } else if (/^[ex]$/.test(args[0] ?? "") && !args.includes("-so")) to = args.find((a) => /^-o./.test(a))?.slice(2) ?? ".";
+      if (to === null) return;
+      const w = fill(to, dir), full = absolute(plain(w), dir, home);
+      if (/\$/.test(w)) opaque(prog + " into a folder it does not name");
+      else if (inTree(full, GENERATED)) found({ opaque: prog + " into " + full });
+    }
+
     function command1(words, c, fed) {
       const at = start(words);
       for (const w of words.slice(0, at)) { const a = /^(\w+)=(.*)$/s.exec(w); if (a) vars.set(a[1].toLowerCase(), fill(a[2], dir)); }
@@ -197,6 +228,10 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
       if (/^(?:start-process|saps|start)$/.test(prog)) return run(args.filter((a) => !a.startsWith("-")).map(plain).join(" "), kind, dir, depth + 1);
       if (prog === "wsl") return run(args.filter((a, i) => i || !/^(?:-e|--)$/.test(a)).map(plain).join(" "), "sh", dir, depth + 1);
       if (prog === "cmd") { const i = args.findIndex((a) => /^\/{1,2}[ck]$/i.test(a)); if (i >= 0) run(args.slice(i + 1).map(plain).join(" "), "cmd", dir, depth + 1); return; }
+      if (/^(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)$/.test(prog)) return download(prog, args, p);
+      if (/^(?:tar|bsdtar|unzip|7z|7za|7zz|expand-archive)$/.test(prog)) return unpack(prog, args, p);
+      if (/^(?:ed|ex|vi|vim|nvim)$/.test(prog)) { if (!flags.includes("-R")) for (const f of p.pos) file(f, what); return; }
+      if (prog === "sponge" || prog === "sort") { args.forEach((a, i) => { const o = prog === "sponge" ? !a.startsWith("-") && a : /^--output=(.+)|^-o(.+)/.exec(a)?.slice(1).find(Boolean) ?? (/^(?:-o|--output)$/.test(a) && args[i + 1]); if (o) file(o, what); }); return; }
       const type = KIND[prog === "tee" ? "tee-object" : prog];
       if (type === "write" || prog === "tee") {
         const to = p.path.length ? p.path : p.pos.slice(0, 1);
