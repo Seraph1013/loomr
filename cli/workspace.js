@@ -11,7 +11,7 @@ import { initContract } from "./contract.js";
 import { kvAll, kvPut } from "./store.js";
 import { REPO_RE } from "./chat.js";
 import { isDir } from "./skills.js";
-import { selfArgv } from "./reconciler.js";
+import { selfArgv } from "./confine.js";
 import { confirmed, foldAutoState } from "../core/reconciler.js";
 import { knownRepos, isValidWorkspaceSlug, WORKSPACE_SLUG_RE } from "../core/workspace.js";
 import { homeOf } from "./db.js";

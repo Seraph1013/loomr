@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
 import { decide, decisionSettings, routeModel, classifyTier, parseDecideArgs, checkQuestions, chatRequest, PROVIDERS, ROUTE_QUESTION, TIER_QUESTION } from "../cli/decide.js";
+import { OPEN } from "./launch-fixture.js";
 
 const ON = { LOOMR_DECISION_PROVIDER: "gemini-decision-2", GEMINI_API_KEY: "k-test" };
 const QS = {
@@ -356,7 +357,7 @@ function rig({ config, env = {}, reply } = {}) {
   if (config !== undefined) { mkdirSync(join(home, ".config/loomr"), { recursive: true }); writeFileSync(path, JSON.stringify(config)); }
   Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
   Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
-  const full = { HOME: home, PATH: bin, FEED_FILE: feed, FEED_AUTHOR: "me", FEED_LIVE: "", ...env };
+  const full = { HOME: home, PATH: bin, FEED_FILE: feed, FEED_AUTHOR: "me", FEED_LIVE: "", ...OPEN, ...env };
   const exec = async (cmd) => { if (cmd[1] === "run") runs.push(cmd); return { code: 0, stdout: cmd[1] === "run" ? '{"address":"tl' + runs.length + '"}' : '{"terminals":[]}', stderr: "" }; };
   const m = mockFetch(reply);
   const loomr = (...args) => run(args, { env: full, exec, fetch: m.fetch, stdin: () => "" });

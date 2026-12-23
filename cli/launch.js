@@ -13,7 +13,7 @@ export const AGENTS = {
   pi: (model, prompt, _cwd, effort) => ["pi", ...(model ? ["--model", model] : []), ...effortArgs("pi", effort), "--approve", prompt],
 };
 export const DEFAULT_ACCEPT = "Post evidence for each acceptance criterion in the thread.";
-export const WORKER_PROTOCOL = WORKER_SKILL.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+export const WORKER_PROTOCOL = WORKER_SKILL.replaceAll("\r\n", "\n").replace(/^---\n[\s\S]*?\n---\n/, "").trim();
 export const slugOf = (thread) => thread.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "thread";
 export const nameOf = (thread) => slugOf(thread).slice(0, 32).replace(/-+$/, "");
 export const RECALL = { days: 60, max: 3, chars: 300 };

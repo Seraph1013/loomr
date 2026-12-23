@@ -36,7 +36,7 @@ function checkKeys(o, req, opt, msg) {
   if (n !== req.size) fail(msg);
 }
 const EV_REQ = new Set(["cmd", "exit", "head", "summary"]), EV_OPT = new Set(["url", "tree", "basis"]);
-const AS_REQ = new Set(["worker", "terminal"]), AS_OPT = new Set(["runtime", "worktree"]);
+const AS_REQ = new Set(["worker", "terminal"]), AS_OPT = new Set(["runtime", "worktree", "unconfined"]);
 const BR_REQ = new Set(["sha256", "bytes"]), OPT_REQ = new Set(["label", "recommended"]);
 const WS_STEP = new Set(["op", "of", "dir"]), WS_VERDICT = new Set(["verdict", "of"]);
 const USAGE_COUNTS = new Set([...TOKEN_KEYS, "wall_ms"]);

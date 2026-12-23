@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { executeReply, outboxMeta } from "./commands.js";
 import { loadContract } from "./contract.js";
 import { Exit, readThread, usage } from "./ledger.js";
+import { commandLine, selfConfined } from "./winbox.js";
 
 const HARNESS = "scripts/harness.sh";
 const HEAD_BYTES = 300, TAIL_BYTES = 1200;
@@ -28,7 +29,7 @@ async function shell(command, cwd, env) {
   const dir = mkdtempSync(join(tmpdir(), "loomr-submit-")), log = join(dir, "output.log"), fd = openSync(log, "w+");
   try {
     const code = await new Promise((resolve) => {
-      const child = spawn("sh", ["-c", command], { cwd, env, stdio: ["ignore", fd, fd] });
+      const stdio = ["ignore", fd, fd], child = selfConfined() ? spawn("cmd.exe", [commandLine(["cmd.exe", "/d", "/s", "/c", command]).slice(8)], { cwd, env, stdio, windowsVerbatimArguments: true }) : spawn("sh", ["-c", command], { cwd, env, stdio });
       child.on("error", () => resolve(127));
       child.on("exit", (status, signal) => resolve(status ?? 128 + (osConstants.signals[signal] ?? 0)));
     });
@@ -41,7 +42,7 @@ async function shell(command, cwd, env) {
 const red = (code, what, note, r) => new Exit(code, ["submit: RED " + what + " (exit " + code + ") · " + note, r?.said, r?.log && "log: " + r.log].filter(Boolean).join("\n"));
 
 async function detectCheck(root, env) {
-  try { accessSync(join(root, HARNESS), constants.X_OK); return "./" + HARNESS + " check"; } catch {}
+  if (!selfConfined()) try { accessSync(join(root, HARNESS), constants.X_OK); return "./" + HARNESS + " check"; } catch {}
   const exec = async (argv) => { const r = spawnSync(argv[0], argv.slice(1), { env, encoding: "utf8" }); return { code: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" }; };
   const loaded = await loadContract(root, { exec });
   return loaded.ok && loaded.contract.check ? loaded.contract.check : usage("submit needs --cmd <check>: no executable " + HARNESS + " and no check in .loomr/contract.json on main" + (loaded.ok ? "" : " (" + loaded.error + ")"));
@@ -93,6 +94,6 @@ export async function executeSubmit({ file, caller, thread = null, message = nul
 
   const reply = await executeReply({ file, caller, thread, kind: "evidence", body: body?.trim() ? body : summary, env, exec, ...(now === undefined ? {} : { now }),
     evidence: { cmd: check, exit: 0, head, summary, ...(url === null ? {} : { url: url.trim() }) } });
-  const event = reply.outbox ? "outbox:" + reply.outbox.slice(reply.outbox.lastIndexOf("/") + 1, -5) : reply.event.id;
+  const event = reply.outbox ? "outbox:" + basename(reply.outbox, ".json") : reply.event.id;
   return { thread, head, event, committed, cmd: check, notes: reply.notes ?? [] };
 }

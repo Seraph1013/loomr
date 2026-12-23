@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 import { firstLine } from "../core/view.js";
 import { terminalRuntime } from "../core/ledger.js";
 
@@ -51,8 +53,14 @@ export function sendOutcome(id, r, { name = "hc", codes = {} } = {}) {
   return { ok: true, note: null };
 }
 
+function gitTools(name) {
+  if (process.platform !== "win32" || (name !== "env" && name !== "sh") || Bun.which(name)) return null;
+  for (let at = Bun.which("git"); at && dirname(at) !== at; at = dirname(at)) if (existsSync(join(at, "usr", "bin", name + ".exe"))) return join(at, "usr", "bin");
+  return null;
+}
 export async function spawnExec(cmd) {
-  const proc = Bun.spawn(cmd, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const tools = gitTools(cmd[0]), [argv, more] = tools ? [[join(tools, cmd[0] + ".exe"), ...cmd.slice(1)], { env: { ...process.env, PATH: tools + delimiter + (process.env.PATH ?? "") } }] : [cmd, {}];
+  const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", ...more });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, stdout, stderr };
 }

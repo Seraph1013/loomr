@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { look, readEvents, readThread, appendEvent, appendEvents, makeEvent, externalize, fullBody, Exit, LEAD_ROLE, DEFAULT_FILE } from "./ledger.js";
 import { openDb, tryLock } from "./db.js";
 import { askedHead, sameHead } from "../core/ledger.js";
@@ -10,7 +10,8 @@ import { areClosuresDisjoint } from "./cache.js";
 import { addBotRepo, decisionOf, entryName, readAutoSettings, readBots, readWorkspaceRoot } from "./config.js";
 import { terminalMarkers } from "./registry.js";
 import { betaTrust, foldWorkspaces, isValidWorkspaceSlug, knownRepos, planWorkspaces } from "../core/workspace.js";
-import { SAFE_GIT, SERVE_PORT, confineArgv, detectSandbox, drainOutbox, isPrivateClone, outboxRoot, prepareOutbox } from "./confine.js";
+import { SAFE_GIT, SERVE_PORT, confineArgv, detectSandbox, drainOutbox, isPrivateClone, outboxRoot, prepareOutbox, readOutboxMeta, selfArgv, unconfinedArgv, workerDir } from "./confine.js";
+import { boxNote, bundleMain, checkBox } from "./box.js";
 import { loadContract, runContract } from "./contract.js";
 import { contractCommand } from "../core/contract.js";
 import { verifyCandidate } from "./kernel.js";
@@ -34,15 +35,30 @@ export async function launchAttempt({ file, repoDir, thread, threads, attempt, a
   const { AGENTS, slugOf, nameOf, firstPrompt, relatedThreads, ensureClone, dropClone } = await import("./launch.js");
   const name = thread.thread + "-" + attempt, worker = agent + "-" + slugOf(name), clone = await ensureClone(repoDir, name);
   try {
-    const outbox = prepareOutbox(outboxRoot(file), slugOf(name), { thread: thread.thread, attempt, author: worker, repo: thread.repo, role: "worker" });
-    const accept = "Autonomous attempt " + attempt + ". Commit your work on " + clone.branch + ", in this clone; main moves in the repo it was cloned from, so git pull --rebase origin " + BASE + " brings it in. Change only the paths the intent OWNS, and keep every existing test and assertion: a gate reads the diff and refuses the branch otherwise. When it is done and committed, post evidence with --exit 0 and --head.";
+    const boxed = sandbox === "winbox", slug = slugOf(name), host = boxed ? await hostSide({ file, slug, repoDir, clone }) : null;
+    const outbox = prepareOutbox(outboxRoot(file), slug, { thread: thread.thread, attempt, author: worker, repo: thread.repo, role: "worker", ...host?.meta });
+    const accept = "Autonomous attempt " + attempt + ". " + (boxed ? boxNote({ branch: clone.branch, bundle: host.bundle }) : "Commit your work on " + clone.branch + ", in this clone; main moves in the repo it was cloned from, so git pull --rebase origin " + BASE + " brings it in.") + " Change only the paths the intent OWNS, and keep every existing test and assertion: a gate reads the diff and refuses the branch otherwise. When it is done and committed, post evidence with --exit 0 and --head.";
     const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + thread.thread, "FEED_ATTEMPT=" + attempt, "LOOMR_OUTBOX=" + outbox, "FEED_AUTHOR=" + worker, ...AGENTS[agent](model, firstPrompt(thread.thread, accept, relatedThreads(thread, threads), thread.dead_ends, checkpoint), clone.dir, effort)];
-    const argv = sandbox === "off" ? inner : confineArgv({ argv: inner, workspace: clone.dir, tmp: mkdtempSync(join(tmpdir(), "loomr-" + slugOf(name) + "-")), outbox, engine: agent, denyPorts: [SERVE_PORT], env, mode: "clone", sandbox }).argv;
+    const tmp = sandbox === "off" ? null : boxed ? workerDir(file, slug, "tmp") : mkdtempSync(join(tmpdir(), "loomr-" + slug + "-"));
+    if (boxed) checkBox({ dirs: [clone.dir, tmp, outbox], engine: agent, env: { ...env, FEED_FILE: resolve(file) } });
+    const argv = sandbox === "off" ? unconfinedArgv(inner, clone.dir) : confineArgv({ argv: inner, workspace: clone.dir, tmp, outbox, engine: agent, denyPorts: [SERVE_PORT], env, mode: "clone", sandbox, stateHome: boxed ? workerDir(file, slug, "home") : null }).argv;
     const runtime = Bun.which("hc") ? "hc" : "rex";
     const started = await makeRuntime(runtime, { env, exec }).launch({ cwd: clone.dir, argv, label: thread.thread, name: nameOf(name), parent: env.HC_TERMINAL_ID || null });
     if (!started.ok) throw new Error("launch on " + runtime + " failed: " + started.note);
-    return { worker, terminal: started.id, runtime, worktree: clone.dir, branch: clone.branch, accept, created: clone.created };
+    return { worker, terminal: started.id, runtime, worktree: clone.dir, branch: clone.branch, accept, created: clone.created, ...(sandbox === "off" && process.platform === "win32" ? { unconfined: true } : {}) };
   } catch (e) { if (clone.created) dropClone(clone.dir); throw e; }
+}
+export async function hostSide({ file, slug, repoDir, clone }) {
+  const root = outboxRoot(file), bundle = join(root, slug + ".main.bundle"), head = async (dir, ref) => { const r = await spawnExec(["git", ...SAFE_GIT, "-C", dir, "rev-parse", "--verify", "--quiet", ref + "^{commit}"]); return r.code === 0 ? r.stdout.trim() : null; };
+  const base = (clone.created ? await head(repoDir, MAIN) : readOutboxMeta(join(root, slug))?.base) ?? null;
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  await bundleMain(bundle, repoDir, spawnExec, base);
+  return { bundle, meta: { origin: repoDir, branch: clone.branch, base } };
+}
+async function takeOver({ clone, origin, branch }) {
+  if (!CLONE_BRANCH.test(branch ?? "") || !isPrivateClone(clone)) return "the clone " + clone + " has no branch to take over";
+  const r = await spawnExec(["git", ...SAFE_GIT, "-C", origin, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--", clone, "+refs/heads/" + branch + ":refs/heads/" + branch]);
+  return r.code === 0 ? null : oneLine(r.stderr || r.stdout) || "git fetch exited " + r.code;
 }
 export const closeAttempt = ({ attempt, env, exec }) => (attempt.terminal ? makeRuntime(attempt.runtime, { env, exec }).close(attempt.terminal) : { ok: true });
 const contractVars = ({ repo, file, thread, branch, head }) => ({ FEED_FILE: file ? resolve(file) : null, LOOMR_REPO: repo, LOOMR_THREAD: thread, LOOMR_BRANCH: branch, LOOMR_HEAD: head });
@@ -128,8 +144,10 @@ export async function drainOutboxes(file) {
   const root = outboxRoot(file);
   if (!existsSync(root)) return null;
   openDb(file);
-  return drainOutbox(root, { append: (fields) => {
+  return drainOutbox(root, { append: async (fields, meta) => {
     makeEvent(fields);
+    const lost = fields.kind === "evidence" && meta?.clone && meta.origin ? await takeOver(meta) : null;
+    if (lost) appendEvent(file, null, () => makeEvent({ kind: "progress", role: "system", author: AUTHOR, thread: meta.thread, repo: meta.repo, body: "loomr could not take the commits of " + meta.author + " over from " + meta.clone + ": " + clip(lost, 300) }));
     try {
       return appendEvent(file, fields.idempotency_key, (feed) => makeEvent(externalize(feed, { ...fields, blocked_head: fields.blocked_head ?? askedHead(fields.blocked_kind, feed.thread(fields.thread)) }))).event;
     } catch (e) { throw typeof e?.code === "string" ? e : Object.assign(new Error(String(e?.message ?? e)), { code: "STORE" }); }
@@ -157,7 +175,7 @@ async function findCheckout({ repo, threads, autoState, env, exec, root = null }
   const [{ gitRepoName, hcTerminals }, { slugOf }] = await Promise.all([import("./terminals.js"), import("./launch.js")]);
   const real = (p) => { try { return realpathSync(p); } catch { return p; } };
   const attempts = [...autoState.threads.values()].flatMap((g) => g.attempts.filter((a) => a.worktree).map((a) => ({ ...a, suffix: "-" + slugOf(g.thread + "-" + a.id) }))).sort((a, b) => b.seq - a.seq);
-  const seats = attempts.map((a) => real(a.worktree)), inSeat = (dir) => { const d = real(dir); return seats.some((s) => d === s || d.startsWith(s + "/")); };
+  const seats = attempts.map((a) => real(a.worktree)), inSeat = (dir) => { const d = real(dir); return seats.some((s) => d === s || d.startsWith(s + sep)); };
   const here = (dir) => typeof dir === "string" && !inSeat(dir) && gitRepoName(dir) === repo;
   const cut = attempts.filter((a) => a.worktree.endsWith(a.suffix)).map((a) => a.worktree.slice(0, -a.suffix.length));
   const trees = threads.filter((t) => t.repo === repo && t.worktree).sort((a, b) => (a.dispatched_at < b.dispatched_at ? 1 : -1)).map((t) => t.worktree);
@@ -248,8 +266,6 @@ async function wake(step, { file, env, exec, root, startLeadFn, leadsLive, hold,
   return { dir, woken: true };
 }
 
-export const selfArgv = () => [process.execPath, ...(Bun.main.startsWith("/$bunfs/") ? [] : [join(import.meta.dir, "main.js")])];
-
 function handoffShip({ file, repo, repoDir, env }) {
   Bun.spawn([...selfArgv(), "auto", "tick", "--repo", repo, "--repo-dir", repoDir], { cwd: repoDir, env: { ...env, FEED_FILE: resolve(file) }, detached: true, stdio: ["ignore", "inherit", "inherit"] }).unref();
 }
@@ -305,10 +321,10 @@ const STEPS = {
       try {
         const thread = launchable(c, c.load(), base + i);
         seat = await c.launchFn({ file: c.file, repoDir: c.dir, thread, threads: c.threads, attempt: id, agent, model, effort, checkpoint, env: c.env, exec: c.exec, sandbox: c.sandbox });
-        const { accept = null, branch, worker, terminal, runtime, worktree } = seat;
+        const { accept = null, branch, worker, terminal, runtime, worktree, unconfined } = seat;
         c.write((feed) => {
           launchable(c, stateOf(feed), base + i);
-          return { kind: "dispatch", role: LEAD_ROLE, attempt: id, branch, assignee: { worker, terminal, runtime, ...(worktree ? { worktree } : {}) }, body: accept };
+          return { kind: "dispatch", role: LEAD_ROLE, attempt: id, branch, assignee: { worker, terminal, runtime, ...(worktree ? { worktree } : {}), ...(unconfined ? { unconfined } : {}) }, body: accept };
         });
         launched.push({ attempt: id, agent, model, effort, terminal, branch });
       } catch (e) {
@@ -382,7 +398,7 @@ async function inClone({ repoDir, exec }, prefix, use) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), prefix))), dir = join(tmp, "tree"), scratch = join(tmp, "tmp");
   try {
     await gitIn(exec, tmp)("clone", "-q", "--shared", "--no-checkout", "--", repoDir, dir);
-    if (existsSync(join(repoDir, "node_modules"))) symlinkSync(join(repoDir, "node_modules"), join(dir, "node_modules"));
+    if (existsSync(join(repoDir, "node_modules"))) symlinkSync(join(repoDir, "node_modules"), join(dir, "node_modules"), "junction");
     mkdirSync(scratch);
     return await use({ dir, scratch, git: gitIn(exec, dir) });
   } finally { rmSync(tmp, { recursive: true, force: true }); }
@@ -485,6 +501,10 @@ async function bounce(c, v) {
   const rt = makeRuntime(runtime, { env: c.env, exec: c.exec });
   const live = c.env.FEED_LIVE !== undefined ? c.env.FEED_LIVE.split(",").map((t) => t.trim()).includes(terminal) : await rt.isLive(terminal).catch(() => false);
   if (!live) return null;
+  if (c.sandbox === "winbox") {
+    const { slugOf } = await import("./launch.js"), slug = slugOf(c.t.thread + "-" + id), root = outboxRoot(c.file);
+    await bundleMain(join(root, slug + ".main.bundle"), c.dir, spawnExec, readOutboxMeta(join(root, slug))?.base).catch(() => {});
+  }
   const text = ["<loomr> " + c.t.thread + " attempt " + id + ": the " + v.gate + " gate refused " + v.branch + (v.head ? " at " + v.head.slice(0, 7) : "") + ".", "reason: " + oneLine(v.reason),
     ...(v.output ? ["output, last lines:", v.output] : []), "Fix it inside OWNS and post new evidence. If the gate is wrong, raise blocked."].join("\n");
   const sent = await Promise.resolve().then(() => rt.send(terminal, text)).catch(() => null);

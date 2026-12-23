@@ -1,7 +1,7 @@
 export const CONTRACT_PATH = ".loomr/contract.json";
 
 export const DOCS = [/^[^/]+\.md$/, /^docs\//, /^preview\.png$/];
-export const CRITICAL = ["cli/guard.js", "cli/registry.js", "cli/policy.js", "core/policy.js", "cli/kernel.js", "cli/contract.js", "core/contract.js", "core/manifold.js", "cli/cache.js", "cli/confine.js", "scripts/harness.sh", "install.sh", "tests/acyclic.test.js", "tests/purity.test.js", "tests/layers.test.js", "tests/cache.test.js", "tests/dst.test.js", "tests/comments.test.js", "core/bot-contract.js", "core/bot-contract.lock.json", "tests/bot-contract.test.js", "tests/bot-redteam.test.js", "core/workspace.js", "tests/workspace-phase.test.js", "core/bot-spike.js", "tests/bot-webhook.test.js", "core/ledger.js", "core/reconciler.js", CONTRACT_PATH];
+export const CRITICAL = ["cli/guard.js", "cli/registry.js", "cli/policy.js", "core/policy.js", "cli/kernel.js", "cli/contract.js", "core/contract.js", "core/manifold.js", "cli/cache.js", "cli/confine.js", "cli/box.js", "cli/winbox.js", "scripts/harness.sh", "install.sh", "tests/acyclic.test.js", "tests/purity.test.js", "tests/layers.test.js", "tests/cache.test.js", "tests/dst.test.js", "tests/comments.test.js", "core/bot-contract.js", "core/bot-contract.lock.json", "tests/bot-contract.test.js", "tests/bot-redteam.test.js", "core/workspace.js", "tests/workspace-phase.test.js", "core/bot-spike.js", "tests/bot-webhook.test.js", "core/ledger.js", "core/reconciler.js", CONTRACT_PATH];
 
 const unDot = (p) => String(p).trim().replace(/^(\.\/)+/, "");
 const WILD = /[*?]/;
@@ -55,7 +55,8 @@ export function parseContract(value) {
   return { ok: true, contract: { version: 1, critical: [...new Set([...critical.paths, CONTRACT_PATH])], check: c.check, deliver: c.deliver, probe: isText(c.probe) ? c.probe : null, observe: isText(c.observe) ? c.observe : null, require_setpoint: Boolean(c.require_setpoint), observe_fanin: Boolean(c.observe_fanin), observe_paths: observed.paths } };
 }
 
+export const CD_EVAL = 'cd "$0" || exit 1; eval "$1"', CD_EXEC = 'cd "$0" || exit 1; exec "$@"';
 export function contractCommand(dir, command, vars = {}) {
   const all = Object.entries(vars);
-  return ["env", ...all.filter(([, v]) => v === null).flatMap(([k]) => ["-u", k]), ...all.filter(([, v]) => v !== null).map(([k, v]) => k + "=" + v), "sh", "-c", 'cd "$0" || exit 1; eval "$1"', dir, command];
+  return ["env", ...all.filter(([, v]) => v === null).flatMap(([k]) => ["-u", k]), ...all.filter(([, v]) => v !== null).map(([k, v]) => k + "=" + v), "sh", "-c", CD_EVAL, dir, command];
 }

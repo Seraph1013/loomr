@@ -14,6 +14,7 @@ import { makeRuntime, runtimeOf, spawnExec } from "../cli/runtime.js";
 import { worktreeGuard } from "../cli/retire.js";
 import { convertBoard } from "../cli/import-sample.js";
 import * as panel from "../core/view.js";
+import { OPEN, launchedArgv } from "./launch-fixture.js";
 
 const SRC = join(import.meta.dir, "../cli/main.js");
 const tempFile = () => join(mkdtempSync(join(tmpdir(), "feed-")), "loomr.db");
@@ -521,7 +522,7 @@ test("dispatch --launch builds a wt/<slug> worktree beside the repo, starts the 
   expect(rig.branches()).toContain("wt/ship-it");
   const run = rig.runs[0];
   expect(run.slice(run.indexOf("--cwd"), run.indexOf("--cwd") + 2)).toEqual(["--cwd", tree]);
-  const argv = run.slice(run.indexOf("--") + 1);
+  const argv = launchedArgv(run);
   expect(argv.slice(0, 7)).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", "claude", "--model", "opus"]);
   expect(argv[7]).toContain("loomr show SHIP-IT");
   expect(argv[7]).toContain("You own the implementation. Aim for the best first-principles solution without legacy baggage or compat shims inside your OWNS. Raise `blocked` only for an irreversible action or conflicting requirements.");
@@ -538,7 +539,7 @@ test("dispatch --launch starts agy with no prompt to answer: its worktree truste
   const rig = launchRig();
   await feed(file, ["post", "--repo", "app", "--title", "Ship it", "--thread", "SHIP-IT"]);
   expect((await feed(file, ["dispatch", "SHIP-IT", "--launch", "--agent", "agy", "--model", "gemini-x", "--runtime", "hc", "--repo-dir", rig.repo], { exec: rig.exec })).code).toBe(0);
-  const argv = rig.runs[0].slice(rig.runs[0].indexOf("--") + 1);
+  const argv = launchedArgv(rig.runs[0]);
   expect(argv.slice(4, -1)).toEqual(["agy", "--model", "gemini-x", "--settings", JSON.stringify({ trustedWorkspaces: [rig.repo + "-ship-it"] }), "--dangerously-skip-permissions", "-i"]);
   expect(argv.at(-1)).toContain("loomr show SHIP-IT");
 });
@@ -550,7 +551,7 @@ test("post|dispatch --launch --worker <profile> takes the named profile's agent,
     try { return await run(args, { env: { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1", LOOMR_CONFIG: config, LOOMR_NO_SANDBOX: "1" }, exec: rig.exec, stdin: () => "" }); }
     catch (err) { return { code: err.exit ?? 2, out: "", err: err.message }; }
   };
-  const agentArgv = () => { const a = rig.runs.at(-1); return a.slice(a.indexOf("--") + 5, -1); };
+  const agentArgv = () => { return launchedArgv(rig.runs.at(-1)).slice(4, -1); };
   const posted = await loomr(["post", "--repo", "app", "--title", "Docs", "--thread", "DOCS", "--launch", "--worker", "docs", "--runtime", "hc", "--repo-dir", rig.repo]);
   expect(posted.code).toBe(0);
   expect(posted.out).toContain("worker profile docs: claude · sonnet · high\n");
@@ -606,7 +607,7 @@ test("dispatch --launch refuses a live thread, and relaunches into the same work
   const again = await launch();
   expect(again.code).toBe(0);
   expect(again.out).toContain("launched hc tl2 in " + rig.repo + "-ship-it");
-  expect(rig.runs[1].slice(rig.runs[1].indexOf("--") + 1)).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", "sh", "-c", "cat"]);
+  expect(launchedArgv(rig.runs[1])).toEqual(["env", "FEED_FILE=" + file, "FEED_THREAD=SHIP-IT", "FEED_AUTHOR=claude-ship-it", ...(process.platform === "win32" ? ["cmd.exe", "/d", "/s", "/c"] : ["sh", "-c"]), "cat"]);
   expect(rig.worktrees()).toEqual([rig.repo, rig.repo + "-ship-it"]);
   expect(readFileSync(rig.repo + "-ship-it/wip.txt", "utf8")).toBe("half done");
   expect((await launch()).code).toBe(1);
@@ -744,7 +745,7 @@ async function repoWithThread(thread = "T1") {
   await git(["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
   const file = dir + "/feed.db";
   const fake = fakeHc();
-  const env = { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" };
+  const env = { ...OPEN, FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" };
   let worktree = repo;
   const r = (args, exec = fake.exec) => run(args, { env, exec, stdin: () => "", ...(args[0] === "verify" && { cwd: worktree }) }).catch((err) => ({ code: err.exit ?? 2, out: "", err: err.message }));
   await r(["post", "--repo", "app", "--title", thread, "--thread", thread]);
@@ -1575,7 +1576,7 @@ test("closes keep no side ledger: verify, withdraw, supersede and prune create n
 
 test("skills: both SKILL.md stay short, share the launch prompt's axis verbatim, carry the deliverable, exception, routing, low-water and --url rules, and name no model ID", async () => {
   const { firstPrompt } = await import("../cli/launch.js");
-  const read = (n) => readFileSync(join(import.meta.dir, "../skills", n, "SKILL.md"), "utf8");
+  const read = (n) => readFileSync(join(import.meta.dir, "../skills", n, "SKILL.md"), "utf8").replaceAll("\r\n", "\n");
   const orch = read("lead"), worker = read("loomr"), axis = worker.split("\n").find((l) => l.startsWith("> "));
   expect(orch.trimEnd().split("\n").length).toBeLessThanOrEqual(32);
   expect(worker.trimEnd().split("\n").length).toBeLessThanOrEqual(24);

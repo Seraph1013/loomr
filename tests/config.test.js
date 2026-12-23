@@ -9,6 +9,7 @@ import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { AGENTS as LAUNCH } from "../cli/launch.js";
 import { orchPlan } from "../cli/orch.js";
 import { logText } from "./store-fixture.js";
+import { OPEN, launchedArgv } from "./launch-fixture.js";
 
 const ROOT = join(import.meta.dir, ".."), SRC = join(ROOT, "cli/main.js");
 function rig({ clis = [], config, env = {} } = {}) {
@@ -19,13 +20,13 @@ function rig({ clis = [], config, env = {} } = {}) {
   if (config !== undefined) { mkdirSync(join(home, ".config/loomr"), { recursive: true }); writeFileSync(path, typeof config === "string" ? config : JSON.stringify(config)); }
   Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
   Bun.spawnSync(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
-  const full = { HOME: home, PATH: bin, FEED_FILE: feed, FEED_AUTHOR: "me", FEED_LIVE: "", ...env };
+  const full = { HOME: home, PATH: bin, FEED_FILE: feed, FEED_AUTHOR: "me", FEED_LIVE: "", ...OPEN, ...env };
   const exec = async (cmd) => { if (cmd[1] === "run") runs.push(cmd); return { code: 0, stdout: cmd[1] === "run" ? '{"address":"tl1"}' : '{"terminals":[]}', stderr: "" }; };
   const loomr = (...args) => run(args, { env: full, exec, stdin: () => "" });
   const lead = async (...args) => { const { agent, args: a } = JSON.parse((await loomr("lead", "--dir", repo, "--print-cmd", ...args)).out); return [agent, a.find((_, i) => ["--model", "-m"].includes(a[i - 1])) ?? null]; };
   const worker = async (...args) => {
     await loomr("post", "--repo", "app", "--title", "One", "--launch", "--runtime", "hc", "--repo-dir", repo, ...args);
-    const a = runs.at(-1), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1;
+    const a = launchedArgv(runs.at(-1)), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1;
     return [a[at], ["--model", "-m"].includes(a[at + 1]) ? a[at + 2] : null];
   };
   return { home, bin, path, repo, feed, env: full, runs, loomr, lead, worker, saved: () => JSON.parse(readFileSync(path, "utf8")) };
