@@ -6,10 +6,16 @@ import { DEFAULT_FILE, Exit } from "./ledger.js";
 import { spawnExec } from "./runtime.js";
 import { runConfined } from "./box.js";
 import { selfConfined } from "./winbox.js";
+import { VERSION } from "./update.js";
 
 export async function run(argv, deps = {}) {
   const [command, ...rest] = argv;
   if (command === "confine") return { code: runConfined(rest, { env: deps.env }), out: "" };
+  if (command === "setup") {
+    if (selfConfined()) throw new Exit(1, "setup is refused in a sandbox");
+    const { setup } = await import("./setup.js");
+    return setup(rest, { env: deps.env, version: VERSION });
+  }
   if (command === "serve" && selfConfined()) throw new Exit(1, "serve is refused in a sandbox");
   if (command !== "serve") return route(argv, deps);
   const env = deps.env ?? process.env, exec = deps.exec ?? spawnExec, file = env.FEED_FILE || DEFAULT_FILE;

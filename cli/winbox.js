@@ -56,8 +56,9 @@ export const capOf = (path) => { const b = createHash("sha256").update("loomr-bo
 
 export function markUnconfined() { makeJob({ name: UNCONFINED_JOB, flags: 0 }).add(api().k.GetCurrentProcess()); }
 
-export function claimWorker(cap) {
-  const { k, ptr } = api(), mutex = k.CreateMutexW(null, 0, ptr(wide("Local\\loomr-worker-" + cap))), got = mutex ? k.WaitForSingleObject(mutex, 0) : WAIT_TIMEOUT;
+export const claimWorker = (cap) => claimName("loomr-worker-" + cap);
+export function claimName(name) {
+  const { k, ptr } = api(), mutex = k.CreateMutexW(null, 0, ptr(wide("Local\\" + name))), got = mutex ? k.WaitForSingleObject(mutex, 0) : WAIT_TIMEOUT;
   if (got === 0 || got === WAIT_ABANDONED) return true;
   if (mutex) k.CloseHandle(mutex);
   return false;

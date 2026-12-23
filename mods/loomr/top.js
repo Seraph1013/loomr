@@ -1,6 +1,6 @@
 import { svg } from "gpui-kit";
 import { div } from "./ui.js";
-import { layout, window, settings, run, setAgentOrder, nextCommand, shared, setShared } from "herdr";
+import { layout, window, settings, run, setAgentOrder, nextCommand, shared, setShared, appHome, readTextFile, exec, checking } from "herdr";
 import { spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
@@ -50,6 +50,13 @@ export function command(c) {
   }
 }
 
+export async function addOwnKeys() {
+  if (checking()) return;
+  let paths = null;
+  try { paths = JSON.parse(await readTextFile(`${appHome()}/loomr/paths.json`)); } catch { return; }
+  if (paths?.keys === "pending" && typeof paths.loomr === "string") await exec(paths.loomr, ["setup", "keys"]);
+}
+
 export function startTop(cx, owner, view) {
   owner.seen = undefined;
   startCustom(cx);
@@ -68,6 +75,7 @@ export function startTop(cx, owner, view) {
   cx?.spawn?.(refreshConfig);
   cx?.timer?.every(60_000, (cx) => cx.spawn(refreshConfig));
   if (view !== "side") return;
+  cx?.spawn?.(async () => { try { await addOwnKeys(); } catch { } });
   const badge = (cx) => { if (viewOnScreen("side") !== false && windowUp()) cx?.spawn?.((cx) => pollResources(cx)); };
   badge(cx);
   cx?.timer?.every(SYNC_MS * 10, badge);

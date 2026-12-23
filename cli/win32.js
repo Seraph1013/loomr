@@ -17,6 +17,8 @@ function api() {
     IsProcessInJob: { args: ["u64", "u64", "ptr"], returns: "i32" },
     TerminateJobObject: { args: ["u64", "u32"], returns: "i32" },
     QueryInformationJobObject: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+    K32EnumProcesses: { args: ["ptr", "u32", "ptr"], returns: "i32" },
+    QueryFullProcessImageNameW: { args: ["u64", "u32", "ptr", "ptr"], returns: "i32" },
     GetShortPathNameW: { args: ["ptr", "ptr", "u32"], returns: "u32" },
   }).symbols;
   const n = dlopen("ntdll.dll", { NtQueryInformationProcess: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" } }).symbols;
@@ -81,6 +83,20 @@ export function holdTree() {
     }
   };
   return { kill, release: () => job.limit(0) };
+}
+
+export function runningImages() {
+  const { k, ptr } = api(), list = Buffer.alloc(4 * 16384), used = Buffer.alloc(4), out = [];
+  if (!k.K32EnumProcesses(ptr(list), list.length, ptr(used))) throw new Error("cannot list the running processes");
+  for (let at = 0; at < used.readUInt32LE(0); at += 4) {
+    const pid = list.readUInt32LE(at), path = pid && opened(pid, QUERY, (h) => {
+      const text = Buffer.alloc(65536), size = Buffer.alloc(4);
+      size.writeUInt32LE(32768, 0);
+      return k.QueryFullProcessImageNameW(h, 0, ptr(text), ptr(size)) ? text.toString("utf16le", 0, size.readUInt32LE(0) * 2) : null;
+    });
+    if (path) out.push({ pid, path });
+  }
+  return out;
 }
 
 export function processInfo(pid) {
