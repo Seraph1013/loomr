@@ -1,4 +1,4 @@
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
@@ -13,9 +13,10 @@ import { homeOf } from "./db.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;
+const WIN = process.platform === "win32";
 const errOf = (e) => String(e?.message ?? e);
 
-export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || (homeOf(env) || homedir()) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
+export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || (homeOf(env) || homedir()) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed" + (WIN ? ".exe" : "");
 export const herdrHome = (env = process.env) => env.HERDR_HOME || (homeOf(env) || homedir()) + "/.config/herdr-app";
 
 export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = process.env, exec = spawnExec, terminals = null } = {}) {
@@ -126,7 +127,7 @@ export async function readOrchFeed({ terminal, limit = FEED_LIMIT, env = process
     ]);
     const live = liveTerminal(list, id);
     let r = first, got = parseModfeed(r?.stdout);
-    if (got.lost && !got.error) {
+    if (got.lost && !got.error && !WIN) {
       const r2 = await withTimeout(again(), timeoutMs).catch(() => null), got2 = parseModfeed(r2?.stdout);
       if (got2.log && !got2.error) [r, got] = [r2, got2];
     }
@@ -249,7 +250,7 @@ async function askCard({ terminal, cmd, more = [], env, exec, terminals, timeout
     if (!liveTerminal(list, id)) return { no: no(404, "terminal not live in hc: " + id) };
     const ask = (...cache) => withTimeout(Promise.resolve().then(() => exec([modfeedBin(env), cmd, "--terminal", id, ...more, ...cache, "--home", herdrHome(env)])), timeoutMs);
     let a = parseHelper(await ask());
-    if (!a.error && agyLost(a.lines) && !a.lines.some((l) => l.type === "done" && l.result === "sent")) {
+    if (!WIN && !a.error && agyLost(a.lines) && !a.lines.some((l) => l.type === "done" && l.result === "sent")) {
       const again = await withTimeout(withAgyCache({ terminal: id, env, exec }, (cache) => ask("--cache", cache)), timeoutMs).catch(() => null);
       const b = again && parseHelper(again);
       if (b && !b.error) a = b;
@@ -329,7 +330,7 @@ const real = (p) => { try { return realpathSync(p); } catch { return null; } };
 function imageIn(path, dir) {
   if (typeof path !== "string" || !path || path.length > 4096 || path.includes("\0") || !isAbsolute(path)) return null;
   const root = real(dir), p = real(path);
-  if (!root || !p || !p.startsWith(root + "/") || p.slice(root.length + 1).includes("/") || !typeOfPath(p)) return null;
+  if (!root || !p || dirname(p) !== root || !typeOfPath(p)) return null;
   try { return statSync(p).isFile() ? dir.replace(/\/+$/, "") + "/" + basename(p) : null; } catch { return null; }
 }
 export const pasteFile = (path, env = process.env) => imageIn(path, pasteDir(env));
