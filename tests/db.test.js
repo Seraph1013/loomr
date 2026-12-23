@@ -291,7 +291,7 @@ test("a read changes no file of the store, whether a server holds it or not; a w
   expect(stamps(dir)).not.toEqual(before);
 }, 30_000);
 
-test.skipIf(process.getuid() === 0)("a reader that may write nothing reads a store whose -shm is gone, and refuses one whose log it cannot index", () => {
+test.skipIf(process.getuid?.() === 0)("a reader that may write nothing reads a store whose -shm is gone, and refuses one whose log it cannot index", () => {
   const { dir, file } = home(), locked = (act) => { const files = readdirSync(dir).map((name) => join(dir, name)); for (const f of files) chmodSync(f, 0o444); chmodSync(dir, 0o555); try { return act(); } finally { chmodSync(dir, 0o755); for (const f of files) chmodSync(f, 0o644); } };
   seed(file, goal("T"));
   closeDb(file);

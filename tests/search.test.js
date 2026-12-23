@@ -150,7 +150,7 @@ test("I3_CLEAN_CJK_SNIPPET: CJK search returns unbroken Chinese snippet with [..
   expect(longHit.snippet.length).toBeLessThanOrEqual(140);
 });
 
-test.skipIf(process.getuid() === 0)("readonly search fails closed with exit 2 when events_fts is missing or fold_version is stale", async () => {
+test.skipIf(process.getuid?.() === 0)("readonly search fails closed with exit 2 when events_fts is missing or fold_version is stale", async () => {
   const file = tempFile(), dir = join(file, "..");
   await feed(file, ["post", "--repo", "app", "--title", "Alpha", "--thread", "T1"]);
   change(file, "UPDATE meta SET value = '1' WHERE key = 'fold_version'");
