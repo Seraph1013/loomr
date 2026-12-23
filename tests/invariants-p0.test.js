@@ -108,7 +108,7 @@ test("F-b: a verify clears an earlier approval question (preserving approval_ask
   await r.tick();
   await r.worker("G", ["--kind", "blocked", "--blocked-kind", "awaiting_approval", "approve?"]);
   await r.tick();
-  await r.cli(["verify", "--thread", "G", "--", "true"], {}, (await r.attempt("G")).worktree);
+  await r.cli(["verify", "--thread", "G"], {}, (await r.attempt("G")).worktree);
   expect(await r.thread("G")).toMatchObject({ verified: true, status: "VERIFIED:" + h1.slice(0, 7), blocked_kind: null, approval_asked: true, approval: null });
   await r.cli(["reply", "G", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "post-verify approve?"]);
   expect(await r.thread("G")).toMatchObject({ verified: true, status: "BLOCKED:awaiting_approval", blocked_head: h1 });
