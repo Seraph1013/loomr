@@ -31,6 +31,18 @@ function helper({ cache = '{"entries":{},"feeds":{}}', found = LOG, trusts = tru
 }
 beforeEach(() => reset());
 
+test("feed on Windows: the helper's empty answer stands, with no hc or lsof lookup behind it and no path written to its cache", async () => {
+  const was = fake.window.platform;
+  fake.window.platform = "windows";
+  try {
+    helper();
+    const a = await feed("t1", null);
+    assert.equal(a.lines.find((l) => l.type === "log").path, null);
+    assert.deepEqual(log.exec.map(([cmd]) => cmd), [sidecarPath()]);
+    assert.equal(log.writes.length, 0);
+  } finally { fake.window.platform = was; }
+});
+
 test("feed: path:null is resolved through the cache, with the same cursor and pictures, in one more call", async () => {
   helper();
   const a = await feed("t1", "3.x", true);
