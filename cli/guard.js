@@ -34,7 +34,6 @@ const CONTINUE = new RegExp([
 export const asksHuman = (text) => typeof text === "string" && ASKS.test(text);
 export const asksToContinue = (text) => typeof text === "string" && text.search(CONTINUE) >= 0;
 
-// Windows spells one folder several ways (either slash, any case), so paths are compared in one spelling there.
 const spelled = (path) => (process.platform === "win32" ? resolve(path).toLowerCase() : path);
 function repoRoot(from, home) {
   const own = [home, home + "/.claude"].map(spelled);

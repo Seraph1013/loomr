@@ -9,7 +9,7 @@ import { DEFAULT_FILE } from "./ledger.js";
 import { agyLost, recoverAgyLog } from "../core/agylog.js";
 import { withFiles } from "../core/herd.js";
 import { deliverToLead } from "./notify-queue.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;

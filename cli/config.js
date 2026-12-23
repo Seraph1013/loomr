@@ -5,7 +5,7 @@ import { API_FORMATS, HTTP_URL, PROVIDERS, PROVIDER_NAMES, decisionSettings } fr
 import { isObj } from "../core/view.js";
 import { BOT_ID_RE, REPO_RE as BOT_REPO_RE } from "../core/bot-contract.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const ROLES = {
   lead: { order: ["agy", "claude", "codex", "pi"], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },

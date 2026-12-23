@@ -22,7 +22,7 @@ import { startLoops } from "./serve-loop.js";
 import { VERSION } from "./update.js";
 import { firstLine, isPending, isSettled, byActivity, compactThread, streamCards } from "../core/view.js";
 import PAGE from "../web/dist/index.html" with { type: "text" };
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 const BUILD_ID = Bun.hash(PAGE).toString(36);
 export const LIVE_HEAD = typeof __LOOMR_HEAD__ === "string" && __LOOMR_HEAD__ ? __LOOMR_HEAD__ : null;

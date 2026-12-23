@@ -14,7 +14,7 @@ import { isDir } from "./skills.js";
 import { selfArgv } from "./reconciler.js";
 import { confirmed, foldAutoState } from "../core/reconciler.js";
 import { knownRepos, isValidWorkspaceSlug, WORKSPACE_SLUG_RE } from "../core/workspace.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const PAUSE_REASON = "the human closed this workspace from the web";
 const DIRS = "workspace_dir";

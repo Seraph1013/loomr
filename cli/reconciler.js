@@ -18,7 +18,7 @@ import { RUNTIMES, makeRuntime, spawnExec } from "./runtime.js";
 import { readSessionUsage } from "./telemetry.js";
 import { formatUsage, sumUsage } from "../core/telemetry.js";
 import { priorAttemptCheckpoint } from "../core/checkpoint.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 const AUTHOR = "loomr-auto", BASE = "main", MAIN = "refs/heads/" + BASE;
 const MERGE_ID = ["NAME=" + AUTHOR, "EMAIL=" + AUTHOR + "@loomr.invalid", "DATE=@0 +0000"].flatMap((v) => ["GIT_AUTHOR_" + v, "GIT_COMMITTER_" + v]);

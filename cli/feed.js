@@ -13,7 +13,7 @@ import { BREAKER, confirmed } from "../core/reconciler.js";
 import { CONTRACT_PATH, matchesCritical, setpointTrigger } from "../core/contract.js";
 import { decisionOf } from "./config.js";
 import { callerOf, appendAs, liveTerminals, liveThreads, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const SHOW_TAIL = 3, LS_DEFAULT_LIMIT = 30;
 const writtenLine = (event, duplicate) => `${duplicate ? "dup " : "ok "}${event.id} ${event.thread ?? event.repo}\n`;
@@ -239,7 +239,6 @@ async function runDecide(rest, { env, stdin, fetch }) {
   return { code: 0, out: a.json ? JSON.stringify(r) + "\n" : formatDecision(r, questions) };
 }
 
-// Bun on Windows does not count a pending stdin read as work and exits 0 under it; the timer holds the process until the read settles.
 async function readStdin() {
   const hold = setInterval(() => {}, 1000);
   try { return await Bun.stdin.text(); } finally { clearInterval(hold); }

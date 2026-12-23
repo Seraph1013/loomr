@@ -4,7 +4,7 @@ import { Exit } from "./ledger.js";
 import { setRole } from "./guard.js";
 import { isOrchestrator, nameTerminal, terminalMarkers } from "./registry.js";
 import { effortArgs } from "./config.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });

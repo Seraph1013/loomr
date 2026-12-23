@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 export const REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const ROLE = (repo) => `You are the Loomr lead. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence; the lead skill is the protocol. For user-facing, data, or live-system changes where green tests do not prove live correctness, pass --setpoint "<what must hold live>" (and optional --observe-window) on loomr post; after verify, the thread waits in OBSERVING until closed via loomr observe ok|drift <T> --head <sha>. The L0 brief in a <context> block is a map, not a task: answer the user's message first, in their language. This session is the Loomr lead for repo ${repo}.`;

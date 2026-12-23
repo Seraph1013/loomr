@@ -2,7 +2,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
 import { basename, join } from "node:path";
 import { claudeSlug } from "./confine.js";
 import { parseSessionUsage, sessionUsage } from "../core/telemetry.js";
-import { homeOf } from "./home.js";
+import { homeOf } from "./db.js";
 
 const MAX_LOG_BYTES = 64 << 20, HEAD_BYTES = 256 << 10, DAY_MS = 864e5, MAX_DAYS = 31, SLACK_MS = 5000;
 const jsonl = (dir) => { try { return readdirSync(dir).filter((n) => n.endsWith(".jsonl")).map((n) => join(dir, n)); } catch { return []; } };

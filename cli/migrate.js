@@ -19,7 +19,6 @@ const there = (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined
 const namesIn = (dir) => (there(dir) ? readdirSync(dir).sort() : []);
 const stamp = (now) => new Date(now).toISOString().replace(/[-:]|\.\d+/g, "");
 const syncFile = (path, flags) => { const fd = openSync(path, flags); try { fsyncSync(fd); } finally { closeSync(fd); } };
-// Windows opens no directory for flushing (EPERM); NTFS journals the rename itself, and the manifest says where a cut-short move stands.
 const syncDir = (dir) => { if (process.platform !== "win32") syncFile(dir, "r"); };
 const count = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 
@@ -144,7 +143,7 @@ function stagingFor(target) {
 function saveManifest(backup, manifest) {
   const path = join(backup, MANIFEST), next = path + ".next";
   writeFileSync(next, JSON.stringify(manifest, null, 2) + "\n");
-  syncFile(next, "r+"); // Windows flushes only through a handle that may write
+  syncFile(next, "r+");
   renameSync(next, path);
   syncDir(backup);
 }

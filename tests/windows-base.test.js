@@ -16,7 +16,6 @@ function sandbox() {
   for (const key of ["FEED_FILE", "LOOMR_OUTBOX", "LOOMR_CONFIG", "HC_TERMINAL_ID", "REX_BLOCK", "CLAUDE_CODE_SESSION_ID"]) delete env[key];
   return { home, env };
 }
-// The write comes after the child is already waiting on the pipe, which is where Bun on Windows gave up.
 async function loomr(args, { env, cwd, input }) {
   const p = Bun.spawn([process.execPath, MAIN, ...args], { env, cwd, stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe" });
   if (input !== undefined) { await Bun.sleep(300); p.stdin.write(input); p.stdin.end(); }
@@ -62,7 +61,6 @@ test.if(WIN)("without HOME the ledger, config and guard marker live in the user 
   expect(configPath({ USERPROFILE: home })).toBe(home + "/.config/loomr/config.json");
 });
 
-// repoRoot loops synchronously, so only a child process with a deadline can tell a hang from an answer.
 function verdictOf(file, home) {
   const code = `const { verdict } = await import(${JSON.stringify(GUARD)}); process.stdout.write(String(verdict({ tool_name: "Edit", cwd: ${JSON.stringify(tmpdir())}, tool_input: { file_path: ${JSON.stringify(file)} } }, ${JSON.stringify(home)}) !== null));`;
   const p = Bun.spawnSync([process.execPath, "-e", code], { stdout: "pipe", stderr: "pipe", timeout: 10_000 });
@@ -132,7 +130,6 @@ let n = 0; migrate({ feed: process.argv[2], move: (a, b) => { if (n++) process.k
   expect(contents(dir)).toEqual(before);
 });
 
-// Windows will not rename a file another handle has open, so there the rollback waits for the reader to close.
 test("a rollback keeps what a killed writer left in the log, also when a reader held the database at the first try", () => {
   const { dir, feed } = oldStore(), before = contents(dir), { backup, to } = migrate({ feed });
   const since = makeEvent({ kind: "intent", repo: "app", author: "lead", role: "orchestrator", thread: "C", title: "since" });
