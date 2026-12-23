@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bindSession, processLevels, stateDirs } from "../cli/modfeed/bind.js";
@@ -248,6 +248,24 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
     b.screen = a.screen;
     expect([(await where("pi", a)).state, (await where("pi", b)).state]).toEqual(["unsure", "unsure"]);
     await Promise.all([a.stop(), b.stop()]);
+  });
+
+  test("pi: the installed extension records the session of its own process, follows a change, and clears what dead processes left", async () => {
+    const { piExtension } = await import("../cli/guard.js"), dir = join(home, ".pi/agent/loomr-sessions"), own = join(dir, process.pid + ".json"), on = {}, file = join(home, "loomr-guard.ts");
+    writeFileSync(file, piExtension("C:/none/loomr.exe"));
+    writeFileSync(join(dir, "4294967.json"), "{}");
+    const was = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = join(home, ".pi/agent");
+    try {
+      (await import(file)).default({ on: (name, f) => { (on[name] ??= []).push(f); } });
+      const say = (name, event, path) => { for (const f of on[name]) f(event, { sessionManager: { getSessionFile: () => path } }); };
+      expect(readdirSync(dir)).toEqual([]);
+      for (const path of ["C:\\s\\one.jsonl", "C:\\s\\two.jsonl"]) { say("session_start", { reason: "new" }, path); expect(JSON.parse(readFileSync(own, "utf8"))).toMatchObject({ pid: process.pid, file: path }); }
+      say("session_shutdown", { reason: "new" });
+      expect(readdirSync(dir)).toHaveLength(1);
+      say("session_shutdown", { reason: "quit" });
+      expect(readdirSync(dir)).toEqual([]);
+    } finally { if (was === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = was; }
   });
 
   test("processLevels: a reused pid's older process is no child", () => {
