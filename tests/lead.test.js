@@ -181,7 +181,7 @@ test("loomr lead --resume continues a session: each CLI's own flags, the deny fl
   expect((await plan({}, "--agent", "agy", "--resume")).args).toEqual([...deny, "--continue"]);
   expect((await plan({}, "--resume", "abc-1", "--agent", "agy")).args).toEqual([...deny, "--resume", "abc-1"]);
   expect((await plan({}, "--agent", "claude", "--resume")).args).toEqual([...no, "--continue", "--append-system-prompt", role]);
-  expect((await plan(hc, "--agent", "claude", "--resume=abc-1")).args).toEqual([...no, "--resume", "abc-1", "--append-system-prompt", role]);
+  expect((await plan(hc, "--agent", "claude", "--resume=abc-1")).args).toEqual([...no, "--resume", "abc-1", ...(process.platform === "win32" ? ["--settings", expect.stringContaining("loomr.exe guard || exit 2")] : []), "--append-system-prompt", role]);
   expect((await plan({}, "--agent", "pi", "--resume")).args).toEqual(["--exclude-tools", "edit,write", "--continue", "--append-system-prompt", role]);
   expect((await plan({}, "--agent", "pi", "--resume", "abc-1")).args).toEqual(["--exclude-tools", "edit,write", "--session", "abc-1", "--append-system-prompt", role]);
   for (const [args, head] of [[["--resume"], ["resume", "--last"]], [["--resume", "abc-1"], ["resume", "abc-1"]]]) {
