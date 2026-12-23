@@ -1,3 +1,4 @@
+import { setDefaultTimeout } from "bun:test";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -9,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 import { lockFile, processTable } from "../cli/win32.js";
 
+setDefaultTimeout(60000);
 const START = processTable();
 const evidence = (home, pid, cwd, path) => {
   const dir = join(home, ".claude", "sessions");

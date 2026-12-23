@@ -95,6 +95,7 @@ for (const [kind, begin] of Object.entries(ENGINES)) describe.skipIf(process.pla
       for (const a of agents) { a.last = null; a.cache = {}; if (a[kind]) { await a.tell("free", a[kind]); a[kind] = null; } }
       const base = home; home = join(base, "o" + order.join(""));
       for (const d of [".claude/sessions", ".codex/thread-writer-locks", ".gemini/antigravity-cli/presence", ".pi/agent/loomr-sessions", ".pi/agent/sessions", ".factory/logs"]) mkdirSync(join(home, d), { recursive: true });
+      if (kind === "pi") for (const a of agents) writeFileSync(join(home, ".pi/agent/loomr-sessions", a.pid + ".json"), JSON.stringify({ pid: a.pid, file: join(home, "not-written-yet.jsonl"), at: Date.now() }));
       const own = new Map();
       for (const i of order) {
         own.set(i, await begin(agents[i]));
