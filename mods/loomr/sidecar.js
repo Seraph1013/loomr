@@ -37,14 +37,12 @@ export async function call(cmd, args = []) {
 }
 
 let known = null;
-export function hasCommand(name) {
+export async function hasCommand(name) {
   if (!known) {
-    known = call("version").then((r) => {
-      if (r.error) { known = null; return null; }
-      return new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
-    });
+    const r = await call("version");
+    if (!r.error) known = new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
   }
-  return known.then((set) => Boolean(set?.has(name)));
+  return Boolean(known?.has(name));
 }
 export const forgetCommands = () => { known = null; };
 

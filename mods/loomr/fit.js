@@ -1,5 +1,5 @@
 import { layout, run, shared, setShared, openOverlay, closeOverlay } from "herdr";
-import { sidebarShown, KEY_WIN_H } from "./state.js";
+import { sidebarShown, viewOnScreen, windowUp, KEY_WIN_H } from "./state.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { custom } from "./custom.js";
 
@@ -19,8 +19,8 @@ const below = () => nodeOf("panel")?.above?.type === "column";
 
 export function fit(width, height) {
   const was = shared(KEY_FIT) ?? {}, cfg = custom(), hide = (id) => { setShared(KEY_FIT, { ...was, [id]: px(id, id === "panel" ? 380 : 250) }); run("layout.hide", { id }); };
-  const show = (id) => { setShared(KEY_FIT, { ...was, [id]: null }); run("layout.show", { id }); };
-  if (!(width > 0) || !nodeOf("panel")) return;
+  const show = (id) => { setShared(KEY_FIT, { ...was, [id]: null }); if (id === "panel") closePanelPeek(); run("layout.show", { id }); };
+  if (!(width >= 0) || !nodeOf("panel") || viewOnScreen("chat") === false || !windowUp()) return;
   if (below()) {
     if (panelShown() && height > 0 && height < CHAT_LOW) return hide("panel");
     if (was.panel && !panelShown() && height - was.panel >= CHAT_LOW + SLACK) return cfg.panel.shown ? show("panel") : setShared(KEY_FIT, { ...was, panel: null });
