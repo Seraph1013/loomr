@@ -238,8 +238,14 @@ async function runDecide(rest, { env, stdin, fetch }) {
   return { code: 0, out: a.json ? JSON.stringify(r) + "\n" : formatDecision(r, questions) };
 }
 
+// Bun on Windows does not count a pending stdin read as work and exits 0 under it; the timer holds the process until the read settles.
+async function readStdin() {
+  const hold = setInterval(() => {}, 1000);
+  try { return await Bun.stdin.text(); } finally { clearInterval(hold); }
+}
+
 export async function run(argv, deps = {}) {
-  const env = deps.env ?? process.env, stdin = deps.stdin ?? (() => Bun.stdin.text()), now = deps.now ?? Date.now(), exec = deps.exec ?? spawnExec;
+  const env = deps.env ?? process.env, stdin = deps.stdin ?? readStdin, now = deps.now ?? Date.now(), exec = deps.exec ?? spawnExec;
   const fetchFn = deps.fetch ?? globalThis.fetch;
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") return { code: 0, out: USAGE + "\n" };
