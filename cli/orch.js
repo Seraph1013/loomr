@@ -8,7 +8,7 @@ import { homeOf } from "./db.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });
-export const ORCH_ROLE = (repo) => `You are the Loomr lead, guard on. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The lead skill is the protocol. For user-facing, data, or live-system changes where green tests do not prove live correctness, pass --setpoint "<what must hold live>" (and optional --observe-window) on loomr post; after verify, the thread waits in OBSERVING until closed via loomr observe ok|drift <T> --head <sha>. The L0 brief below is a map, not a task: wait for the user, then answer in their language. This session is the Loomr lead for repo ${repo}.`;
+export const ORCH_ROLE = (repo, guarded = true) => `You are the Loomr lead, ${guarded ? "guard on" : "guard OFF: nothing stops an edit here but you"}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The lead skill is the protocol. For user-facing, data, or live-system changes where green tests do not prove live correctness, pass --setpoint "<what must hold live>" (and optional --observe-window) on loomr post; after verify, the thread waits in OBSERVING until closed via loomr observe ok|drift <T> --head <sha>. The L0 brief below is a map, not a task: wait for the user, then answer in their language. This session is the Loomr lead for repo ${repo}.`;
 const continued = (resume, byId = "--resume") => (resume === true ? ["--continue"] : resume ? [byId, resume] : []);
 export const ORCH_AGENTS = {
   claude: ({ model, effort, prompt, session, resume }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...effortArgs("claude", effort), ...(session ? ["--session-id", session] : []), ...continued(resume), "--append-system-prompt", prompt],
@@ -28,8 +28,8 @@ export function codexInstructions(env) {
   try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || homeOf(env) + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
 }
 
-export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null }) {
-  const role = ORCH_ROLE(repo), prompt = resume ? role : role + "\n\n" + brief.trim();
+export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null, guarded = true }) {
+  const role = ORCH_ROLE(repo, guarded), prompt = resume ? role : role + "\n\n" + brief.trim();
   const [cmd, ...args] = ORCH_AGENTS[agent]({ model, effort, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null, resume });
   return { agent, cwd, repo, cmd, args, briefChars: resume ? 0 : brief.length, guard: guard && { session: guard.session, terminal: guard.terminal, ...(guard.resumed ? { resumed: guard.resumed } : {}) }, ...(resume ? { resume } : {}), ...(name ? { name } : {}) };
 }
@@ -57,18 +57,25 @@ function execTty([cmd, ...args], { cwd, env }) {
 }
 const startTty = process.platform !== "win32" && typeof process.execve === "function" ? execTty : spawnTty;
 
-export async function startOrch(plan, { file, env, now = Date.now(), spawn = startTty }) {
+export async function startOrch(plan, { file, env, now = Date.now(), spawn = startTty, check = null }) {
   const g = plan.guard, made = [];
   for (const key of g ? new Set([g.session, g.resumed ?? g.session]) : []) {
     const fresh = !isOrchestrator(file, key);
     if (setRole(file, key, true, { ts: new Date(now).toISOString(), terminal: g.terminal, cwd: plan.cwd, agent: plan.agent, repo: plan.repo, ...(fresh ? { pid: process.pid } : {}), ...(plan.name ? { name: plan.name } : {}) }) && fresh) made.push(key);
   }
+  const undo = () => {
+    if (made.length) nameTerminal(file, g.terminal ?? g.session, "");
+    for (const key of made) setRole(file, key, false);
+  };
   process.on("SIGINT", ignore);
+  try {
+    const why = check && (await check({ agent: plan.agent, guard: g, cwd: plan.cwd, env }));
+    if (why) throw new Exit(1, "lead refused, nothing started: its guard would not stop an edit. " + why[0].toUpperCase() + why.slice(1) + ". To start without a guard, pass --unguarded");
+  } catch (e) { process.off("SIGINT", ignore); undo(); throw e; }
   try { return await spawn([plan.cmd, ...plan.args], { cwd: plan.cwd, env }); }
   catch (e) { throw new Exit(127, `cannot start ${plan.cmd}: ${e.message}`); }
   finally {
     process.off("SIGINT", ignore);
-    if (made.length) nameTerminal(file, g.terminal ?? g.session, "");
-    for (const key of made) setRole(file, key, false);
+    undo();
   }
 }

@@ -485,7 +485,7 @@ const writeHooks = (path, { text, json }, dryRun = false) => replaceFile(path, t
 const OURS = /\bloomr(?:\.exe)?'? guard( stop| brief| --agent (agy|codex)| stop --agent agy)?$/i;
 const PACKED = /^powershell(?:\.exe)? .*-EncodedCommand ([A-Za-z0-9+/=]+)$/i;
 const readable = (command) => { const c = String(command ?? "").trim(), m = PACKED.exec(c); return m ? Buffer.from(m[1], "base64").toString("utf16le").replace(/; exit \$LASTEXITCODE$/, "") : c; };
-const isOurs = (h) => OURS.test(readable(h?.command));
+export const isOurs = (h) => OURS.test(readable(h?.command));
 export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = false } = {}) {
   const doc = readHooks(settingsPath), hooks = doc.json[key], removed = [];
   if (!isObject(hooks)) return [];
