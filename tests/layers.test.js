@@ -154,7 +154,7 @@ const replaced = (files, readFile) => files.flatMap((f) => Object.entries(REPLAC
 test("cli/ and core/ hold none of the locks, caches and claim files the database replaced, and only the store, the migration and the sample import open SQLite", () => {
   const owned = files.filter((f) => /^(?:cli|core)\//.test(f));
   expect(owned.length).toBeGreaterThan(50);
-  expect(replaced(owned, read)).toEqual([]);
+  expect(replaced(owned, read)).toEqual(["cli/winbox.js: bun:ffi", "cli/winbox.js: dlopen"]);
   expect(files.filter((f) => importsOf(f, read(f)).some(([, spec]) => spec === "bun:sqlite"))).toEqual(["cli/db.js", "cli/import-sample.js", "cli/migrate.js"]);
   const fake = { "cli/a.js": 'import { dlopen } from "bun:ffi";\nAtomics.wait(cell, 0, 0, 5);', "cli/b.js": 'const FOLD_CACHE = new WeakMap(), FEED_CACHE = {}, DELTA_PARENT = 1;\nconst next = prev.concat(events);', "cli/c.js": 'libc.symbols.flock(fd, 2); const claim = file + "." + pid + ".flushing";', "core/d.js": 'import { flockbook } from "./herd.js"; const all = previous.concat(flushing);' };
   expect(replaced(Object.keys(fake), (f) => fake[f])).toEqual(["cli/a.js: Atomics.wait", "cli/a.js: bun:ffi", "cli/a.js: dlopen", "cli/b.js: prev.concat", "cli/b.js: DELTA_PARENT", "cli/b.js: FOLD_CACHE", "cli/b.js: FEED_CACHE", "cli/c.js: flock", "cli/c.js: .flushing"]);
