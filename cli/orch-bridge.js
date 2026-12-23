@@ -9,14 +9,14 @@ import { DEFAULT_FILE } from "./ledger.js";
 import { agyLost, recoverAgyLog } from "../core/agylog.js";
 import { withFiles } from "../core/herd.js";
 import { deliverToLead } from "./notify-queue.js";
+import { homeOf } from "./home.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;
 const errOf = (e) => String(e?.message ?? e);
 
-const homeOf = (env) => env.HOME || homedir();
-export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || homeOf(env) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
-export const herdrHome = (env = process.env) => env.HERDR_HOME || homeOf(env) + "/.config/herdr-app";
+export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || (homeOf(env) || homedir()) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed";
+export const herdrHome = (env = process.env) => env.HERDR_HOME || (homeOf(env) || homedir()) + "/.config/herdr-app";
 
 export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = process.env, exec = spawnExec, terminals = null } = {}) {
   const id = typeof terminal === "string" ? bare(terminal) : "", no = (code, error) => ({ ok: false, code, terminal: id, error });

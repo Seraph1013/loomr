@@ -22,6 +22,7 @@ import { startLoops } from "./serve-loop.js";
 import { VERSION } from "./update.js";
 import { firstLine, isPending, isSettled, byActivity, compactThread, streamCards } from "../core/view.js";
 import PAGE from "../web/dist/index.html" with { type: "text" };
+import { homeOf } from "./home.js";
 
 const BUILD_ID = Bun.hash(PAGE).toString(36);
 export const LIVE_HEAD = typeof __LOOMR_HEAD__ === "string" && __LOOMR_HEAD__ ? __LOOMR_HEAD__ : null;
@@ -364,7 +365,7 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
   const skillsOf = async (repo) => {
     const hit = skillLists.get(repo);
     if (hit && Date.now() - hit.at < SKILLS_TTL_MS) return hit.skills;
-    const home = env.HOME || homedir();
+    const home = homeOf(env) || homedir();
     let cwd = null;
     if (repo) {
       const hc = await getHc(), here = mapTerminals(hc.list, terminalRepos({ file, threads: readThreads(file), terminals: hc.list }))

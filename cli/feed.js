@@ -13,6 +13,7 @@ import { BREAKER, confirmed } from "../core/reconciler.js";
 import { CONTRACT_PATH, matchesCritical, setpointTrigger } from "../core/contract.js";
 import { decisionOf } from "./config.js";
 import { callerOf, appendAs, liveTerminals, liveThreads, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
+import { homeOf } from "./home.js";
 
 export const SHOW_TAIL = 3, LS_DEFAULT_LIMIT = 30;
 const writtenLine = (event, duplicate) => `${duplicate ? "dup " : "ok "}${event.id} ${event.thread ?? event.repo}\n`;
@@ -168,7 +169,7 @@ async function touchedFiles(dir, head, exec) {
 }
 let guardMod;
 async function runGuard(rest, { env, stdin, now, exec }) {
-  const file = env.FEED_FILE || DEFAULT_FILE, home = env.HOME ?? "";
+  const file = env.FEED_FILE || DEFAULT_FILE, home = homeOf(env) ?? "";
   const envelope = env.HC_TERMINAL_ID && (!rest.length || rest[1] === "pi");
   if ((((!rest.length || rest[0] === "--agent") && !envelope) || (rest.length === 1 && (rest[0] === "stop" || rest[0] === "brief"))) && !existsSync(dirname(file) + "/orchestrators")) return { code: 0, out: "" };
   guardMod ??= await import("./guard.js");
@@ -261,7 +262,7 @@ export async function run(argv, deps = {}) {
     return { code: r.code, out: v.json ? JSON.stringify(r.data) + "\n" : r.text };
   }
   if (command === "skills") {
-    const { scanSkills } = await import("./skills.js"), skills = scanSkills({ cwd: v.cwd ?? null, home: env.HOME });
+    const { scanSkills } = await import("./skills.js"), skills = scanSkills({ cwd: v.cwd ?? null, home: homeOf(env) });
     return { code: 0, out: v.json ? JSON.stringify({ ok: true, skills }) + "\n" : skills.map((k) => k.name + "\t" + k.description).join("\n") + "\n" };
   }
   if (command === "bot") {

@@ -18,6 +18,7 @@ import { RUNTIMES, makeRuntime, spawnExec } from "./runtime.js";
 import { readSessionUsage } from "./telemetry.js";
 import { formatUsage, sumUsage } from "../core/telemetry.js";
 import { priorAttemptCheckpoint } from "../core/checkpoint.js";
+import { homeOf } from "./home.js";
 
 const AUTHOR = "loomr-auto", BASE = "main", MAIN = "refs/heads/" + BASE;
 const MERGE_ID = ["NAME=" + AUTHOR, "EMAIL=" + AUTHOR + "@loomr.invalid", "DATE=@0 +0000"].flatMap((v) => ["GIT_AUTHOR_" + v, "GIT_COMMITTER_" + v]);
@@ -160,7 +161,7 @@ async function findCheckout({ repo, threads, autoState, env, exec, root = null }
   const here = (dir) => typeof dir === "string" && !inSeat(dir) && gitRepoName(dir) === repo;
   const cut = attempts.filter((a) => a.worktree.endsWith(a.suffix)).map((a) => a.worktree.slice(0, -a.suffix.length));
   const trees = threads.filter((t) => t.repo === repo && t.worktree).sort((a, b) => (a.dispatched_at < b.dispatched_at ? 1 : -1)).map((t) => t.worktree);
-  return cut.find(here) ?? trees.find(here) ?? (await hcTerminals(exec)).map((t) => t.cwd).find(here) ?? [...(workspaceRootOr(env, root) ? [join(workspaceRootOr(env, root), repo)] : []), join(env.HOME || homedir(), repo)].find(here) ?? null;
+  return cut.find(here) ?? trees.find(here) ?? (await hcTerminals(exec)).map((t) => t.cwd).find(here) ?? [...(workspaceRootOr(env, root) ? [join(workspaceRootOr(env, root), repo)] : []), join(homeOf(env) || homedir(), repo)].find(here) ?? null;
 }
 
 export async function checkoutOf({ file, repo, env, exec }) {

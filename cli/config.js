@@ -5,6 +5,7 @@ import { API_FORMATS, HTTP_URL, PROVIDERS, PROVIDER_NAMES, decisionSettings } fr
 import { isObj } from "../core/view.js";
 import { BOT_ID_RE, REPO_RE as BOT_REPO_RE } from "../core/bot-contract.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
+import { homeOf } from "./home.js";
 
 export const ROLES = {
   lead: { order: ["agy", "claude", "codex", "pi"], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },
@@ -37,7 +38,7 @@ export function effortProblem(agent, effort) {
   return !levels || levels.includes(effort) ? null : `effort "${effort}" is not a level of ${agent}: pick ${levels.join("|")}`;
 }
 
-export const configPath = (env) => env.LOOMR_CONFIG || (env.HOME ?? "") + "/.config/loomr/config.json";
+export const configPath = (env) => env.LOOMR_CONFIG || (homeOf(env) ?? "") + "/.config/loomr/config.json";
 
 export function readConfig(path) {
   let text, data;
@@ -94,7 +95,7 @@ export function workspaceRootOf(data, env, no = bad) {
   if (!(p.startsWith("/") || p === "~" || p.startsWith("~/"))) no("workspace_root must be absolute or start with ~/, got " + JSON.stringify(raw));
   if (p.split("/").includes("..")) no("workspace_root must not hold .., got " + JSON.stringify(raw));
   if (p === "/" || p === "~") no("workspace_root must be a folder below / or ~, got " + JSON.stringify(raw));
-  return p.startsWith("~") ? (env.HOME ?? "") + p.slice(1) : p;
+  return p.startsWith("~") ? (homeOf(env) ?? "") + p.slice(1) : p;
 }
 export const readWorkspaceRoot = (env) => workspaceRootOf(readConfig(configPath(env)), env, (m) => bad(`config ${configPath(env)}: ${m}`));
 
@@ -369,7 +370,7 @@ export function parseModelList(text) {
   return [...new Set(out)];
 }
 function codexModels(env, read) {
-  const file = (env.CODEX_HOME || (env.HOME ?? "") + "/.codex") + "/models_cache.json";
+  const file = (env.CODEX_HOME || (homeOf(env) ?? "") + "/.codex") + "/models_cache.json";
   try {
     const list = JSON.parse(read(file))?.models;
     const ids = (Array.isArray(list) ? list : []).filter((m) => isObj(m) && m.visibility !== "hide")

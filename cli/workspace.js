@@ -14,6 +14,7 @@ import { isDir } from "./skills.js";
 import { selfArgv } from "./reconciler.js";
 import { confirmed, foldAutoState } from "../core/reconciler.js";
 import { knownRepos, isValidWorkspaceSlug, WORKSPACE_SLUG_RE } from "../core/workspace.js";
+import { homeOf } from "./home.js";
 
 export const PAUSE_REASON = "the human closed this workspace from the web";
 const DIRS = "workspace_dir";
@@ -47,7 +48,7 @@ function dirCandidates({ file, env, events, repo }) {
   const ready = events.filter((e) => e.kind === "workspace_ready" && e.repo === repo && e.workspace?.dir).map((e) => e.workspace.dir).reverse();
   let root = null;
   try { root = readWorkspaceRoot(env); } catch {}
-  const guess = [root && join(root, repo), join(env.HOME || homedir(), repo)].filter((d) => d && gitRepoName(d) === repo);
+  const guess = [root && join(root, repo), join(homeOf(env) || homedir(), repo)].filter((d) => d && gitRepoName(d) === repo);
   return [...kept, ...marked, ...ready, ...guess];
 }
 

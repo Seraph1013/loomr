@@ -4,6 +4,7 @@ import { Exit } from "./ledger.js";
 import { setRole } from "./guard.js";
 import { isOrchestrator, nameTerminal, terminalMarkers } from "./registry.js";
 import { effortArgs } from "./config.js";
+import { homeOf } from "./home.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });
@@ -24,7 +25,7 @@ export function guardKey(agent, env, uuid = () => crypto.randomUUID(), resume = 
 }
 
 export function codexInstructions(env) {
-  try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || env.HOME + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
+  try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || homeOf(env) + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
 }
 
 export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null }) {

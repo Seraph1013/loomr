@@ -2,6 +2,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, realpathSync,
 import { basename, join } from "node:path";
 import { claudeSlug } from "./confine.js";
 import { parseSessionUsage, sessionUsage } from "../core/telemetry.js";
+import { homeOf } from "./home.js";
 
 const MAX_LOG_BYTES = 64 << 20, HEAD_BYTES = 256 << 10, DAY_MS = 864e5, MAX_DAYS = 31, SLACK_MS = 5000;
 const jsonl = (dir) => { try { return readdirSync(dir).filter((n) => n.endsWith(".jsonl")).map((n) => join(dir, n)); } catch { return []; } };
@@ -27,15 +28,15 @@ function codexCwd(f) {
 
 const SOURCES = {
   claude: ({ env, cwds, sessionId }) => {
-    const root = join(env.CLAUDE_CONFIG_DIR || join(env.HOME ?? "", ".claude"), "projects");
+    const root = join(env.CLAUDE_CONFIG_DIR || join(homeOf(env) ?? "", ".claude"), "projects");
     return cwds.flatMap((c) => jsonl(join(root, claudeSlug(c)))).filter((f) => !sessionId || basename(f) === sessionId + ".jsonl");
   },
   pi: ({ env, cwds, sessionId }) => {
-    const root = join(env.PI_CODING_AGENT_DIR || join(env.HOME ?? "", ".pi/agent"), "sessions");
+    const root = join(env.PI_CODING_AGENT_DIR || join(homeOf(env) ?? "", ".pi/agent"), "sessions");
     return cwds.flatMap((c) => jsonl(join(root, piSlug(c)))).filter((f) => !sessionId || basename(f).includes(sessionId));
   },
   codex: ({ env, cwds, sessionId, start, now }) => {
-    const root = join(env.CODEX_HOME || join(env.HOME ?? "", ".codex"), "sessions"), from = Number.isFinite(start) ? Math.max(start - DAY_MS, now - MAX_DAYS * DAY_MS) : now - DAY_MS, days = new Set();
+    const root = join(env.CODEX_HOME || join(homeOf(env) ?? "", ".codex"), "sessions"), from = Number.isFinite(start) ? Math.max(start - DAY_MS, now - MAX_DAYS * DAY_MS) : now - DAY_MS, days = new Set();
     for (let t = from; t <= now + DAY_MS; t += DAY_MS / 2) days.add(localDay(t));
     return [...days].flatMap((d) => jsonl(join(root, d))).filter((f) => (sessionId ? basename(f).includes(sessionId) : cwds.includes(codexCwd(f))));
   },

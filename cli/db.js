@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, statSync } from "node:fs";
 import { uptime } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { advance, foldLedger, shortHead, FOLD_VERSION } from "../core/ledger.js";
+import { homeOf } from "./home.js";
 
 export class Exit extends Error { constructor(code, message, usage = false) { super(message); this.exit = code; this.usage = usage; } }
 export const fail = (m) => { throw new Exit(2, m); };
 export const usage = (m) => { throw new Exit(2, m, true); };
 
-export const STORE_FILE = "loomr.db", DEFAULT_FILE = process.env.HOME + "/loomr/.state/" + STORE_FILE, LEGACY_FEED = "feed-v2.jsonl", SCHEMA_VERSION = "2";
+export const STORE_FILE = "loomr.db", DEFAULT_FILE = homeOf(process.env) + "/loomr/.state/" + STORE_FILE, LEGACY_FEED = "feed-v2.jsonl", SCHEMA_VERSION = "2";
 const STORE_NAME = /\.(db|sqlite|sqlite3)$/, OPEN_MAX = 16, WAL_TRIES = 10, WAL_WAIT_MS = 50;
 const READ_ONLY = constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI, NO_INDEX = /^SQLITE_(CANTOPEN|READONLY)/;
 
