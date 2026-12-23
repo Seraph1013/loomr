@@ -379,10 +379,10 @@ export async function run(argv, deps = {}) {
       mode: "worktree", commonDir: common.stdout.trim(), branch: tree.branch, sandbox }).argv;
   };
   const boxLaunch = async ({ inner, tree, thread, slug, worker, agent, repo, origin, host }) => {
-    const [{ confineArgv, outboxRoot, prepareOutbox, workerHome }, { checkBox }, { mkdtempSync }, { tmpdir }, { join, resolve }] = await Promise.all([import("./confine.js"), import("./box.js"), import("node:fs"), import("node:os"), import("node:path")]);
-    const engine = v.cmd ? null : agent, outbox = prepareOutbox(outboxRoot(file), slug + "-launch", { thread, attempt: "launch", author: worker, repo, ...host.meta, clone: tree.worktree, origin }), tmp = mkdtempSync(join(tmpdir(), "loomr-" + slug + "-"));
+    const [{ confineArgv, outboxRoot, prepareOutbox, workerDir }, { checkBox }, { resolve }] = await Promise.all([import("./confine.js"), import("./box.js"), import("node:path")]);
+    const engine = v.cmd ? null : agent, outbox = prepareOutbox(outboxRoot(file), slug + "-launch", { thread, attempt: "launch", author: worker, repo, ...host.meta, clone: tree.worktree, origin }), tmp = workerDir(file, slug + "-launch", "tmp");
     checkBox({ dirs: [tree.worktree, tmp, outbox], engine, env: { ...env, FEED_FILE: resolve(file) } });
-    return confineArgv({ argv: inner, workspace: tree.worktree, tmp, outbox, engine, env, mode: "clone", sandbox: "winbox", stateHome: workerHome(file, slug + "-launch") }).argv;
+    return confineArgv({ argv: inner, workspace: tree.worktree, tmp, outbox, engine, env, mode: "clone", sandbox: "winbox", stateHome: workerDir(file, slug + "-launch", "home") }).argv;
   };
   const launchThread = async (threadId, acceptText, picked, k = key) => {
     const { agent, model, effort = null } = picked, sandbox = await launchSandbox(), boxed = sandbox === "winbox", bare = !sandbox && process.platform === "win32";

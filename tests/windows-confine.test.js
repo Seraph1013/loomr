@@ -5,7 +5,7 @@ import { dirname, join, parse } from "node:path";
 import { confineArgv, detectSandbox, prepareOutbox, outboxRoot } from "../cli/confine.js";
 import { boxEnv, engineBox, grantable, programOf } from "../cli/box.js";
 import { capOf, commandLine, peerTrust, selfTest, trustOf } from "../cli/winbox.js";
-import { ensureClone } from "../cli/launch.js";
+import { WORKER_PROTOCOL, ensureClone } from "../cli/launch.js";
 import { drainOutboxes, launchAttempt } from "../cli/reconciler.js";
 import { makeEvent, readEvents, readThread } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
@@ -63,6 +63,21 @@ win("the ACL is changed on a directory Loomr made and nowhere else", async () =>
   expect(at(join(box, "in"))).toThrow("link");
   const bad = Bun.spawnSync(confineArgv({ argv: ["cmd.exe", "/c", "echo ran"], workspace: r.main, tmp: r.tmp, env: r.env, sandbox: "winbox" }).argv, { env: r.env });
   expect([bad.exitCode, String(bad.stdout)]).toEqual([126, ""]);
+});
+
+win("loomr-user, the user's own Herdr settings and button commands, is never writable to a worker", async () => {
+  const r = await rig(), config = join(r.root, "home", ".config", "herdr-app"), user = join(config, "loomr-user"), odd = join(realpathSync(tmpdir()), "loomr-user"), inTree = join(dirname(r.file), "workers", "w", "loomr-user");
+  for (const d of [user, odd, inTree]) { mkdirSync(d, { recursive: true }); writeFileSync(join(d, "buttons.json"), "{}"); }
+  made.push(odd);
+  try {
+    for (const d of [user, odd, inTree, config]) expect(() => grantable(d, { ...r.env, HOME: join(r.root, "home") })).toThrow("refus");
+    for (const d of [user, odd, inTree]) {
+      r.box(["cmd.exe", "/d", "/s", "/c", 'echo x>"' + join(d, "new.json") + '"&echo x>>"' + join(d, "buttons.json") + '"&del /f "' + join(d, "buttons.json") + '"']);
+      expect([existsSync(join(d, "new.json")), readFileSync(join(d, "buttons.json"), "utf8")]).toEqual([false, "{}"]);
+      const asked = Bun.spawnSync(confineArgv({ argv: ["cmd.exe", "/c", "echo ran"], workspace: r.clone, tmp: d, env: r.env, sandbox: "winbox" }).argv, { env: r.env });
+      expect([asked.exitCode, String(asked.stdout)]).toEqual([126, ""]);
+    }
+  } finally { rmSync(odd, { recursive: true, force: true }); }
 });
 
 win("capOf is one S-1-5-21 capability per directory, whatever its case", () => {
@@ -135,6 +150,7 @@ win("launchAttempt starts without env or sh, and tells the worker how main reach
   const seat = await launchAttempt({ file: r.file, repoDir: r.main, thread: readThread(r.file, "T"), threads: [], attempt: "a1", agent: "agy", model: null, env: r.env, exec, sandbox: "winbox" });
   const argv = runs[0].slice(runs[0].indexOf("--") + 1);
   expect([argv.includes("env"), argv.includes("confine"), argv.includes("FEED_ATTEMPT=a1")]).toEqual([false, true, true]);
+  expect(WORKER_PROTOCOL.startsWith("---")).toBe(false);
   expect(seat.accept).not.toContain("git pull --rebase origin main");
   const bundle = /git pull --rebase "([^"]+)" main/.exec(seat.accept)[1];
   writeFileSync(join(r.main, "c.txt"), "3\n"); git(r.main, "add", "-A"); git(r.main, "commit", "-qm", "moved");

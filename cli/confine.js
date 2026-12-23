@@ -133,7 +133,7 @@ export function unconfinedArgv(argv, cwd, platform = process.platform) {
   const p = plainArgv(argv);
   return [...selfArgv(), "confine", "--off", "--cwd", p.cwd ?? cwd, ...p.opts, "--", ...p.rest];
 }
-export const workerHome = (feedFile, slug) => join(dirname(resolve(feedFile)), "workers", slug, "home");
+export function workerDir(feedFile, slug, name) { const dir = join(dirname(resolve(feedFile)), "workers", slug, name); mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir; }
 
 const getconf = (name) => { const r = Bun.spawnSync(["getconf", name]); return r.exitCode === 0 ? String(r.stdout).trim() || null : null; };
 function gitDirOf(workspace) {

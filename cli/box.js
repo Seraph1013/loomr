@@ -19,8 +19,9 @@ export function grantable(path, env = process.env) {
     if (st.isSymbolicLink()) refuse(path, p + " is a link");
     if (!st.isDirectory()) refuse(path, p + " is not a directory");
   }
+  if (abs.split(/[\\/]/).some((n) => n.toLowerCase() === "loomr-user")) refuse(path, "loomr-user holds the user's own Herdr settings and button commands");
   const dir = real(abs) ?? refuse(path, "its real path cannot be read"), ledger = real(dirname(resolve(env.FEED_FILE || DEFAULT_FILE))), temp = real(tmpdir());
-  for (const [what, keep] of [["a drive root", parse(dir).root], ["the home folder", real(homedir())], ["the home folder", env.USERPROFILE && real(env.USERPROFILE)], ["the home folder", env.HOME && real(env.HOME)], ["the temp folder", temp], ["the ledger folder", ledger], ["the Windows folder", real(env.SystemRoot || "C:\\Windows")]])
+  for (const [what, keep] of [["a drive root", parse(dir).root], ["the home folder", real(homedir())], ["the home folder", env.USERPROFILE && real(env.USERPROFILE)], ["the home folder", env.HOME && real(env.HOME)], ["the temp folder", temp], ["the ledger folder", ledger], ...[env.HOME, env.USERPROFILE, homedir()].filter(Boolean).map((h) => ["the Herdr config folder", real(join(h, ".config", "herdr-app"))]), ["the Herdr config folder", env.HERDR_APP_HOME ? real(env.HERDR_APP_HOME) : null], ["the Herdr config folder", env.APPDATA ? real(join(env.APPDATA, "herdr-app")) : null], ["the Windows folder", real(env.SystemRoot || "C:\\Windows")]])
     if (keep && (same(dir, keep) || below(keep, dir))) refuse(path, "it is " + what + ", or holds it");
   if (temp && below(dir, temp) && relative(temp, dir).startsWith("loomr-")) return dir;
   if (ledger && dirname(dirname(dir)) && same(dirname(dirname(dir)), ledger) && basename(dirname(dir)) === "outbox" && readOutboxMeta(dir)) return dir;
@@ -54,6 +55,10 @@ export function boxEnv(env, { engine = null } = {}) {
   return Object.fromEntries(Object.entries(env).filter(([k]) => !SESSION_ENV.test(k) && !secrets.has(k.toUpperCase())));
 }
 
+function openssl(env) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  return { GIT_CONFIG_COUNT: String(n + 1), ["GIT_CONFIG_KEY_" + n]: "http.sslBackend", ["GIT_CONFIG_VALUE_" + n]: "openssl" };
+}
 const CLAUDE_KEYS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], UNSUPPORTED = {
   codex: "it must write its own state folder, and its login lives in a file there", pi: "it must write its own state folder, which holds its login" };
 export function engineRefusal(engine) {
@@ -119,8 +124,9 @@ export function runConfined(args, { env = process.env } = {}) {
     ownDirs([o.ws, o.tmp, o.outbox, box.home].filter(Boolean), cap, feed);
     selfTest(realpathSync.native(o.tmp), cap);
     for (const note of box.notes) console.error("loomr: " + note);
-    const inner = { ...boxEnv(env, { engine: o.engine ?? null }), ...o.set, ...box.vars, TEMP: o.tmp, TMP: o.tmp, TMPDIR: o.tmp, npm_config_cache: join(o.tmp, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(o.tmp, "bun-cache"), PIP_CACHE_DIR: join(o.tmp, "pip-cache"), GOCACHE: join(o.tmp, "go-cache"), ...(o.outbox ? { LOOMR_OUTBOX: o.outbox } : {}) };
+    const inner = { ...boxEnv(env, { engine: o.engine ?? null }), ...o.set, ...box.vars, ...openssl(feed), TEMP: o.tmp, TMP: o.tmp, TMPDIR: o.tmp, npm_config_cache: join(o.tmp, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(o.tmp, "bun-cache"), PIP_CACHE_DIR: join(o.tmp, "pip-cache"), GOCACHE: join(o.tmp, "go-cache"), ...(o.outbox ? { LOOMR_OUTBOX: o.outbox } : {}) };
     for (const k of o.unset) delete inner[k];
+    if (/loomr[^\\/]*\.exe$/i.test(process.execPath)) { const at = Object.keys(inner).find((k) => k.toUpperCase() === "PATH") ?? "PATH"; inner[at] = dirname(process.execPath) + delimiter + (inner[at] ?? ""); }
     return startProcess({ argv: programOf(box.argv, inner), cwd, env: inner, cap });
   } catch (e) { throw e instanceof Exit ? e : new Exit(126, "confine: nothing was started: " + oneLine(e.message)); }
 }
