@@ -218,4 +218,4 @@ export async function placed(terminal, opts) {
   return found;
 }
 
-export const unsureText = (terminal, found) => `${found.why} Nothing is shown, so you do not see another agent's messages. A message you send here still goes to terminal ${terminal}${found.info.name ? ` (${found.info.name})` : ""}, ${found.kind}.`;
+export const unsureText = (terminal, found) => `What you send goes to terminal ${terminal}${found.info.name ? ` (${found.info.name})` : ""}, ${found.kind}. ${found.why} Nothing is shown, so you do not read another agent's messages here.`;

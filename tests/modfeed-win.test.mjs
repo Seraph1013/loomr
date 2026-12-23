@@ -1975,7 +1975,7 @@ test("an agent that ran but cannot be placed is a locate error that names the te
   sb.setState({ screen: "" });
   const r = runCli(sb, ["feed", "--terminal", "t7", "--cache", sb.cache]);
   assert.equal(r.error?.code, "locate");
-  assert.match(r.error.message, /still goes to terminal t7 \(agy-two\), agy/);
+  assert.match(r.error.message, /^What you send goes to terminal t7 \(agy-two\), agy\. /);
   assert.equal(r.rows.length, 0);
   const send = (...more) => runCli(sb, ["send", "--terminal", "t7", "--text", "hi", "--expect-kind", "agy", ...more, "--cache", sb.cache]).find("done").result;
   assert.equal(send("--expect-path", "C:\\other\\transcript_full.jsonl"), "changed");

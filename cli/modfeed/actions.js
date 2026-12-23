@@ -11,7 +11,7 @@ import {
 import { AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
 import { hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
-import { REMOTE_OFF, loadConfig, locate, parseTerminalArg, placed, unsureText } from "./locate.js";
+import { REMOTE_OFF, loadConfig, locate, parseTerminalArg, placed } from "./locate.js";
 import { spawnSync } from "node:child_process";
 import {
   TEXT_CAP, cutText, decodeBase64, fingerprintBase64, fnv1a, foundInLine, headerFromBytes,

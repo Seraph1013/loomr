@@ -8,6 +8,8 @@ const EPOCH_MS = 11644473600000, PI_START_MS = 15000, CLOCK_MS = 1000, LOG_TAIL 
 
 const names = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
+const born = (path) => { try { return statSync(path).birthtimeMs; } catch { return 0; } };
+const written = (path) => { try { return statSync(path).mtimeMs; } catch { return 0; } };
 const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
 const startMs = (start) => Number(start / 10000n) - EPOCH_MS;
 
@@ -95,16 +97,18 @@ async function twice(look, last) {
 function codex({ dirs, levels, last }) {
   const mine = new Set(levels.flat());
   return twice(() => {
-    const found = new Map();
-    let empty = false;
+    const own = new Map();
     for (const dir of dirs.codex) for (const name of names(join(dir, "thread-writer-locks"))) {
       const id = name.slice(0, -5), file = join(dir, "thread-writer-locks", name);
       if (!name.endsWith(".lock") || !UUID.test(id) || !fileLocked(file)) continue;
       const pids = fileHolders(file).filter((pid) => mine.has(pid)), path = pids.length ? codexRollout(dir, id) : null;
-      if (pids.length && !path) empty = true;
-      else if (path && !codexHelper(path)) for (const pid of pids) add(found, pid, path);
+      if (path && codexHelper(path)) continue;
+      for (const pid of pids) add(own, pid, { path, at: Math.max(born(file), path ? written(path) : 0) });
     }
-    return nearest(levels, found, "codex thread lock") ?? (empty ? pending : null);
+    const level = levels.find((pids) => pids.some((pid) => own.has(pid)));
+    if (!level) return null;
+    const [now] = level.flatMap((pid) => own.get(pid) ?? []).sort((a, b) => b.at - a.at);
+    return now.path ? bound(now.path, "codex thread lock") : pending;
   }, last);
 }
 
@@ -135,7 +139,7 @@ async function agy({ dirs, levels, argv, last }) {
   return path ? bound(path, "agy --conversation, open in another window too") : null;
 }
 
-function droid({ dirs, levels, table, cache }) {
+function droid({ dirs, levels, table, argv, cache }) {
   const found = new Map(), pids = new Map(levels.flat().map((pid) => [String(pid), pid]));
   let empty = false;
   for (const dir of dirs.droid) {
@@ -161,7 +165,10 @@ function droid({ dirs, levels, table, cache }) {
       if (path) add(found, pids.get(pid), path); else empty = true;
     }
   }
-  return nearest(levels, found, "droid log of its process") ?? (empty ? pending : null);
+  const logged = nearest(levels, found, "droid log of its process") ?? (empty ? pending : null), named = argOf(argv, "--resume", "-r");
+  if (logged || !UUID.test(named ?? "")) return logged;
+  const path = dirs.droid.flatMap((dir) => names(join(dir, "sessions")).map((d) => join(dir, "sessions", d, named + ".jsonl"))).find(isFile);
+  return path ? bound(path, "droid --resume") : null;
 }
 
 const piStamp = (name) => { const m = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z_(.+)\.jsonl$/.exec(name); return m ? { at: Date.parse(m[1] + "T" + m[2] + ":" + m[3] + ":" + m[4] + "." + m[5] + "Z"), id: m[6] } : null; };
@@ -184,14 +191,14 @@ async function pi({ dirs, levels, table, argv, cwd, last, screen }) {
   }
   const agent = levels.flat().find(isPi);
   if (!agent) return null;
-  const born = startMs(table.get(agent).start), wanted = normPath(cwd), sessions = [];
+  const began = startMs(table.get(agent).start), wanted = normPath(cwd), sessions = [];
   const folders = dirs.pi.flatMap((dir) => { const own = argOf(argv, "--session-dir"); return own ? [own] : names(join(dir, "sessions")).filter((d) => normPath(cwd).replace(/[^A-Za-z0-9]/g, "-") === d.slice(2, -2).toLowerCase().replace(/[^A-Za-z0-9]/g, "-")).map((d) => join(dir, "sessions", d)); });
   for (const folder of folders) for (const name of names(folder)) { const s = piStamp(name); if (s) sessions.push({ ...s, path: join(folder, name) }); }
   const cwdOf = (path) => { const at = headRecords(path, 1)[0]?.cwd; return typeof at === "string" && normPath(at) === wanted; };
   const named = argOf(argv, "--session", "--session-id");
   const start = named ? (isFile(named) ? named : sessions.find((s) => s.id === named)?.path ?? null) : null;
   const first = last ?? (start ? bound(start, "pi --session") : null);
-  const newer = sessions.filter((s) => s.at >= born && s.path !== first?.path && cwdOf(s.path));
+  const newer = sessions.filter((s) => s.at >= began && s.path !== first?.path && cwdOf(s.path));
   if (first && !newer.length) return first;
   const shown = squeeze(await screen()), onScreen = (s) => piTexts(s.path).some((text) => shown.includes(text));
   const mine = newer.filter(onScreen);
@@ -199,8 +206,8 @@ async function pi({ dirs, levels, table, argv, cwd, last, screen }) {
   if (argv.some((a) => ["--continue", "-c", "--resume", "-r", "--session", "--fork"].includes(a.split("=")[0]))) return unsure("Pi continued an earlier session and did not say which.");
   if (!newer.length) return pending;
   const [only] = mine, owner = (s) => [...table].filter(([pid, p]) => pid !== agent && /^(?:node|pi|bun)\.exe$/i.test(p.name) && !levels.flat().includes(pid) && s.at >= startMs(p.start) && s.at - startMs(p.start) <= PI_START_MS && isPi(pid));
-  if (mine.length === 1 && only.at - born <= PI_START_MS && !owner(only).length) return bound(only.path, "pi start time and screen");
-  return mine.length || newer.some((s) => s.at - born <= PI_START_MS) ? unsure("More than one Pi session here could be this terminal's.") : pending;
+  if (mine.length === 1 && only.at - began <= PI_START_MS && !owner(only).length) return bound(only.path, "pi start time and screen");
+  return mine.length || newer.some((s) => s.at - began <= PI_START_MS) ? unsure("More than one Pi session here could be this terminal's.") : pending;
 }
 
 const ENGINES = { claude, codex, agy, droid, pi };

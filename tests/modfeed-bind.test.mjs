@@ -181,6 +181,25 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
     await Promise.all([a.stop(), b.stop()]);
   });
 
+  test("codex: after /new it keeps both threads locked, and the one it opened or wrote last is shown", async () => {
+    const [a, b] = await Promise.all([agent(), agent()]), old = await ENGINES.codex(a), other = await ENGINES.codex(b), id = uuid();
+    await Bun.sleep(30);
+    await a.tell("lock", join(home, ".codex/thread-writer-locks", id + ".lock"));
+    expect(await where("codex", a)).toMatchObject({ state: "pending", path: null });
+    a.codex = null;
+    const now = put(join(dirname(old), "rollout-x-" + id + ".jsonl"), { type: "session_meta", payload: { id, cwd: CWD, source: "cli" } });
+    expect((await where("codex", a)).path).toBe(now);
+    const sub = uuid();
+    await a.tell("lock", join(home, ".codex/thread-writer-locks", sub + ".lock"));
+    put(join(dirname(old), "rollout-x-" + sub + ".jsonl"), { type: "session_meta", payload: { id: sub, source: { subagent: { other: "x" } } } });
+    expect((await where("codex", a)).path).toBe(now);
+    await Bun.sleep(30);
+    appendFileSync(old, "{}\n");
+    appendFileSync(other, "{}\n");
+    expect([(await where("codex", a)).path, (await where("codex", b)).path]).toEqual([old, other]);
+    await Promise.all([a.stop(), b.stop()]);
+  });
+
   test("droid: after /new the old session's background lines do not bring it back", async () => {
     const a = await agent(), old = uuid(), now = uuid();
     await ENGINES.droid(a, old);
@@ -191,6 +210,15 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
     a.cache = {}; a.last = null;
     expect((await where("droid", a)).path).toBe(path);
     await a.stop();
+  });
+
+  test("droid: a resumed session shows before its log names it, and the log wins once it does", async () => {
+    const [a, b] = await Promise.all([agent(), agent()]), id = uuid(), path = await ENGINES.droid(a, id);
+    b.argv = ["droid", "--resume", id];
+    expect((await where("droid", b)).path).toBe(path);
+    const next = await ENGINES.droid(b);
+    expect([(await where("droid", b)).path, (await where("droid", a)).path]).toEqual([next, path]);
+    await Promise.all([a.stop(), b.stop()]);
   });
 
   test("pi without the extension: start time and screen must agree on one session, else nothing is shown", async () => {
