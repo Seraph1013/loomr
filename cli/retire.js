@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { makeRuntime } from "./runtime.js";
 import { SAFE_GIT, confineArgv, detectSandbox, isPrivateClone } from "./confine.js";
 import { firstLine } from "../core/view.js";
+import { spellings, under } from "./guard-win.js";
 
 export const retirable = (t) => (t.retired ? true : Boolean(t.verified) && !t.blocked_kind);
 const real = (p) => (existsSync(p) ? realpathSync(p) : p);
@@ -81,6 +82,10 @@ export async function retireOne(t, { exec, env = process.env, dry = false, force
     const closed = await runtime.close(t.terminal);
     if (!closed.ok) return { ...base, action: "kept", note: "close " + t.terminal + " failed: " + closed.note };
     done.push("closed " + t.terminal);
+  }
+  if (process.platform === "win32" && guard.remove) {
+    const [here, gone] = [process.cwd(), t.worktree].map((p) => spellings(p).at(-1));
+    if (under(here + "\\", gone)) process.chdir(dirname(real(t.worktree)));
   }
   let action = "retired", note = null;
   if (guard.remove && guard.clone) {

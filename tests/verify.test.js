@@ -7,11 +7,14 @@ import { run } from "../cli/feed.js";
 import { evidenceReason } from "../cli/guard.js";
 import { fullBody, makeEvent, readEvents, readThread } from "../cli/ledger.js";
 import { FOLD_VERSION } from "../core/ledger.js";
+import { quoted } from "../core/herd.js";
+import { closeDb } from "../cli/db.js";
 import { seed } from "./store-fixture.js";
 
 const MAIN = join(import.meta.dir, "../cli/main.js"), made = [];
-afterAll(() => { for (const root of made) rmSync(root, { recursive: true, force: true }); });
+afterAll(() => { for (const root of made) { closeDb(join(root, "loomr.db")); rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } });
 const short = (sha) => sha.slice(0, 7);
+const WIN = process.platform === "win32", literally = (s) => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), LEFT = WIN ? "cat /proc/$!/winpid" : "echo $!";
 async function until(what, act) {
   for (let i = 0; i < 1000; i++) { if (act()) return; await Bun.sleep(10); }
   throw new Error("still waiting for " + what);
@@ -50,7 +53,7 @@ async function rig() {
 test("a passing command is the proof: one receipt of what ran, on which tree and how it ended; the thread is VERIFIED, or OBSERVING with a setpoint", async () => {
   const r = await rig(), ok = await r.cli(["verify", "--thread", "T", "--summary", "all green", "--", "sh", "-c", "echo fine; test -f b.txt"]);
   expect([ok.code, ok.err, r.status()]).toEqual([0, "", "VERIFIED:" + short(r.head)]);
-  expect(r.receipts()).toEqual([expect.objectContaining({ thread: "T", repo: "app", role: "system", author: "lead", body: null, evidence: { cmd: "sh -c 'echo fine; test -f b.txt'", exit: 0, head: r.head, tree: r.head, summary: "all green" } })]);
+  expect(r.receipts()).toEqual([expect.objectContaining({ thread: "T", repo: "app", role: "system", author: "lead", body: null, evidence: { cmd: "sh -c 'echo fine; test -f b.txt'", exit: 0, head: r.head, tree: r.head, summary: "all green", basis: "own" } })]);
   await r.evidence();
   const watched = await r.cli(["verify", "--thread", "T", "--setpoint", "no 5xx", "--json", "--", "true"]);
   expect([watched.code, JSON.parse(watched.out), r.status()]).toEqual([0, expect.objectContaining({ id: r.receipts()[1].id, duplicate: false, repo: "app", head: r.head, tree: r.head, exit: 0, threads: ["T"], log: null }), "OBSERVING:" + short(r.head)]);
@@ -63,7 +66,7 @@ test("a failing command is a receipt too: loomr exits 1, the thread stays unveri
   expect(bad.out).toStartWith("RED T @" + short(r.head) + " · exit 7 · not verified, recorded " + r.receipts()[0].id + "\nout\nerr\nlog: ");
   expect(readFileSync(bad.out.match(/^log: (.+)$/m)[1], "utf8")).toBe("out\nerr\n");
   expect((await r.verify(["sh", "-c", "kill -TERM $$"])).code).toBe(1);
-  expect(r.receipts()[1].evidence.exit).toBe(143);
+  expect(r.receipts()[1].evidence.exit).toBe(WIN ? 15 << 8 : 143);
 });
 
 test("a failing command's receipt keeps at most the last 1200 bytes it said, in whole characters and without colour", async () => {
@@ -78,7 +81,7 @@ test("I1: --cmd and --exit are refused with the command line to run instead; not
   for (const [args, instead] of [
     [["--thread", "T", "--cmd", "bun test", "--exit", "0"], "loomr verify --thread T -- bun test"],
     [[...pair, "--cmd", "bun test && echo 'ok'", "--exit", "0", "--retire"], "loomr verify --repo app --head " + r.head + " -- sh -c "],
-    [["--thread", "T", "--cmd", "touch " + r.ran], "loomr verify --thread T -- touch " + r.ran],
+    [["--thread", "T", "--cmd", "touch " + r.ran], "loomr verify --thread T -- " + (quoted(r.ran) === r.ran ? "touch " + r.ran : "sh -c " + quoted("touch " + r.ran))],
     [["--thread", "T", "--exit", "0"], "loomr verify --thread T -- <argv>"],
     [["--thread", "T", "--cmd", "x", "--exit", "0", ...r.touch], "loomr verify --thread T -- x"],
     [[...pair, "--exit", "0", ...r.touch], "loomr verify --repo app --head " + r.head + " -- <argv>"],
@@ -88,7 +91,7 @@ test("I1: --cmd and --exit are refused with the command line to run instead; not
 });
 
 test("I4: verify stands only where the commit is: on main an unmerged branch is refused with the worktree to go to, and passes there or once main holds it", async () => {
-  const r = await rig(), away = "HEAD " + short(r.base) + " of " + r.repo + " does not contain " + short(r.head), go = ". Go where that commit is checked out: cd " + r.tree;
+  const r = await rig(), away = "HEAD " + short(r.base) + " of " + r.repo + " does not contain " + short(r.head), go = ". Go where that commit is checked out: cd " + quoted(r.tree);
   for (const target of [["--thread", "T"], ["--repo", "app", "--head", r.head], ["--repo", "app", "--head", short(r.head)]]) expect(await r.refused([...target, ...r.touch], { cwd: r.repo })).toBe("verify refused, nothing ran: " + away + go);
   expect(await r.refused(["--thread", "T", "--"], { cwd: r.repo })).toBe("verify refused, nothing ran: there is no command after --, and a verdict is the exit of a command loomr runs itself" + go);
   expect(await r.refused(["--thread", "T", ...r.touch], { cwd: r.root })).toBe("verify refused, nothing ran: " + r.root + " is not a git checkout with a commit" + go);
@@ -117,7 +120,7 @@ test("I4: an uncommitted path is refused, edited, staged or untracked, even wher
   r.git(r.repo, "config", "status.showUntrackedFiles", "no");
   for (const [path, dirty] of [["b.txt", () => put("b.txt")], ["b.txt", () => { put("b.txt"); r.git(r.tree, "add", "b.txt"); }], ["new.txt", () => put("new.txt")], ["b.txt", () => rmSync(join(r.tree, "b.txt"))]]) {
     dirty();
-    expect(await r.refused(["--thread", "T", ...r.touch])).toMatch(new RegExp("^verify refused, nothing ran: 1 uncommitted path\\(s\\) in " + r.tree + ", so no commit is what would run: .*" + path + "$"));
+    expect(await r.refused(["--thread", "T", ...r.touch])).toMatch(new RegExp("^verify refused, nothing ran: 1 uncommitted path\\(s\\) in " + literally(r.tree) + ", so no commit is what would run: .*" + path + "$"));
     clean();
   }
   writeFileSync(join(r.repo, ".git/info/exclude"), "*.log\n"); put("build.log");
@@ -152,7 +155,7 @@ test("I4: two failures that others record while a verify runs close the head to 
 
 test("I4: the command sees none of the caller's feed, terminal or outbox, stands where verify stands and has nothing on stdin", async () => {
   const r = await rig(), seen = join(r.root, "seen"), session = { FEED_TERMINAL: "t1", FEED_THREAD: "T", HC_TERMINAL_ID: "t1", HC_SCOPE: "s", LOOMR_OUTBOX: join(r.root, "outbox"), LOOMR_LIVE_WAIT: "3" };
-  expect(await r.spawn(["verify", "--thread", "T", "--", "sh", "-c", 'env > "$0"; { pwd -P; cat; echo end; } >> "$0"', seen], { env: { ...r.env, ...session }, stdin: new Blob(["typed by the caller\n"]) }).exited).toBe(0);
+  expect(await r.spawn(["verify", "--thread", "T", "--", ...(WIN ? [process.execPath, "-e", 'require("fs").writeFileSync(process.argv.at(-1), [...Object.entries(process.env).map((e) => e.join("=")), process.cwd(), (await Bun.stdin.text()) + "end"].join("\\n"))'] : ["sh", "-c", 'env > "$0"; { pwd -P; cat; echo end; } >> "$0"']), seen], { env: { ...r.env, ...session }, stdin: new Blob(["typed by the caller\n"]) }).exited).toBe(0);
   const lines = readFileSync(seen, "utf8").trim().split("\n");
   expect(lines.filter((l) => /^(?:FEED_|HC_|LOOMR_OUTBOX)/.test(l))).toEqual([]);
   expect(lines).toEqual(expect.arrayContaining(["LOOMR_LIVE_WAIT=3", "HOME=" + r.root]));
@@ -161,22 +164,22 @@ test("I4: the command sees none of the caller's feed, terminal or outbox, stands
 
 test("I4: what the command leaves in the background dies with it, and a command past the deadline is killed with its group and recorded as exit 124", async () => {
   const r = await rig(), left = join(r.root, "left"), late = join(r.root, "late");
-  expect((await r.verify(["sh", "-c", 'sleep 300 & echo $! > "$0"', left])).code).toBe(0);
+  expect((await r.verify(["sh", "-c", 'sleep 300 & ' + LEFT + ' > "$0"', left])).code).toBe(0);
   await gone(await pidIn(left));
-  const slow = await r.verify(["sh", "-c", 'trap "" TERM; echo started; sleep 300 & echo $! > "$0"; wait', late], { limitMs: 5000 });
+  const slow = await r.verify(["sh", "-c", 'trap "" TERM; echo started; sleep 300 & ' + LEFT + ' > "$0"; wait', late], { limitMs: 5000 });
   expect([slow.code, r.receipts().at(-1)]).toEqual([1, expect.objectContaining({ body: "started", evidence: expect.objectContaining({ exit: 124, summary: "killed after 5s" }) })]);
   await gone(await pidIn(late));
-});
+}, 30_000);
 
 test("a loomr stopped or killed mid-run writes nothing, and the Stop gate still owes the evidence", async () => {
   const r = await rig(), before = r.events().length;
-  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM", "SIGKILL"]) {
-    const at = join(r.root, signal), p = r.spawn(["verify", "--thread", "T", "--", "sh", "-c", 'echo $$ > "$0"; exec sleep 300', at]), pid = await pidIn(at);
+  for (const signal of WIN ? ["SIGTERM", "SIGKILL"] : ["SIGHUP", "SIGINT", "SIGTERM", "SIGKILL"]) {
+    const at = join(r.root, signal), p = r.spawn(["verify", "--thread", "T", "--", "sh", "-c", WIN ? 'sleep 300 & ' + LEFT + ' > "$0"; wait' : 'echo $$ > "$0"; exec sleep 300', at]), pid = await pidIn(at);
     p.kill(signal);
     await p.exited;
-    if (signal === "SIGKILL") process.kill(-pid, "SIGKILL");
+    if (signal === "SIGKILL" && !WIN) process.kill(-pid, "SIGKILL");
     await gone(pid);
-    expect([signal, p.signalCode, r.events().length]).toEqual([signal, signal, before]);
+    expect([signal, p.signalCode ?? (WIN && p.exitCode ? signal : null), r.events().length]).toEqual([signal, signal, before]);
   }
   await r.cli(["guard", "on", "--session", "S1"]);
   const stop = () => r.cli(["guard", "stop"], { stdin: () => JSON.stringify({ session_id: "S1", cwd: r.repo, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Done." }) });

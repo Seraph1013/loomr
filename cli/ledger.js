@@ -35,7 +35,7 @@ function checkKeys(o, req, opt, msg) {
   for (const k in o) { if (req.has(k)) n++; else if (!opt?.has(k)) fail(msg); }
   if (n !== req.size) fail(msg);
 }
-const EV_REQ = new Set(["cmd", "exit", "head", "summary"]), EV_OPT = new Set(["url", "tree"]);
+const EV_REQ = new Set(["cmd", "exit", "head", "summary"]), EV_OPT = new Set(["url", "tree", "basis"]);
 const AS_REQ = new Set(["worker", "terminal"]), AS_OPT = new Set(["runtime", "worktree"]);
 const BR_REQ = new Set(["sha256", "bytes"]), OPT_REQ = new Set(["label", "recommended"]);
 const WS_STEP = new Set(["op", "of", "dir"]), WS_VERDICT = new Set(["verdict", "of"]);
@@ -140,8 +140,9 @@ export function checkEvent(e) {
   checkObserve(e);
   if (e.checkpoint !== undefined && (e.kind !== "attempt_fail" || !isText(e.checkpoint) || utf8Bytes(e.checkpoint) > CHECKPOINT_BYTES)) fail("checkpoint is a non-empty string of at most " + CHECKPOINT_BYTES + " bytes, on attempt_fail events only");
   if (e.evidence !== null) {
-    checkKeys(e.evidence, EV_REQ, EV_OPT, "evidence keys must be exactly cmd, exit, head, summary, and an optional url or tree");
+    checkKeys(e.evidence, EV_REQ, EV_OPT, "evidence keys must be exactly cmd, exit, head, summary, and an optional url, tree or basis");
     if ("url" in e.evidence && !isText(e.evidence.url)) fail("evidence.url is a non-empty string when set");
+    if ("basis" in e.evidence && (e.kind !== "verify" || !["contract", "own"].includes(e.evidence.basis))) fail("evidence.basis says whose command a verify ran: contract or own, on verify events only");
     if ("tree" in e.evidence && (e.kind !== "verify" || !isText(e.evidence.tree))) fail("evidence.tree is the commit a verify ran on: a non-empty string, on verify events only");
     if (!isTextOrNull(e.evidence.cmd) || !isIntOrNull(e.evidence.exit) || !isTextOrNull(e.evidence.head) || !isTextOrNull(e.evidence.summary)) fail("evidence field types: cmd string|null, exit int|null, head string|null, summary string|null");
   }
@@ -364,7 +365,7 @@ export function fmtElapsed(ms) {
   const m = Math.floor(Math.max(0, ms) / 60000);
   return m < 1 ? "<1m" : m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? (m % 60) + "m" : "");
 }
-export const repoOfCwd = (cwd, repos) => (cwd ?? "").split("/").reverse().find((s) => repos.has(s)) ?? null;
+export const repoOfCwd = (cwd, repos) => (cwd ?? "").split(process.platform === "win32" ? /[\\/]/ : "/").reverse().find((s) => repos.has(s)) ?? null;
 export function staleApproval(t, forEvent = null, forHead = null) {
   if (forEvent && t.blocked_event_id !== forEvent) return "approval stale: " + t.thread + (t.blocked_event_id ? " now asks " + t.blocked_event_id : " asks nothing now") + ", not " + forEvent;
   if (forHead && !sameHead(t.blocked_head, forHead)) return "approval stale: " + t.thread + " asks about " + (t.blocked_head ? shortHead(t.blocked_head) : "no head") + ", not " + shortHead(forHead);

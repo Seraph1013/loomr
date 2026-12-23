@@ -5,8 +5,12 @@ import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession,
 import { readFeed, repoOfCwd } from "./ledger.js";
 import { energyOf, foldAutoState, stopReason } from "../core/reconciler.js";
 import { decisionOf } from "./config.js";
+import { absolute, leadingWords, spellings, under, windowsWrite } from "./guard-win.js";
+import { processInfo, shortPath } from "./win32.js";
 
-export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob";
+const WIN = process.platform === "win32";
+
+export const HOOK_MATCHER = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Grep|Glob" + (WIN ? "|PowerShell|Monitor" : "");
 export const BRIEF_MATCHER = "compact|clear";
 export const AGENT_HOOKS = {
   agy: { key: "loomr-guard", matcher: "edit_file|write_file|run_command|ask_question|read_file", stop: true },
@@ -34,18 +38,22 @@ const CONTINUE = new RegExp([
 export const asksHuman = (text) => typeof text === "string" && ASKS.test(text);
 export const asksToContinue = (text) => typeof text === "string" && text.search(CONTINUE) >= 0;
 
-const spelled = (path) => (process.platform === "win32" ? resolve(path).toLowerCase() : path);
+const spelled = (path) => (WIN && path ? spellings(path) : [path]);
+const inside = (path, dir) => (WIN ? under(path, dir) : path.startsWith(dir === "/" ? dir : dir + "/"));
 function repoRoot(from, home) {
-  const own = [home, home + "/.claude"].map(spelled);
+  const own = [home, home + "/.claude"].flatMap(spelled);
   for (let dir = from; dir !== "/"; dir = dirname(dir)) {
-    if (own.includes(spelled(dir))) return null;
+    if (own.includes(dir)) return null;
     if (existsSync(dir + "/.git")) return dir;
     if (dirname(dir) === dir) break;
   }
   return null;
 }
-export const isRepoCode = (path, home) => CODE.has(extname(path).slice(1).toLowerCase()) && repoRoot(dirname(path), home) !== null;
-const isManifest = (path, home) => MANIFESTS.has(basename(path)) || path.startsWith(repoRoot(dirname(path), home) + "/.loomr/");
+const inRepo = (path, home) => spelled(path).some((p) => repoRoot(p, home) !== null);
+const codeIn = (path, home) => CODE.has(extname(path).slice(1).toLowerCase()) && repoRoot(dirname(path), home) !== null;
+export const isRepoCode = (path, home) => spelled(path).some((p) => codeIn(p, home));
+const isManifest = (path, home) => MANIFESTS.has(basename(path)) || inside(path, join(repoRoot(dirname(path), home), ".loomr"));
+const isSource = (path, home) => spelled(path).some((p) => codeIn(p, home) && !isManifest(p, home));
 
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\n|$)/g;
 
@@ -108,8 +116,10 @@ function programAt(words, from = 0) {
   return cut < 0 ? at : programAt(words, cut + 1);
 }
 
-export function bareHcSend(command) {
-  for (const words of shellCommands(command)) {
+const WINDOWS_SHELL = /^(?:PowerShell|Monitor)$/;
+const wordsOf = (command, dialect) => (WIN ? leadingWords(command, dialect) : shellCommands(command));
+export function bareHcSend(command, dialect = "sh") {
+  for (const words of wordsOf(command, dialect)) {
     const at = programAt(words);
     if (at < 0 || words[at] === null || !/(^|\/)hc$/.test(words[at])) continue;
     const args = words.slice(at + 1), sub = args.findIndex((x) => x === null || !x.startsWith("-"));
@@ -133,8 +143,8 @@ export function bareHcSend(command) {
 export const LEAD_OBSERVE_OK_REASON = "A lead does not self-certify observe ok. Delegate live verification against the setpoint to a fresh-context read-only subagent, an external monitor or a human, and let the observer file the ruling. You may still run loomr observe drift yourself.";
 const OBSERVE_VALUED = /^--(head|summary|dead-end|witness|url|role|idempotency-key)$/;
 
-export function leadObserveOk(command) {
-  return shellCommands(command).some((words) => {
+export function leadObserveOk(command, dialect = "sh") {
+  return wordsOf(command, dialect).some((words) => {
     const at = programAt(words);
     if (at < 0 || !LOOMR.test(words[at] ?? "")) return false;
     const args = words.slice(at + 1), pos = [];
@@ -155,7 +165,7 @@ const VALUED = { rsync: /^(-[a-zA-Z]*[ef]|--(exclude|include|filter|exclude-from
 VALUED.mv = VALUED.ln = VALUED.cp;
 
 export function brainBulkCopy(command, { cwd, home }) {
-  const brain = resolve(home, ".gemini/antigravity-cli/brain");
+  const brain = resolve(home, ".gemini/antigravity-cli/brain"), within = (p) => (WIN ? under(p + "\\", brain) : (p + "/").startsWith(brain + "/"));
   const literal = tilde(command).replace(/(?<!\\)\$/g, "\\$");
   let dir = cwd || "/";
   const abs = (p) => resolve(dir, p.replace(/^~(?=\/|$)/, () => home));
@@ -177,21 +187,22 @@ export function brainBulkCopy(command, { cwd, home }) {
       else if (name !== "rsync" && value !== null) target = value;
     }
     const dest = target ?? (paths.length > 1 ? paths.pop() : name === "ln" ? "." : null);
-    if (dest === null || dest.startsWith("$") || !(abs(dest) + "/").startsWith(brain + "/")) continue;
+    if (dest === null || dest.startsWith("$") || !within(abs(dest))) continue;
     if (paths.some((p) => BULK.test(p))) return true;
     if (recursive && !(name === "rsync" && excluded.some((x) => /(^|[{,/])node_modules([},/]|$)/.test(x ?? "")))) return true;
   }
   return false;
 }
 
-function shellCall(input) {
+function shellCall(input, agent = null) {
   const call = input?.toolCall, tool = call?.name ?? input?.tool_name, ti = call?.args ?? input?.tool_input;
-  const command = tool === "run_command" ? ti?.CommandLine : tool === "Bash" || tool === "bash" ? ti?.command : null;
-  return typeof command === "string" ? { command, cwd: ti.Cwd || input.cwd } : null;
+  const command = tool === "run_command" ? ti?.CommandLine : tool === "Bash" || tool === "bash" || (WIN && WINDOWS_SHELL.test(tool)) ? ti?.command : null;
+  const dialect = tool === "run_command" || tool === "PowerShell" || agent === "codex" ? "ps" : "sh";
+  return typeof command === "string" ? { command, cwd: ti.Cwd || input.cwd, dialect } : null;
 }
 
 const patchTargets = (patch) => [...patch.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1]);
-const shellTargets = (command) => [...bashTargets(command), ...(command.includes("*** Begin Patch") && shellCommands(command).some((w) => w[programAt(w)] === "apply_patch") ? patchTargets(command) : [])];
+const shellTargets = (command) => [...(WIN ? [] : bashTargets(command)), ...(command.includes("*** Begin Patch") && shellCommands(command).some((w) => w[programAt(w)] === "apply_patch") ? patchTargets(command) : [])];
 
 function targets(tool, ti) {
   const str = (x) => (typeof x === "string" && x ? [x] : []);
@@ -212,28 +223,31 @@ const isCount = (n) => Number.isInteger(n) && n > 0;
 const isSlice = (n) => isCount(n) && n <= LEAD_READ_SLICE_MAX;
 
 function readsRepo(tool, ti, { abs, cwd, home }) {
-  const opens = (path, sliced) => typeof path === "string" && path !== "" && !sliced && isRepoCode(abs(path), home) && !isManifest(abs(path), home);
+  const opens = (path, sliced) => typeof path === "string" && path !== "" && !sliced && isSource(abs(path), home);
   switch (tool) {
     case "Read": return opens(ti.file_path, isSlice(ti.limit));
     case "read_file": return opens(ti.Path, isCount(ti.StartLine) && isCount(ti.EndLine) && isSlice(ti.EndLine - ti.StartLine + 1));
     case "Grep": case "Glob": {
       if (typeof ti.path !== "string" || !ti.path) return true;
       const dir = abs(ti.path), within = tool === "Glob" && typeof ti.pattern === "string" ? resolve(dir, ti.pattern) : dir;
-      return Boolean(repoRoot(dir, home) || repoRoot(within, home) || repoRoot(cwd, home)?.startsWith(dir === "/" ? dir : dir + "/"));
+      return inRepo(dir, home) || inRepo(within, home) || spelled(cwd).some((c) => { const root = repoRoot(c, home); return root !== null && spelled(dir).some((d) => inside(root, d)); });
     }
     default: return false;
   }
 }
 
-export function verdict(input, home, { observer = false } = {}) {
+const DISPATCH = "Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first.";
+export function verdict(input, home, { observer = false, agent = null, env = {} } = {}) {
   const tool = input.tool_name, cwd = input.cwd || "/";
-  const abs = (p) => resolve(cwd, p === "~" || p.startsWith("~/") ? home + p.slice(1) : p);
+  const abs = (p) => (WIN ? absolute(p, cwd, home) : resolve(cwd, p === "~" || p.startsWith("~/") ? home + p.slice(1) : p));
   if (readsRepo(tool, input.tool_input ?? {}, { abs, cwd, home })) return LEAD_READ_REASON;
-  const shell = shellCall(input);
-  if (!observer && shell && leadObserveOk(shell.command)) return LEAD_OBSERVE_OK_REASON;
+  const shell = shellCall(input, agent);
+  if (!observer && shell && leadObserveOk(shell.command, shell.dialect)) return LEAD_OBSERVE_OK_REASON;
   const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
-  return path ? "A lead session does not edit repo code (" + tool + " → " + path + "). Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first." : null;
+  const found = path ? { path } : WIN && shell ? windowsWrite(shell.command, { dialect: shell.dialect, cwd: shell.cwd || cwd, home, env, isCode: (p) => isRepoCode(p, home), inRepo: (p) => inRepo(p, home), inTree: (p, except) => spelled(p).some((s) => { const root = repoRoot(s, home); return root !== null && !except.test(s.slice(root.length)); }) }) : null;
+  if (found?.opaque) return "A lead session does not edit repo code, and the guard cannot see which files this would change (" + found.opaque + "). Name each file outright if it is not repo code. " + DISPATCH;
+  return found ? "A lead session does not edit repo code (" + tool + " → " + found.path + "). " + DISPATCH : null;
 }
 
 function armed(text, feedFile, env) {
@@ -247,14 +261,20 @@ export function envelopeVerdict(text, env = {}) {
   if (!env.HC_TERMINAL_ID || !/\bhc\b[\s\S]*\bsend\b/.test(text)) return null;
   let input;
   try { input = JSON.parse(text); } catch { return null; }
-  const cmd = ["Bash", "bash"].includes(input?.tool_name) ? input.tool_input?.command : null;
-  return typeof cmd === "string" && bareHcSend(cmd) ? ENVELOPE_REASON : null;
+  const shell = ["Bash", "bash", ...(WIN ? ["PowerShell", "Monitor"] : [])].includes(input?.tool_name) ? shellCall(input) : null;
+  return shell && bareHcSend(shell.command, shell.dialect) ? ENVELOPE_REASON : null;
 }
 
-export const hook = (text, feedFile, home, env = {}) => { const e = envelopeVerdict(text, env); if (e) return e; const i = armed(text, feedFile, env); return i && verdict(i, home); };
+export const hook = (text, feedFile, home, env = {}) => { const e = envelopeVerdict(text, env); if (e) return e; const i = armed(text, feedFile, env); return i && verdict(i, home, { env }); };
 
 export function inCodexServer(pid = process.ppid) {
-  for (let i = 0; i < 16 && pid > 1; i++) {
+  for (let i = 0; WIN && i < 16 && pid > 4; i++) {
+    const at = processInfo(pid), codex = at?.command.match(/^(?:"(?:[^"]*[\\/])?codex(?:\.exe)?"|(?:\S*[\\/])?codex(?:\.exe)?)(?:\s+(\S+)|\s*$)/i);
+    if (codex) return codex[1] === "app-server";
+    if (!at) return false;
+    pid = at.parent;
+  }
+  for (let i = 0; !WIN && i < 16 && pid > 1; i++) {
     const row = Bun.spawnSync(["ps", "-ww", "-o", "ppid=,command=", "-p", String(pid)]).stdout.toString().match(/^\s*(\d+)\s+(.*)/);
     if (!row) return true;
     const codex = row[2].match(/^(?:.*?\/)?codex(?: (\S+)|$)/);
@@ -277,7 +297,7 @@ export function preToolUse(text, feedFile, home, env = {}, agent = null, shared 
   if (agy && call?.name === "ask_question") return { reason: ASK_QUESTION_REASON, agy };
   const subagent = input.conversationId && input.rootConversationId && input.conversationId !== input.rootConversationId;
   if (agy && subagent && call?.name === "read_file") return null;
-  const reason = verdict(agy ? { tool_name: call?.name, tool_input: call?.args, cwd: input.cwd } : input, home, { observer: Boolean(agy && subagent) });
+  const reason = verdict(agy ? { tool_name: call?.name, tool_input: call?.args, cwd: input.cwd } : input, home, { observer: Boolean(agy && subagent), agent, env });
   return reason && { reason, agy };
 }
 
@@ -462,8 +482,10 @@ function replaceFile(path, text, next, dryRun) {
 }
 const writeHooks = (path, { text, json }, dryRun = false) => replaceFile(path, text, JSON.stringify(json, null, 2) + (text === null || text.endsWith("\n") ? "\n" : ""), dryRun);
 
-const OURS = /\bloomr guard( stop| brief| --agent (agy|codex)| stop --agent agy)?$/;
-const isOurs = (h) => OURS.test(String(h?.command ?? "").trim());
+const OURS = /\bloomr(?:\.exe)?'? guard( stop| brief| --agent (agy|codex)| stop --agent agy)?$/i;
+const PACKED = /^powershell(?:\.exe)? .*-EncodedCommand ([A-Za-z0-9+/=]+)$/i;
+const readable = (command) => { const c = String(command ?? "").trim(), m = PACKED.exec(c); return m ? Buffer.from(m[1], "base64").toString("utf16le").replace(/; exit \$LASTEXITCODE$/, "") : c; };
+export const isOurs = (h) => OURS.test(readable(h?.command));
 export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = false } = {}) {
   const doc = readHooks(settingsPath), hooks = doc.json[key], removed = [];
   if (!isObject(hooks)) return [];
@@ -491,14 +513,22 @@ export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = 
 }
 
 export const homeBin = (bin, home) => (home && bin.startsWith(home + "/") ? "$HOME" + bin.slice(home.length) : bin);
+const BARE = /^(?:[A-Za-z]:)?\/[\p{L}\p{N}_.~+/-]+$/u;
+export function hookCommand(bin, args) {
+  if (!WIN) return bin + " " + args;
+  const long = bin.replaceAll("\\", "/"), path = [long, () => shortPath(long)?.replaceAll("\\", "/")].map((p) => (typeof p === "function" ? p() : p)).find((p) => p && BARE.test(p));
+  if (path) return path + " " + args;
+  const line = "& '" + long.replace(/['\u2018-\u201b]/g, "$&$&") + "' " + args + "; exit $LASTEXITCODE";
+  return "powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + Buffer.from(line, "utf16le").toString("base64");
+}
 
 export function install(settingsPath, bin, { dryRun = false } = {}) {
   const doc = readHooks(settingsPath), settings = doc.json;
   settings.hooks ??= {};
   for (const [event, sub, extra, timeout] of [["PreToolUse", "guard", { matcher: HOOK_MATCHER }, 5], ["Stop", "guard stop", {}, 5], ["SessionStart", "guard brief", { matcher: BRIEF_MATCHER }, 10]]) {
-    const ours = new RegExp("\\bloomr " + sub + "$");
-    const kept = (settings.hooks[event] ?? []).map((e) => ({ ...e, hooks: (e.hooks ?? []).filter((h) => !ours.test(h.command ?? "")) })).filter((e) => e.hooks.length);
-    kept.push({ ...extra, hooks: [{ type: "command", command: bin + " " + sub, timeout }] });
+    const ours = new RegExp("\\bloomr(?:\\.exe)?'? " + sub + "$", "i");
+    const kept = (settings.hooks[event] ?? []).map((e) => ({ ...e, hooks: (e.hooks ?? []).filter((h) => !ours.test(readable(h.command))) })).filter((e) => e.hooks.length);
+    kept.push({ ...extra, hooks: [{ type: "command", command: hookCommand(bin, sub), timeout }] });
     settings.hooks[event] = kept;
   }
   return writeHooks(settingsPath, doc, dryRun);
@@ -508,7 +538,7 @@ export function installAgent(path, bin, agent, { dryRun = false } = {}) {
   const doc = readHooks(path), { key, matcher, stop } = AGENT_HOOKS[agent];
   const hooks = (doc.json[key] ??= {}), list = isObject(hooks) ? (hooks.PreToolUse ??= []) : null;
   if (!Array.isArray(list)) throw new Error("unexpected " + key);
-  const handler = { type: "command", command: `${bin} guard --agent ${agent}`, timeout: 5 };
+  const handler = { type: "command", command: hookCommand(bin, "guard --agent " + agent), timeout: 5 };
   const mine = list.find((e) => Array.isArray(e?.hooks) && e.hooks.some(isOurs));
   if (!mine) list.push({ matcher, hooks: [handler] });
   else {
@@ -518,7 +548,7 @@ export function installAgent(path, bin, agent, { dryRun = false } = {}) {
   if (stop) {
     const stops = (hooks.Stop ??= []), at = Array.isArray(stops) ? stops.findIndex(isOurs) : -1;
     if (!Array.isArray(stops)) throw new Error("unexpected " + key + ".Stop");
-    stops[at < 0 ? stops.length : at] = { type: "command", command: `${bin} guard stop --agent ${agent}`, timeout: 5 };
+    stops[at < 0 ? stops.length : at] = { type: "command", command: hookCommand(bin, "guard stop --agent " + agent), timeout: 5 };
   }
   return writeHooks(path, doc, dryRun);
 }
@@ -534,7 +564,7 @@ const GUARDED = new Set(["edit", "write", "bash"]);
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
-// Runs one loomr guard hook with its input on stdin. Only exit 2 refuses: a missing or slow loomr never stops Pi.
+// Runs one loomr guard hook with its input on stdin. Only exit 2 refuses: a missing or slow loomr stops a Loomr lead and no other Pi session.
 function guard(args: string[], input: object, timeout: number): Promise<Result> {
   return new Promise((done) => {
     const r: Result = { code: null, stdout: "", stderr: "" };
@@ -558,6 +588,7 @@ export default function (pi: ExtensionAPI) {
     if (!GUARDED.has(event.toolName)) return;
     const r = await guard(["--agent", "pi"], { ...session(ctx), tool_name: event.toolName, tool_input: event.input }, 5000);
     if (r.code === 2) return { block: true, reason: r.stderr.trim() };
+    if (r.code !== 0 && process.env.LOOMR_LEAD_GUARD) return { block: true, reason: "This is a Loomr lead and its guard did not answer, so nothing runs. Repair " + LOOMR + ", then start the lead again." };
   });
 
   pi.on("agent_before_settle", async (event, ctx) => {
@@ -598,11 +629,11 @@ export function uninstallPi(path, { dryRun = false } = {}) {
 }
 
 export function agentHookFiles(home, env = {}) {
-  const codex = env.CODEX_HOME || home + "/.codex", gemini = home + "/.gemini";
+  const codex = env.CODEX_HOME || join(home, ".codex"), gemini = join(home, ".gemini");
   const pi = (env.PI_CODING_AGENT_DIR || "~/.pi/agent").replace(/^~(?=\/|$)/, () => home);
   return [
-    ...([gemini + "/config", gemini + "/antigravity-cli"].some((d) => existsSync(d)) ? [{ agent: "agy", path: gemini + "/config/hooks.json" }] : []),
-    ...(existsSync(codex) ? [{ agent: "codex", path: codex + "/hooks.json" }] : []),
+    ...([gemini + "/config", gemini + "/antigravity-cli"].some((d) => existsSync(d)) ? [{ agent: "agy", path: join(gemini, "config/hooks.json") }] : []),
+    ...(existsSync(codex) ? [{ agent: "codex", path: join(codex, "hooks.json") }] : []),
     ...(existsSync(pi) ? [{ agent: "pi", path: join(pi, "extensions/loomr-guard.ts") }] : []),
   ];
 }

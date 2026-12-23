@@ -19,7 +19,7 @@ const DIGEST = /^\[since last turn: [^\n]*\]$/;
 const cursorRow = (file, key) => rows(file, "SELECT value, version, updated_at FROM kv WHERE ns = 'lead_cursor' AND key = ?", key)[0];
 
 const HARNESS = '#!/usr/bin/env bash\ngit -C "$(dirname "$0")/.." -c user.name=t -c user.email=t@t merge -q --no-edit "$3"\n';
-const CONTRACT = { version: 1, critical: ["scripts/harness.sh"], check: "test -d src", deliver: './scripts/harness.sh ship --merge "$LOOMR_BRANCH"', probe: null };
+const CONTRACT = { version: 1, critical: ["scripts/harness.sh"], check: "true", deliver: './scripts/harness.sh ship --merge "$LOOMR_BRANCH"', probe: null };
 const markLead = (file, terminal, repo) => {
   mkdirSync(join(dirname(file), "orchestrators"), { recursive: true });
   writeFileSync(join(dirname(file), "orchestrators", terminal), JSON.stringify({ terminal, repo, agent: "claude", ts: new Date().toISOString() }) + "\n");

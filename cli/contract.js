@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join, resolve } from "node:path";
 import { spawnExec } from "./runtime.js";
 import { CONTRACT_PATH, contractCommand, parseContract } from "../core/contract.js";
+import { quoted } from "../core/herd.js";
 
 export async function loadContract(repoDir, { ref = "main", exec = spawnExec } = {}) {
   const no = (error, missing = false) => ({ ok: false, missing, error }), absent = () => no("missing " + CONTRACT_PATH + " \u2014 run loomr init", true);
@@ -21,6 +22,30 @@ export async function loadContract(repoDir, { ref = "main", exec = spawnExec } =
     const path = join(repoDir, CONTRACT_PATH);
     return existsSync(path) ? parseContract(readFileSync(path, "utf8")) : absent();
   } catch (e) { return no("cannot read " + CONTRACT_PATH + ": " + String(e?.message ?? e)); }
+}
+
+const WIN = process.platform === "win32", PLAIN = /^[A-Za-z0-9_\/.,:@%+=~-]+$/, SHELLS = /^(?:ba|da|z)?sh(?:\.exe)?$/i;
+export const SH_NOTE = "ran in sh, which on Windows reads a program's exit 256, 512 and so on as 0";
+export function findSh() {
+  if (!WIN) return "sh";
+  const git = Bun.spawnSync(["git", "--exec-path"]).stdout.toString().trim();
+  return Bun.which("sh") ?? [join(git, "../../../bin/sh.exe"), join(git, "../../../usr/bin/sh.exe")].find((p) => git && existsSync(p)) ?? null;
+}
+export function contractSteps(check) {
+  const steps = check.trim().split(/\s+&&\s+/).map((s) => s.trim().split(/\s+/));
+  if (WIN && steps.every(([prog, ...rest]) => [prog, ...rest].every((w) => PLAIN.test(w)) && !/^\.|=|\.sh$/.test(prog) && !SHELLS.test(prog) && Bun.which(prog))) return { steps, note: null };
+  return { steps: [[findSh(), "-c", check]], note: WIN ? SH_NOTE : null };
+}
+export async function verifyPlan({ dir, argv, exec, vars = {} }) {
+  const read = await loadContract(dir, { exec });
+  if (!read.ok) {
+    const there = !read.missing && (await exec(["git", "-C", dir, "cat-file", "-e", "refs/heads/main:" + CONTRACT_PATH]).catch(() => null))?.code === 0;
+    return there ? { error: read.error } : { basis: "own", steps: argv.length ? [argv] : [], check: null, note: null, vars: {} };
+  }
+  const check = read.contract.check.trim(), typed = argv.map(quoted).join(" "), same = !argv.length || typed === check || argv.join(" ") === check || (argv.length === 3 && SHELLS.test(argv[0]) && argv[1] === "-c" && argv[2].trim() === check);
+  if (!same) return { basis: "reference", steps: [argv], check, note: null, vars: {} };
+  const { steps, note } = contractSteps(check);
+  return steps[0][0] === null ? { error: "its check needs sh, which Git for Windows brings, and there is none here" } : { basis: "contract", steps, check, note, vars };
 }
 
 export async function runContract(dir, command, vars, exec = spawnExec) {

@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { SAFE_GIT, realPath } from "./confine.js";
 import { loadContract } from "./contract.js";
@@ -8,6 +8,7 @@ import { kvClaim, kvDrop, kvKeys } from "./store.js";
 import { armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
 import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
+import { exitReader, holdTree } from "./win32.js";
 import { clip, firstLine } from "../core/view.js";
 import { evaluateRatchet, reworkRoundsOf, breakerRefusal, WINDOW_DAYS } from "../core/ratchet.js";
 import { fail, usage, WITNESS_BYTES, OBSERVE_SUMMARY_CHARS, witnessProblem, appendEvents, LEAD_ROLE, storedRole, shownRole, IDLE_MS, Exit, look, makeEvent, readThread, readThreads, externalize, appendEvent, liveCandidates, selectThreads, sortThreads, relTime, repoOfCwd, staleApproval } from "./ledger.js";
@@ -177,27 +178,30 @@ function lastBytes(fd, bytes) {
 }
 export async function runCheck(argv, { cwd, env = process.env, limitMs = VERIFY_LIMIT_MS }) {
   const cmd = argv.map(quoted).join(" "), log = join(mkdtempSync(join(tmpdir(), "loomr-verify-")), "output.log"), fd = openSync(log, "w+");
-  let child = null, timer = null, expired = false, exit = null;
-  const killGroup = () => { if (child) try { process.kill(-child.pid, "SIGKILL"); } catch {} };
+  let child = null, timer = null, expired = false, exit = null, exitOf = null;
+  const tree = process.platform === "win32" ? holdTree() ?? fail("verify could not hold the command and all it starts in one Windows job, nothing ran") : null;
+  const killGroup = () => { if (tree) tree.kill(); else if (child) try { process.kill(-child.pid, "SIGKILL"); } catch {} };
   const stop = (signal) => { killGroup(); for (const s of STOPS) process.off(s, stop); process.kill(process.pid, signal); };
   for (const s of STOPS) process.on(s, stop);
   try {
-    try { child = Bun.spawn(argv, { cwd, env: Object.fromEntries(Object.entries(env).filter(([k]) => !LOOMR_ENV.test(k))), stdio: ["ignore", fd, fd], detached: true }); }
+    try { child = Bun.spawn(argv, { cwd, env: Object.fromEntries(Object.entries(env).filter(([k]) => !LOOMR_ENV.test(k))), stdio: ["ignore", fd, fd], ...(tree ? { windowsHide: true } : { detached: true }) }); if (tree) exitOf = exitReader(child.pid); }
     catch (e) { fail("verify could not start " + cmd + ", nothing ran: " + firstLine(e.message) + ". -- takes the command as separate words; a shell line goes as -- sh -c '<line>'"); }
     timer = setTimeout(() => { expired = true; killGroup(); }, limitMs);
     await child.exited;
-    exit = expired ? 124 : child.exitCode ?? 128 + (osConstants.signals[child.signalCode] ?? 0);
+    const whole = tree && !expired ? exitOf?.() ?? fail("verify could not read how " + cmd + " ended, nothing was written") : null;
+    exit = expired ? 124 : whole ?? child.exitCode ?? 128 + (osConstants.signals[child.signalCode] ?? 0);
     return { cmd, exit, expired, tail: lastBytes(fd, VERIFY_TAIL_BYTES), log: exit === 0 ? null : log };
   } finally {
     clearTimeout(timer);
     for (const s of STOPS) process.off(s, stop);
     killGroup();
+    tree?.release();
     closeSync(fd);
-    if (!exit) rmSync(dirname(log), { recursive: true, force: true });
+    if (!exit) rmSync(dirname(log), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 function elsewhere(cwd, worktrees) {
-  const here = realPath(cwd), away = [...new Set(worktrees)].filter((dir) => dir && existsSync(dir) && !(here + "/").startsWith(realPath(dir) + "/"));
+  const here = realPath(cwd), away = [...new Set(worktrees)].filter((dir) => dir && existsSync(dir) && !(here + sep).startsWith(realPath(dir) + sep));
   return away.length ? ". Go where that commit is checked out: " + away.map((dir) => "cd " + quoted(dir)).join(" or ") : "";
 }
 async function standingTree({ exec, cwd, head, no, named }) {
@@ -216,13 +220,15 @@ async function standingTree({ exec, cwd, head, no, named }) {
   if (dirty.length) no(dirty.length + " uncommitted path(s) in " + cwd + ", so no commit is what would run: " + clip(dirty.map((l) => l.trim()).join(", "), 160));
   return tree;
 }
-export async function executeVerify({ file, caller, key = null, thread = null, repo, head, argv, summary = null, setpoint = null, admit = async () => () => {}, cwd, env, exec, limitMs = VERIFY_LIMIT_MS, now = undefined }) {
+export async function executeVerify({ file, caller, key = null, thread = null, repo, head, argv, summary = null, setpoint = null, admit = async () => () => {}, plan = null, cwd, env, exec, limitMs = VERIFY_LIMIT_MS, now = undefined }) {
   const { prior, worktrees } = look(file, (feed) => ({
     prior: key === null ? null : feed.keyed(key),
     worktrees: (thread === null ? feed.repoThreads(repo).filter((t) => sameHead(t.evidence_head, head)) : [feed.thread(thread)]).map((t) => t.worktree),
   }));
   const no = (why) => fail("verify refused, nothing ran: " + why + elsewhere(cwd, worktrees)), spent = (e) => "--idempotency-key " + key + " already names " + e.id;
-  if (!argv.length) no("there is no command after --, and a verdict is the exit of a command loomr runs itself");
+  plan ??= { basis: null, steps: argv.length ? [argv] : [], check: null, note: null, vars: {} };
+  if (plan.error) no("the contract on main cannot be used: " + plan.error);
+  if (!plan.steps.length) no("there is no command after --, and a verdict is the exit of a command loomr runs itself");
   const named = () => fail("verify refused, nothing ran: " + (thread === null ? "--head is " + head : "the evidence of " + thread + " names " + head) + ", no commit sha, and a name can move. " + (thread === null ? "Give the sha git rev-parse prints for it" : "Hand it back with loomr reply: its worker posts evidence again with the sha"));
   if (!COMMIT.test(head)) named();
   if (prior) {
@@ -236,14 +242,26 @@ export async function executeVerify({ file, caller, key = null, thread = null, r
     gate(feed, so);
   };
   appendEvents(file, (feed) => { allowed(feed, "nothing ran"); return []; });
-  const ran = await runCheck(argv, { cwd, env, limitMs });
+  const at = plan.basis === "contract" ? resolve(String((await exec(["git", "-C", cwd, "rev-parse", "--show-toplevel"])).stdout).trim() || cwd) : cwd;
+  const runSteps = async ([argv, ...rest]) => {
+    const ran = await runCheck(argv, { cwd: at, env: { ...env, ...plan.vars }, limitMs });
+    return ran.exit === 0 && rest.length ? runSteps(rest) : ran;
+  };
+  const ran = await runSteps(plan.steps);
+  if (plan.basis === "contract") ran.cmd = plan.check;
   try {
     const after = await headOf(exec, cwd);
     if (after !== tree) throw new Exit(1, "verify wrote nothing: HEAD of " + cwd + " moved from " + shortHead(tree) + " to " + (after ? shortHead(after) : "nothing") + " while the command ran (exit " + ran.exit + "), so no one commit was measured. Run it again");
-    const said = [ran.expired && "killed after " + limitMs / 1000 + "s", summary].filter(Boolean).join(" · ") || null;
+    if (plan.basis === "reference") {
+      const about = look(file, (feed) => (thread === null ? feed.repoThreads(repo).filter((t) => sameHead(t.evidence_head, head)).map((t) => t.thread) : [thread]));
+      const body = "reference only, not a verify: $ " + ran.cmd + " · exit " + ran.exit + " · @" + shortHead(head) + ". The contract check on main is: " + plan.check;
+      for (const t of about) appendAs({ file, caller, now: now ?? Date.now() }, () => ({ kind: "progress", role: "system", thread: t, repo, body }));
+      return { reference: { cmd: ran.cmd, exit: ran.exit, check: plan.check, threads: about, tail: ran.exit === 0 ? null : ran.tail }, changes: [], log: ran.log };
+    }
+    const said = [ran.expired && "killed after " + limitMs / 1000 + "s", plan.note, summary].filter(Boolean).join(" · ") || null;
     const { event, duplicate, changes } = appendAs({ file, caller, key, now: now ?? Date.now() }, (feed) => {
       allowed(feed, "nothing was written");
-      return { kind: "verify", role: "system", thread, repo, evidence: { cmd: ran.cmd, exit: ran.exit, head, tree, summary: said }, setpoint, body: ran.exit === 0 ? null : ran.tail || null };
+      return { kind: "verify", role: "system", thread, repo, evidence: { cmd: ran.cmd, exit: ran.exit, head, tree, summary: said, ...(plan.basis ? { basis: plan.basis } : {}) }, setpoint, body: ran.exit === 0 ? null : ran.tail || null };
     });
     if (duplicate) fail("verify refused, nothing was written: " + spent(event) + ", written while this command ran (exit " + ran.exit + ")");
     return { event, duplicate, changes, log: ran.log };
