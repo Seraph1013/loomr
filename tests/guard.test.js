@@ -1053,6 +1053,8 @@ test("Pi extension: a lead's repo edits and any bare hc send are blocked with th
   for (const r of [await h.tool("read", { path: "cli/a.js" }), await bash("git status"), await h.tool("write", { path: "PLAN.md" })]) expect(r).toBeUndefined();
   if (WIN) renameSync(h.bin, h.bin + ".gone"); else writeFileSync(h.bin, "#!/no/such/interpreter\n");
   expect(await h.tool("edit", { path: "cli/a.js" })).toBeUndefined();
+  process.env.LOOMR_LEAD_GUARD = "1";
+  try { expect(await h.tool("edit", { path: "cli/a.js" })).toEqual({ block: true, reason: expect.stringContaining("did not answer") }); } finally { delete process.env.LOOMR_LEAD_GUARD; }
 }, 30000);
 
 test("Pi extension: a lead that asks in chat goes on once with the Stop reason, then settles; a new prompt starts over", async () => {

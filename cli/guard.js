@@ -564,7 +564,7 @@ const GUARDED = new Set(["edit", "write", "bash"]);
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
-// Runs one loomr guard hook with its input on stdin. Only exit 2 refuses: a missing or slow loomr never stops Pi.
+// Runs one loomr guard hook with its input on stdin. Only exit 2 refuses: a missing or slow loomr stops a Loomr lead and no other Pi session.
 function guard(args: string[], input: object, timeout: number): Promise<Result> {
   return new Promise((done) => {
     const r: Result = { code: null, stdout: "", stderr: "" };
@@ -588,6 +588,7 @@ export default function (pi: ExtensionAPI) {
     if (!GUARDED.has(event.toolName)) return;
     const r = await guard(["--agent", "pi"], { ...session(ctx), tool_name: event.toolName, tool_input: event.input }, 5000);
     if (r.code === 2) return { block: true, reason: r.stderr.trim() };
+    if (r.code !== 0 && process.env.LOOMR_LEAD_GUARD) return { block: true, reason: "This is a Loomr lead and its guard did not answer, so nothing runs. Repair " + LOOMR + ", then start the lead again." };
   });
 
   pi.on("agent_before_settle", async (event, ctx) => {

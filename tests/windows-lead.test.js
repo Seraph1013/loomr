@@ -54,6 +54,21 @@ win("an old hook, a narrow matcher, hooks turned off and no terminal to key on a
   expect(r.spawned).toEqual([]);
 }, 60_000);
 
+win("a claude lead carries its own hook, which refuses when loomr is gone and when it crashes, and touches no settings file", async () => {
+  const r = rig();
+  await r.install();
+  const before = readFileSync(r.settings, "utf8");
+  expect(await r.lead("claude")).toBeNull();
+  const argv = r.spawned[0][0], h = JSON.parse(argv[argv.indexOf("--settings") + 1]).hooks.PreToolUse[0].hooks[0];
+  const hooked = async (command) => Bun.spawn([h.command, ...h.args], { env: r.env, cwd: r.repo, stdin: new Blob([JSON.stringify({ session_id: "S9", cwd: r.repo, tool_name: "PowerShell", tool_input: { command } })]), stdout: "ignore", stderr: "ignore" }).exited;
+  await run(["guard", "on", "--session", "S9"], { env: r.env, stdin: () => "" });
+  expect([await hooked("git status"), await hooked("git apply x")]).toEqual([0, 2]);
+  renameSync(r.bin, r.bin + ".gone");
+  expect(await hooked("git status")).toBe(2);
+  writeFileSync(r.bin, "not a program");
+  expect([await hooked("git status"), readFileSync(r.settings, "utf8")]).toEqual([2, before]);
+}, 60_000);
+
 win("--unguarded starts without a marker and tells the lead its guard is off", async () => {
   const r = rig();
   expect([await r.lead("claude", "--unguarded"), r.spawned[0][1]]).toEqual([null, []]);

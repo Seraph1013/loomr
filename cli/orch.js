@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { Exit } from "./ledger.js";
-import { setRole } from "./guard.js";
+import { hookCommand, HOOK_MATCHER, setRole } from "./guard.js";
 import { isOrchestrator, nameTerminal, terminalMarkers } from "./registry.js";
 import { effortArgs } from "./config.js";
 import { homeOf } from "./db.js";
@@ -10,8 +10,12 @@ export const DENIED = "Edit,Write,NotebookEdit";
 export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });
 export const ORCH_ROLE = (repo, guarded = true) => `You are the Loomr lead, ${guarded ? "guard on" : "guard OFF: nothing stops an edit here but you"}. You do not edit repo code: split work into threads, dispatch workers with loomr, accept on evidence. Delegate research or probing past 3 commands to a read-only subagent or a worker to keep this context clean. The lead skill is the protocol. For user-facing, data, or live-system changes where green tests do not prove live correctness, pass --setpoint "<what must hold live>" (and optional --observe-window) on loomr post; after verify, the thread waits in OBSERVING until closed via loomr observe ok|drift <T> --head <sha>. The L0 brief below is a map, not a task: wait for the user, then answer in their language. This session is the Loomr lead for repo ${repo}.`;
 const continued = (resume, byId = "--resume") => (resume === true ? ["--continue"] : resume ? [byId, resume] : []);
+const WIN = process.platform === "win32";
+export const LEAD_FLAG = "LOOMR_LEAD_GUARD", HELD_S = 86_400;
+export const leadSettings = (home) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: HOOK_MATCHER, hooks: [{ type: "command", command: "cmd.exe", args: ["/d", "/s", "/c", hookCommand(home.replaceAll("\\", "/") + "/.local/bin/loomr.exe", "guard") + " || exit 2"], timeout: HELD_S }] }] } });
+export const residualRisk = (agent) => (agent === "codex" || agent === "agy" ? "note: the guard was checked just now and works. If loomr.exe is removed, hangs or crashes while this lead runs, " + agent + " lets its edits through and says nothing; loomr cannot close that here.\n" : "");
 export const ORCH_AGENTS = {
-  claude: ({ model, effort, prompt, session, resume }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...effortArgs("claude", effort), ...(session ? ["--session-id", session] : []), ...continued(resume), "--append-system-prompt", prompt],
+  claude: ({ model, effort, prompt, session, resume, held }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...effortArgs("claude", effort), ...(session ? ["--session-id", session] : []), ...continued(resume), ...(held ? ["--settings", held] : []), "--append-system-prompt", prompt],
   agy: ({ model, effort, prompt, resume }) => ["agy", "--settings", AGY_SETTINGS, ...(model ? ["--model", model] : []), ...effortArgs("agy", effort), ...(resume ? continued(resume) : ["-i", prompt])],
   codex: ({ model, effort, prompt, role, resume }) => ["codex", ...(resume ? ["resume", resume === true ? "--last" : resume] : []), "--no-daemon", "-c", "developer_instructions=" + JSON.stringify(role), ...(model ? ["-m", model] : []), ...effortArgs("codex", effort), ...(resume ? [] : [prompt])],
   pi: ({ model, effort, prompt, session, resume }) => ["pi", "--exclude-tools", "edit,write", ...(model ? ["--model", model] : []), ...effortArgs("pi", effort), ...(session ? ["--session-id", session] : []), ...continued(resume, "--session"), "--append-system-prompt", prompt],
@@ -28,9 +32,9 @@ export function codexInstructions(env) {
   try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || homeOf(env) + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
 }
 
-export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null, guarded = true }) {
+export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null, guarded = true, held = null }) {
   const role = ORCH_ROLE(repo, guarded), prompt = resume ? role : role + "\n\n" + brief.trim();
-  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, effort, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null, resume });
+  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, effort, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null, resume, held: guard ? held : null });
   return { agent, cwd, repo, cmd, args, briefChars: resume ? 0 : brief.length, guard: guard && { session: guard.session, terminal: guard.terminal, ...(guard.resumed ? { resumed: guard.resumed } : {}) }, ...(resume ? { resume } : {}), ...(name ? { name } : {}) };
 }
 
@@ -72,7 +76,8 @@ export async function startOrch(plan, { file, env, now = Date.now(), spawn = sta
     const why = check && (await check({ agent: plan.agent, guard: g, cwd: plan.cwd, env }));
     if (why) throw new Exit(1, "lead refused, nothing started: its guard would not stop an edit. " + why[0].toUpperCase() + why.slice(1) + ". To start without a guard, pass --unguarded");
   } catch (e) { process.off("SIGINT", ignore); undo(); throw e; }
-  try { return await spawn([plan.cmd, ...plan.args], { cwd: plan.cwd, env }); }
+  if (WIN && check) process.stderr.write(residualRisk(plan.agent));
+  try { return await spawn([plan.cmd, ...plan.args], { cwd: plan.cwd, env: WIN && g ? { ...env, [LEAD_FLAG]: "1" } : env }); }
   catch (e) { throw new Exit(127, `cannot start ${plan.cmd}: ${e.message}`); }
   finally {
     process.off("SIGINT", ignore);

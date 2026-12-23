@@ -507,7 +507,7 @@ export async function run(argv, deps = {}) {
       if (!r.ok) throw new Exit(r.code === 400 ? 2 : 1, r.error);
       return emit(r, `named ${r.terminal} ${r.name ?? "(default)"}\n`);
     }
-    const [{ ORCH_AGENTS, orchPlan, codexInstructions, guardKey, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }, { resolveAgent, checkModel, effortProblem }] = await Promise.all([import("./orch.js"), import("./registry.js"), import("node:path"), import("./config.js")]);
+    const [{ ORCH_AGENTS, orchPlan, codexInstructions, guardKey, leadSettings, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }, { resolveAgent, checkModel, effortProblem }] = await Promise.all([import("./orch.js"), import("./registry.js"), import("node:path"), import("./config.js")]);
     const picked = resolveAgent("lead", { flags: v, env }), { agent, model, effort } = picked, cwd = resolve(v.dir ?? process.cwd());
     const effortBad = effortProblem(agent, effort);
     if (effortBad) usage((picked.effortFrom === "--effort" ? "--" : "") + effortBad);
@@ -517,7 +517,7 @@ export async function run(argv, deps = {}) {
     let name = null;
     if (v.name !== undefined) try { name = cleanName(v.name) || null; } catch (e) { usage("--name: " + e.message); }
     const repo = v.repo ?? basename(cwd), { text: brief } = await executeBrief({ file, repo, env, exec, now });
-    const plan = orchPlan({ agent, model, effort, repo, cwd, brief, guard: v.unguarded ? null : guardKey(agent, env, undefined, v.resume), guarded: !v.unguarded, resume: v.resume, name, instructions: agent === "codex" ? codexInstructions(env) : "" });
+    const plan = orchPlan({ agent, model, effort, repo, cwd, brief, guard: v.unguarded ? null : guardKey(agent, env, undefined, v.resume), guarded: !v.unguarded, held: process.platform === "win32" && agent === "claude" && !v.unguarded ? leadSettings(homeOf(env)) : null, resume: v.resume, name, instructions: agent === "codex" ? codexInstructions(env) : "" });
     if (v["print-cmd"]) return { code: 0, out: JSON.stringify(plan) + "\n" };
     const others = v.force ? [] : otherOrchs(file, { repo, env });
     if (others.length) {
