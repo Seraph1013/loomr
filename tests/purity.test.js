@@ -1,7 +1,8 @@
 import { test, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative as nativeRelative } from "node:path";
 
+const relative = (from, to) => nativeRelative(from, to).replaceAll("\\", "/");
 const ROOT = join(import.meta.dir, "..");
 const js = new Bun.Transpiler({ loader: "js" });
 const read = (f) => readFileSync(join(ROOT, f), "utf8");

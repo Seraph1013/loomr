@@ -1,8 +1,9 @@
 import { test, expect } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative as nativeRelative } from "node:path";
 import { matchesCritical } from "../core/contract.js";
 
+const relative = (from, to) => nativeRelative(from, to).replaceAll("\\", "/");
 const ROOT = join(import.meta.dir, "..");
 const PROD = ["core", "cli", "web/src", "mods"];
 const SKIP = new Set(["node_modules", "dist"]);
