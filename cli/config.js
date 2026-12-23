@@ -40,6 +40,10 @@ export function effortProblem(agent, effort) {
 
 export const configPath = (env) => env.LOOMR_CONFIG || (homeOf(env) ?? "") + "/.config/loomr/config.json";
 
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/;
+export function updateRepo(env) {
+  try { return readConfig(configPath(env)).update_repo ?? null; } catch { return null; }
+}
 export function readConfig(path) {
   let text, data;
   try { text = readFileSync(path, "utf8"); } catch (e) { if (e.code === "ENOENT") return {}; bad(`cannot read config ${path}: ${e.message}`); }
@@ -55,6 +59,7 @@ export function readConfig(path) {
   }
   workerProfiles(data, (m) => bad(`config ${path}: ${m}`));
   botPrincipals(data, (m) => bad(`config ${path}: ${m}`));
+  if (data.update_repo != null && !REPO_NAME.test(data.update_repo)) bad(`config ${path}: update_repo must be "<owner>/<repo>", the GitHub repo whose releases loomr checks`);
   if (data.workspace_root != null) workspaceRootOf(data, {}, (m) => bad(`config ${path}: ${m}`));
   return data;
 }

@@ -8,7 +8,7 @@ import { fullBody, makeEvent, preview, readEvents, readThreads, sha256 } from ".
 import { migrate, rollback } from "../cli/migrate.js";
 import { readArms, readLeadCursor } from "../cli/notify-queue.js";
 import { readPrompts } from "../cli/prompts.js";
-import { cachedUpdate } from "../cli/update.js";
+import { kvGet } from "../cli/store.js";
 import { breakerAt } from "../cli/guard.js";
 import { webhookStore } from "../cli/bot.js";
 import { workspaceList } from "../cli/workspace.js";
@@ -94,8 +94,8 @@ test("loomr migrate moves every event, body, setting and queued notice into loom
 test("every setting keeps the shape the JSONL release wrote, and the code that uses it reads it back", async () => {
   const { feed, file, env } = legacy();
   migrate({ feed });
-  expect([readPrompts(file), readLeadCursor(file, "app@t1"), readArms(file), breakerAt(file, "app@t1"), webhookStore(file).read("alma"), cachedUpdate({ file, env: {}, current: "1.0.0" })])
-    .toEqual([PROMPTS, { id: "e1", n: 5 }, [ARM], "c5", HOOK, { current: "1.0.0", ...RELEASE }]);
+  expect([readPrompts(file), readLeadCursor(file, "app@t1"), readArms(file), breakerAt(file, "app@t1"), webhookStore(file).read("alma"), kvGet(file, "meta", "update-check")])
+    .toEqual([PROMPTS, { id: "e1", n: 5 }, [ARM], "c5", HOOK, RELEASE]);
   expect((await workspaceList({ file, env, exec: async () => ({ code: 1, stdout: "", stderr: "" }), terminals: [], leads: [] })).map((w) => [w.repo, w.dir])).toEqual([["app", import.meta.dir]]);
 });
 
