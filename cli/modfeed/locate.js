@@ -199,15 +199,15 @@ export async function locate(terminal, { cache: cachePath = null, env = process.
   const processId = `${pids[0] ?? 0}@${info.created_ms ?? ""}`;
   const cache = readCache(cachePath), was = cache.entries[terminal] ?? null;
   const own = was?.by && was.kind === kind && was.process === processId ? was : null;
-  const facts = { droid: own?.droid };
+  const facts = { droid: own?.droid, others: { ...own?.others } }, others = JSON.stringify(facts.others);
   const label = typeof info.labels?.state_dir === "string" ? [info.labels.state_dir] : [];
   const found = await bindSession({
     kind, info, argv: agentArgs(info), cwd, last: own, cache: facts,
     dirs: stateDirs(homeDir(env), env, [...extra, ...label]),
     screen: async () => (await hcReadScreen(terminal, env)).text,
   });
-  const entry = { kind, cwd, pids, process: processId, path: found.path, by: found.by ?? found.state, checked: Date.now() / 1000, ...(facts.droid ? { droid: facts.droid } : {}) };
-  const same = was && ["kind", "process", "path", "by"].every((k) => was[k] === entry[k]) && was.droid?.size === entry.droid?.size;
+  const entry = { kind, cwd, pids, process: processId, path: found.path, by: found.by ?? found.state, checked: Date.now() / 1000, ...(facts.droid ? { droid: facts.droid } : {}), others: facts.others };
+  const same = was && ["kind", "process", "path", "by"].every((k) => was[k] === entry[k]) && was.droid?.size === entry.droid?.size && others === JSON.stringify(facts.others);
   if (!same) await saveEntry(cachePath, cache, terminal, entry);
   return { info, kind, cwd, pids, process: processId, path: found.path, state: found.state, by: found.by ?? null, why: found.why ?? null, was, cache };
 }

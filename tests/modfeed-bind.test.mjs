@@ -164,6 +164,16 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
     await a.stop();
   });
 
+  test("agy: a conversation that leaves one live window for another is found there, although it was known as the other's", async () => {
+    const [a, b] = await Promise.all([agent(), agent()]), id = uuid(), path = await ENGINES.agy(a, id), was = await ENGINES.agy(b);
+    expect([(await where("agy", a)).path, (await where("agy", b)).path]).toEqual([path, was]);
+    expect(Object.keys(b.cache.others)).toEqual([agyLock(id)]);
+    const next = await ENGINES.agy(a);
+    await ENGINES.agy(b, id);
+    expect([(await where("agy", b)).path, (await where("agy", a)).path]).toEqual([path, next]);
+    await Promise.all([a.stop(), b.stop()]);
+  });
+
   test("agy: two conversations locked by one process are not guessed between", async () => {
     const a = await agent();
     for (const id of [uuid(), uuid()]) { put(agyLog(id), { source: "USER_EXPLICIT" }); await a.tell("lock", agyLock(id)); }

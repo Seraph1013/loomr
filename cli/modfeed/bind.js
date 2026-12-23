@@ -4,7 +4,7 @@ import { fileHolders, fileLocked, processInfo, processTable } from "../win32.js"
 import { normPath } from "./win.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EPOCH_MS = 11644473600000, PI_START_MS = 15000, CLOCK_MS = 1000, LOG_TAIL = 16 * 1024 * 1024, LOCK_AGAIN_MS = 60, HEAD = 64 * 1024;
+const EPOCH_MS = 11644473600000, PI_START_MS = 15000, CLOCK_MS = 1000, LOG_TAIL = 16 * 1024 * 1024, LOCK_AGAIN_MS = 60, OTHERS_MS = 10000, HEAD = 64 * 1024;
 
 const names = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
@@ -86,22 +86,31 @@ function codexRollout(home, id) {
 }
 const codexHelper = (path) => { const source = headRecords(path, 1)[0]?.payload?.source; return Boolean(source && typeof source === "object" && source.subagent); };
 
+function ownersOf(file, { mine, table, cache }, all) {
+  const others = cache.others ??= {}, was = others[file], now = Date.now();
+  if (!all && was && !mine.has(was.pid) && now - was.at < OTHERS_MS && String(table.get(was.pid)?.start) === was.start) return [];
+  const pids = fileHolders(file), own = pids.filter((pid) => mine.has(pid));
+  delete others[file];
+  if (!own.length && pids.length === 1 && table.has(pids[0])) others[file] = { pid: pids[0], start: String(table.get(pids[0]).start), at: now };
+  return own;
+}
+
 async function twice(look, last) {
-  const first = look();
+  const seen = look(false), first = last?.path && seen?.path !== last.path ? look(true) : seen;
   if (!first?.path || first.path === last?.path) return first;
   await Bun.sleep(LOCK_AGAIN_MS);
-  const again = look();
+  const again = look(true);
   return again?.path === first.path ? first : again?.path ? unsure("The agent is changing conversations.") : again;
 }
 
-function codex({ dirs, levels, last }) {
-  const mine = new Set(levels.flat());
-  return twice(() => {
+function codex({ dirs, levels, table, cache, last }) {
+  const by = { mine: new Set(levels.flat()), table, cache };
+  return twice((all) => {
     const own = new Map();
     for (const dir of dirs.codex) for (const name of names(join(dir, "thread-writer-locks"))) {
       const id = name.slice(0, -5), file = join(dir, "thread-writer-locks", name);
       if (!name.endsWith(".lock") || !UUID.test(id) || !fileLocked(file)) continue;
-      const pids = fileHolders(file).filter((pid) => mine.has(pid)), path = pids.length ? codexRollout(dir, id) : null;
+      const pids = ownersOf(file, by, all), path = pids.length ? codexRollout(dir, id) : null;
       if (path && codexHelper(path)) continue;
       for (const pid of pids) add(own, pid, { path, at: Math.max(born(file), path ? written(path) : 0) });
     }
@@ -115,16 +124,16 @@ function codex({ dirs, levels, last }) {
 const agyLog = (dir, id) => join(dir, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
 const agyPerson = (path) => { const first = headRecords(path, 1)[0]; return !first || first.source === undefined || first.source === "USER_EXPLICIT"; };
 
-async function agy({ dirs, levels, argv, last }) {
-  const mine = new Set(levels.flat());
+async function agy({ dirs, levels, table, argv, cache, last }) {
+  const by = { mine: new Set(levels.flat()), table, cache };
   let empty = false, seen = [];
-  const held = await twice(() => {
+  const held = await twice((all) => {
     const found = new Map();
     seen = []; empty = false;
     for (const dir of dirs.agy) for (const name of names(join(dir, "presence"))) {
       const id = name.slice(0, -5), file = join(dir, "presence", name);
       if (!name.endsWith(".lock") || !UUID.test(id) || !fileLocked(file)) continue;
-      const path = agyLog(dir, id), pids = fileHolders(file).filter((pid) => mine.has(pid));
+      const path = agyLog(dir, id), pids = ownersOf(file, by, all);
       seen.push(id.toLowerCase());
       if (pids.length && !isFile(path)) empty = true;
       else if (pids.length && agyPerson(path)) for (const pid of pids) add(found, pid, path);
