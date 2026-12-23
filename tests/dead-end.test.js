@@ -6,6 +6,7 @@ import { readEvents } from "../cli/ledger.js";
 import { foldThreads } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
 import { logText } from "./store-fixture.js";
+import { OPEN } from "./launch-fixture.js";
 
 const HEADER = "Dead ends (do NOT retry these failed paths):";
 
@@ -19,7 +20,7 @@ function desk() {
     if (cmd[1] === "run") { prompts.push(cmd.at(-1)); return { code: 0, stdout: JSON.stringify({ address: "tl" + prompts.length }), stderr: "" }; }
     return { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" };
   };
-  const loomr = async (...args) => (await run(args, { env: { FEED_FILE: file, FEED_AUTHOR: "lead", FEED_LIVE: "", LOOM_NO_NOTIFY: "1" }, exec, stdin: () => "" })).out;
+  const loomr = async (...args) => (await run(args, { env: { ...OPEN, FEED_FILE: file, FEED_AUTHOR: "lead", FEED_LIVE: "", LOOM_NO_NOTIFY: "1" }, exec, stdin: () => "" })).out;
   const launch = async () => { await loomr("dispatch", "T", "--launch", "--runtime", "hc", "--repo-dir", repo, "--model", "opus"); return prompts.at(-1); };
   return { file, loomr, launch, post: () => loomr("post", "--repo", "app", "--title", "Try things", "--thread", "T") };
 }

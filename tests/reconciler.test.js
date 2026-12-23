@@ -9,6 +9,7 @@ import { foldThreads } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
 import { spawnExec } from "../cli/runtime.js";
 import { strays } from "./strays.js";
+import { launchedArgv } from "./launch-fixture.js";
 import { autoSettings } from "../cli/config.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { parseContract } from "../core/contract.js";
@@ -56,7 +57,7 @@ function rig({ config, env = {}, repo = "app", contract = CONTRACT, base = tmpdi
   return { root, dir, file, repo, post, forge, env: full, hc, exec, git, commit, cli, tick, goal, kinds, thread, auto, deliver, ships: () => (existsSync(join(root, "ship.log")) ? readFileSync(join(root, "ship.log"), "utf8").trim().split("\n") : []), red: () => writeFileSync(join(root, "RED"), "") };
 }
 const stubHc = (root) => { mkdirSync(join(root, "bin"), { recursive: true }); writeFileSync(join(root, "bin/hc"), '#!/bin/sh\necho \'{"terminals":[]}\'\n', { mode: 0o755 }); return join(root, "bin") + ":" + process.env.PATH; };
-const agentOf = (cmd) => { const a = cmd.slice(cmd.indexOf("--") + 1), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + (process.platform === "win32" ? 2 : 1); return [a[at], a[at + 1] === "--model" ? a[at + 2] : null]; };
+const agentOf = (cmd) => { const a = launchedArgv(cmd), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1; return [a[at], a[at + 1] === "--model" ? a[at + 2] : null]; };
 
 test("L0: launch one model, prove its branch, ship it without --push, and unlock the goal that needs it", async () => {
   const r = rig();
@@ -664,7 +665,7 @@ test("no sandbox on the host: nothing launches and no clone is left; LOOMR_NO_SA
   expect([r.hc.runs, existsSync(r.dir + "-a-a1"), await r.kinds("A")]).toEqual([[], false, ["intent", "attempt_fail", "auto_hold"]]);
   const u = rig();
   await u.goal("B"); await u.tick({ sandbox: null });
-  const argv = u.hc.runs[0].slice(u.hc.runs[0].indexOf("--") + 1);
+  const argv = launchedArgv(u.hc.runs[0]);
   expect([argv[0], argv.includes("LOOMR_OUTBOX=" + join(outboxRoot(u.file), "b-a1")), statSync(join(u.dir + "-b-a1", ".git")).isDirectory()]).toEqual(["env", true, true]);
 });
 

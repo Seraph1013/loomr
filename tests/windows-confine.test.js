@@ -6,7 +6,7 @@ import { confineArgv, detectSandbox, prepareOutbox, outboxRoot } from "../cli/co
 import { boxEnv, engineBox, grantable, programOf } from "../cli/box.js";
 import { capOf, commandLine, peerTrust, selfTest, trustOf } from "../cli/winbox.js";
 import { WORKER_PROTOCOL, ensureClone } from "../cli/launch.js";
-import { drainOutboxes, launchAttempt } from "../cli/reconciler.js";
+import { drainOutboxes, launchAttempt, runReconcileTick } from "../cli/reconciler.js";
 import { makeEvent, readEvents, readThread } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
 import { serve } from "../cli/serve.js";
@@ -145,6 +145,12 @@ win("dispatch --launch confines by default, refuses without a sandbox, and marks
   expect(readThread(r.file, "T").unconfined).toBe(true);
 });
 
+win("when the self-test cannot pass, nothing starts and the ledger is untouched", async () => {
+  const r = await rig(), before = readEvents(r.file).length, p = Bun.spawnSync([process.execPath, MAIN, "dispatch", "T", "--launch", "--runtime", "hc", "--repo-dir", r.main, "--cmd", "echo hi"], { env: { ...r.env, TEMP: "Q:\\missing", TMP: "Q:\\missing", TMPDIR: "Q:\\missing" } });
+  expect([p.exitCode, String(p.stderr)]).toEqual([1, expect.stringContaining("failed its self-test")]);
+  expect(readEvents(r.file).length).toBe(before);
+});
+
 win("launchAttempt starts without env or sh, and tells the worker how main reaches it on Windows", async () => {
   const r = await rig(), runs = [], exec = async (c) => (runs.push(c), { code: 0, stdout: '{"address":"w1","block_ids":["w1"]}', stderr: "" });
   const seat = await launchAttempt({ file: r.file, repoDir: r.main, thread: readThread(r.file, "T"), threads: [], attempt: "a1", agent: "agy", model: null, env: r.env, exec, sandbox: "winbox" });
@@ -158,6 +164,35 @@ win("launchAttempt starts without env or sh, and tells the worker how main reach
   const got = Bun.spawnSync(confineArgv({ argv: ["git", "pull", "-q", "--rebase", bundle, "main"], workspace: seat.worktree, tmp: r.tmp, env: r.env, sandbox: "winbox" }).argv, { cwd: seat.worktree, env: r.env });
   expect([got.exitCode, String(got.stderr), existsSync(join(seat.worktree, "c.txt"))]).toEqual([0, "", true]);
 });
+
+win("a confined clone is retired only once its commits are taken over, and the check of a candidate runs confined", async () => {
+  const { retireOne } = await import("../cli/retire.js"), r = await rig(), exec = async (c) => (c[0] === "hc" ? { code: 0, stdout: '{"terminals":[]}', stderr: "" } : spawnExec(c)), t = { thread: "T", verified: true, terminal: null, runtime: null, worktree: r.clone };
+  writeFileSync(join(r.clone, "b.txt"), "b\n");
+  expect(await retireOne(t, { exec, env: r.env })).toMatchObject({ action: "kept", note: expect.stringContaining("dirty") });
+  expect(r.box(["git", "add", "-A"]).code + r.box(["git", "commit", "-qm", "b"]).code).toBe(0);
+  expect(await retireOne(t, { exec, env: r.env })).toMatchObject({ action: "kept", note: expect.stringContaining("cannot count unmerged commits") });
+  expect(existsSync(join(r.clone, "b.txt"))).toBe(true);
+  git(r.main, "fetch", "-q", r.clone, "HEAD:refs/heads/taken");
+  expect(await retireOne(t, { exec, env: r.env })).toMatchObject({ action: "retired" });
+  expect([existsSync(r.clone), existsSync(join(r.main, "a.txt"))]).toEqual([false, true]);
+});
+
+win("the autonomous loop runs in the real sandbox: launch, commit, outbox evidence, the check, a proof; a red check is refused", async () => {
+  for (const [check, ok] of [["if exist src\\new.js (exit 0) else (exit 1)", true], ["echo x>..\\escaped.txt", false]]) {
+    const root = temp("wa-"), main = join(root, "app"), file = join(root, "state", "loomr.db"), env = { ...process.env, ...GITENV, FEED_FILE: file, LOOMR_CONFIG: join(root, "none.json"), LOOM_NO_NOTIFY: "1", LOOMR_NO_SANDBOX: "" };
+    mkdirSync(join(main, ".loomr"), { recursive: true }); mkdirSync(join(main, "src")); git(main, "init", "-q", "-b", "main");
+    writeFileSync(join(main, "src", "a.js"), "1\n"); writeFileSync(join(main, ".loomr", "contract.json"), JSON.stringify({ version: 1, critical: [], check, deliver: "exit 0", probe: null })); git(main, "add", "-A"); git(main, "commit", "-qm", "init");
+    const live = [], exec = async (c) => { if (c[1] === "run") { live.push("w1"); return { code: 0, stdout: '{"address":"w1","block_ids":["w1"]}', stderr: "" }; } if (c[0] === "hc" || c[1] === "block") return { code: 0, stdout: JSON.stringify({ terminals: live.map((address) => ({ address, state: "live" })), blocks: live.map((block_id) => ({ block_id })) }), stderr: "" }; return spawnExec(c); };
+    await run(["post", "--repo", "app", "--title", "Goal", "--thread", "A", "--owns", "src/", "--auto"], { env, exec, cwd: main });
+    const tick = () => runReconcileTick({ file, repoDir: main, env, exec }), clone = join(root, "app-a-a1"), box = (...argv) => { const b = confineArgv({ argv: ["env", "FEED_THREAD=A", "FEED_ATTEMPT=a1", "FEED_FILE=" + file, ...argv], workspace: clone, tmp: join(root, "state", "workers", "a-a1", "tmp"), outbox: join(outboxRoot(file), "a-a1"), env, sandbox: "winbox" }).argv, r = Bun.spawnSync(b, { cwd: clone, env }); expect([argv.at(-1), r.exitCode, String(r.stderr)]).toEqual([argv.at(-1), 0, ""]); };
+    expect(await tick()).toMatchObject({ action: "launch", launched: [{ attempt: "a1" }], failed: [] });
+    box("cmd.exe", "/d", "/s", "/c", "echo 2 >src\\new.js"); box("git", "-c", "core.safecrlf=false", "add", "-A"); box("git", "commit", "-qm", "new");
+    box(process.execPath, MAIN, "reply", "A", "--kind", "evidence", "--cmd", "x", "--exit", "0", "--head", git(clone, "rev-parse", "HEAD"), "done");
+    const judged = await tick();
+    expect(judged).toMatchObject({ action: "verify_proof", ok });
+    expect(existsSync(join(root, "escaped.txt"))).toBe(false);
+  }
+}, 60000);
 
 win("engines: agy gets its own home, claude its own config with a token and -p without one, the rest are refused by name", () => {
   const home = "H:\\w\\home", cwd = "H:\\w\\ws";
