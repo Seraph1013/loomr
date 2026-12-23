@@ -1,9 +1,10 @@
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { svg } from "gpui-kit";
+import { div, v_flex, h_flex } from "./ui.js";
 import { props, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
 import { setting, setSetting, loadConfig, configBad, configPath } from "./config.js";
 import { icon, settingsClosed } from "./state.js";
+import { CustomPart } from "./customize.js";
 
 export const SETTINGS = [
   { key: "orchestrator_mode", title: "Quiet Lead chat", choices: [[true, "On", "on"], [false, "Off", "off"]],
@@ -25,6 +26,7 @@ const picks = (e) => e?.key === "enter" || e?.key === "space" || e?.key === " ";
 export class SettingsView {
   constructor(cx) {
     this.overlay = props()?.overlay ?? null;
+    this.custom = new CustomPart(cx);
     cx?.spawn?.(async (cx) => { await loadConfig(); cx.notify(); });
   }
 
@@ -45,8 +47,8 @@ export class SettingsView {
         .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child("Loomr Settings"))
         .child(close))
       .child(div().flex_1().min_h(0).w_full().child(this.content(t, cx)))
-      .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(11).text_color(t.dim)
-        .child(`Saved in ${configPath()}. Changes apply at once.`));
+      .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(this.custom.note ? 12.5 : 11).text_color(this.custom.note ? t.foreground : t.dim)
+        .child(this.custom.note ?? `Saved in ${configPath()}. Changes apply at once.`));
   }
 
   content(t, _cx) {
@@ -79,6 +81,7 @@ export class SettingsView {
       body.child(heading(h));
       for (const k of keys) body.child(row(SETTINGS.find((x) => x.key === k)));
     }
+    body.child(this.custom.view(t));
     return v_flex().id("settings-root").size_full().overflow_y_scrollbar().px(24).pb(8).child(body);
   }
 }

@@ -1,5 +1,5 @@
-import { div } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
+import { InputState, Input } from "gpui-base";
+import { div, v_flex, h_flex } from "./ui.js";
 import { exec, checking } from "herdr";
 import { INK, alpha, txt, flexCenter, softFill } from "./kit/tokens.js";
 import { clip, threadRepos } from "./core/view.js";

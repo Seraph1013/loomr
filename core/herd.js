@@ -96,7 +96,7 @@ const workDir = (k, orchestrator, cwd) => (orchestrator && cwd) || k?.foreground
 export function agentTitle(a, k, { orchestrator = false, space = null, cwd = null } = {}) {
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [termName(k), a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
-    ?? realName(String(workDir(k, orchestrator, cwd) ?? "").split("/").filter(Boolean).pop(), [...prog, space ?? a?.space_name])
+    ?? realName(String(workDir(k, orchestrator, cwd) ?? "").split(/[\\/]/).filter(Boolean).pop(), [...prog, space ?? a?.space_name])
     ?? (orchestrator ? LEAD : a?.program?.name ?? a?.app ?? "Agent");
 }
 

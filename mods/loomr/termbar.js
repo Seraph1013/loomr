@@ -1,5 +1,5 @@
-import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { svg } from "gpui-kit";
+import { div, h_flex } from "./ui.js";
 import { props, closeOverlay, setShared } from "herdr";
 import { theme } from "./paper.js";
 import { icon, KEY_TERM } from "./state.js";

@@ -1,3 +1,4 @@
+import { custom, setItem } from "./custom.js";
 import { appHome, readTextFile, writeTextFile, shared, setShared, notify } from "herdr";
 
 export const KEY_CONFIG = "flockbook.config";
@@ -5,9 +6,10 @@ export const DEFAULTS = { orchestrator_mode: true, text_size: "default", status_
 export const CHOICES = { orchestrator_mode: [true, false], text_size: ["small", "default", "large"], status_row: ["show", "hide"], remote_helper: ["ask", "never"] };
 const TEXT_PX = { small: 14, default: 16, large: 18 };
 const TEXT_NAME = { small: "Small", default: "Default", large: "Large" };
-export const textScale = () => TEXT_PX[setting("text_size")] / 16;
+export const textScale = () => (custom().chat ?? TEXT_PX[setting("text_size")]) / 16;
 
 export async function stepTextSize(c) {
+  if (custom().chat) return setItem(["外观", "对话字号"], c === "text-default" ? 16 : Math.max(12, Math.min(24, custom().chat + (c === "text-larger" ? 1 : -1))));
   const order = CHOICES.text_size, i = order.indexOf(setting("text_size"));
   const to = c === "text-default" ? "default" : order[Math.max(0, Math.min(order.length - 1, i + (c === "text-larger" ? 1 : -1)))];
   if (to === order[i]) return false;

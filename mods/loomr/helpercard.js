@@ -1,5 +1,4 @@
-import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { div, v_flex, h_flex } from "./ui.js";
 import { shared, setShared } from "herdr";
 import { KEY_REMOVE } from "./state.js";
 import * as sidecar from "./sidecar.js";

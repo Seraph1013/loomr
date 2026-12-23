@@ -1,5 +1,6 @@
-import { div, svg } from "gpui-kit";
-import { h_flex, Input, InputState } from "gpui-base";
+import { svg } from "gpui-kit";
+import { Input, InputState } from "gpui-base";
+import { div, h_flex } from "./ui.js";
 import { shared, setShared, notify } from "herdr";
 import * as sidecar from "./sidecar.js";
 import { newFind, searchFrom, applySearch, label, step, current, marksFor } from "./find.js";

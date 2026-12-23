@@ -177,8 +177,9 @@ export function wrapLines(text, width, fs = 14) {
   return wrapScan(text, width, fs);
 }
 
+export const rhythm = { line: 1 };
 export function lineHeight(size, zoom = 1) {
-  const v = size * zoom * 1.618;
+  const v = size * zoom * 1.618 * rhythm.line;
   return Math.max(Math.round(v), Math.round(v * 2) / 2) / zoom;
 }
 

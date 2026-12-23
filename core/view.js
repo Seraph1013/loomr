@@ -37,7 +37,7 @@ export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: S
 const lowKey = (s) => String(s ?? "").trim().toLowerCase();
 export function scopeRepo(space, repos = []) {
   const known = [...new Set(repos)];
-  const names = [space?.name, String(space?.folder ?? "").replace(/\/+$/, "").split("/").pop()].map(lowKey).filter((n) => n && n !== "~");
+  const names = [space?.name, String(space?.folder ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop()].map(lowKey).filter((n) => n && n !== "~");
   for (const n of names) { const hit = known.find((r) => lowKey(r) === n); if (hit) return hit; }
   for (const n of names) { const hits = known.filter((r) => lowKey(r).startsWith(n + "-")); if (hits.length === 1) return hits[0]; }
   return null;
