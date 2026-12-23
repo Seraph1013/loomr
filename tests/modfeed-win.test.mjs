@@ -2,7 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -762,7 +762,7 @@ test("Codex feed: date tree discovery, session_meta cwd, rows, model and cursor 
   const hex = T0.toString(16).padStart(12, "0"), id = hex.slice(0, 8) + "-" + hex.slice(8) + "-7000-8000-000000000001";
   const log = join(day, "rollout-2026-12-15T10-00-00-" + id + ".jsonl"), locks = join(sb.home, ".codex", "thread-writer-locks");
   mkdirSync(locks, { recursive: true });
-  const held = openSync(join(locks, id + ".lock"), "w");
+  const release = lockFile(join(locks, id + ".lock"), 0);
   const lines = [
     JSON.stringify({ timestamp: iso(T0), type: "session_meta", payload: { id: "1111", cwd } }),
     JSON.stringify({ timestamp: iso(T0), type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "codex hello" }] } }),
@@ -771,7 +771,7 @@ test("Codex feed: date tree discovery, session_meta cwd, rows, model and cursor 
   writeFileSync(log, lines.join("\n") + "\n");
   term(sb, "tc", { argv: ["codex"] });
   const r = runCli(sb, ["feed", "--terminal", "tc", "--cache", sb.cache]);
-  closeSync(held);
+  release();
   assert.equal(r.end.ok, true, JSON.stringify(r.error));
   const l = r.find("log");
   assert.equal(l.agent, "codex");
@@ -802,7 +802,7 @@ test("AGY feed: the conversation its process locks, rows and step media pics", (
   sb.setState({ screen: "" });
   const presence = join(sb.home, ".gemini", "antigravity-cli", "presence");
   mkdirSync(presence, { recursive: true });
-  const release = lockFile(join(presence, id1 + ".lock"), false);
+  const release = lockFile(join(presence, id1 + ".lock"), 0);
   const r = runCli(sb, ["feed", "--terminal", "ta", "--pictures", "--cache", sb.cache]);
   release();
   assert.equal(r.end.ok, true, JSON.stringify(r.error));
@@ -1940,3 +1940,46 @@ test("helper install/remove return remote_helper_unsupported and end ok false", 
   assert.equal(missing.error.code, "usage");
 });
 
+
+test("a log nobody can read is an error in words, not an empty chat; a half-written or header-only one is just empty", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const feed = (text) => { writeFileSync(writeClaudeLog(sb, "odd.jsonl", []), text); return runCli(sb, ["feed", "--terminal", "t1", "--cache", sb.cache]); };
+  for (const text of ["not json\n<html>\n", '{"hello":1}\n[1]\nnull\n']) {
+    const r = feed(text);
+    assert.equal(r.error?.code, "read", text);
+    assert.match(r.error.message, /cannot read .*odd\.jsonl/);
+    assert.equal(r.end.ok, false);
+  }
+  for (const text of ["", '{"type":"user","uu', '{"type":"summary"}\n']) assert.equal(feed(text).error, null, text);
+  const mixed = feed(claudeUser("kept") + "\n{broken\n" + claudeAssistant("also kept") + "\n" + '{"type":"assi');
+  assert.deepEqual(mixed.rows.filter((x) => x.k !== "footer").map((x) => x.text), ["kept", "also kept"]);
+});
+
+test("a helper that cannot get the cache lock or an answer from hc still answers well inside the window's 15 seconds", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "c.jsonl", [claudeUser("shown anyway")]);
+  const release = lockFile(sb.cache + ".lock", 0);
+  const t0 = Date.now(), r = runCli(sb, ["feed", "--terminal", "t1", "--cache", sb.cache]);
+  release();
+  assert.ok(r.rows.some((x) => x.text === "shown anyway"));
+  assert.ok(Date.now() - t0 < 8000);
+});
+
+test("an agent that ran but cannot be placed is a locate error that names the terminal, and a message is held back only when it was typed under another conversation", () => {
+  const sb = sandbox();
+  term(sb, "t7", { argv: ["agy"] });
+  sb.state.terminals.t7.turn = 2;
+  sb.state.terminals.t7.name = "agy-two";
+  sb.setState({ screen: "" });
+  const r = runCli(sb, ["feed", "--terminal", "t7", "--cache", sb.cache]);
+  assert.equal(r.error?.code, "locate");
+  assert.match(r.error.message, /still goes to terminal t7 \(agy-two\), agy/);
+  assert.equal(r.rows.length, 0);
+  const send = (...more) => runCli(sb, ["send", "--terminal", "t7", "--text", "hi", "--expect-kind", "agy", ...more, "--cache", sb.cache]).find("done").result;
+  assert.equal(send("--expect-path", "C:\\other\\transcript_full.jsonl"), "changed");
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "send"), []);
+  assert.equal(send(), "sent");
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "send").map((e) => e.term), ["t7"]);
+});

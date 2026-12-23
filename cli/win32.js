@@ -127,10 +127,10 @@ export function processTable() {
   return new Map();
 }
 
-export function lockFile(path, wait) {
+export function lockFile(path, waitMs) {
   return openFile(path, GENERIC_READ + GENERIC_WRITE, OPEN_ALWAYS, (h, keep) => {
     const { k, ptr } = api();
-    if (!k.LockFileEx(h, wait ? 2 : 3, 0, 1, 0, ptr(Buffer.alloc(32)))) return null;
+    for (const until = Date.now() + waitMs; !k.LockFileEx(h, 3, 0, 1, 0, ptr(Buffer.alloc(32))); Bun.sleepSync(10)) if (Date.now() >= until) return null;
     keep();
     return () => k.CloseHandle(h);
   });

@@ -7,7 +7,8 @@ import { processTable } from "../cli/win32.js";
 
 const ROOT = mkdtempSync(join(tmpdir(), "loomr-bind-")), WIN32 = JSON.stringify(join(import.meta.dir, "..", "cli", "win32.js"));
 const HOLD = join(ROOT, "pi-coding-agent-hold.mjs"), live = new Set();
-writeFileSync(HOLD, `import { lockFile } from ${WIN32};
+writeFileSync(HOLD, `import { openSync } from "node:fs";
+import { lockFile } from ${WIN32};
 const held = new Map();
 let text = "";
 process.stdin.setEncoding("utf8").on("data", (part) => {
@@ -15,7 +16,8 @@ process.stdin.setEncoding("utf8").on("data", (part) => {
   for (let at; (at = text.indexOf("\\n")) >= 0; text = text.slice(at + 1)) {
     const [what, path] = JSON.parse(text.slice(0, at));
     let said = "ok";
-    if (what === "lock") { const free = lockFile(path, false); if (free) held.set(path, free); else said = "busy"; }
+    if (what === "lock") { const free = lockFile(path, 0); if (free) held.set(path, free); else said = "busy"; }
+    if (what === "open") openSync(path, "r");
     if (what === "free") { held.get(path)?.(); held.delete(path); }
     if (what === "child") { const p = Bun.spawn([process.execPath, import.meta.path], { stdin: "pipe", stdout: "ignore" }); held.set("child", () => p.kill()); p.stdin.write(JSON.stringify(["lock", path]) + "\\n"); p.stdin.flush(); }
     console.log(said);
@@ -148,6 +150,20 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
     await a.stop();
   });
 
+  test("agy: a starting process that opens a dead conversation's database for a moment is not bound to it", async () => {
+    const dead = uuid(), wal = join(home, ".gemini/antigravity-cli/conversations", dead + ".db-wal"), a = await agent();
+    put(agyLog(dead), { source: "USER_EXPLICIT" });
+    writeFileSync(wal, "");
+    writeFileSync(agyLock(dead), "");
+    await a.tell("open", wal);
+    expect(await where("agy", a)).toMatchObject({ state: "pending", path: null });
+    const own = await ENGINES.agy(a);
+    expect((await where("agy", a)).path).toBe(own);
+    await a.tell("free", a.agy);
+    expect(await where("agy", a)).toMatchObject({ state: "unsure", path: null });
+    await a.stop();
+  });
+
   test("agy: two conversations locked by one process are not guessed between", async () => {
     const a = await agent();
     for (const id of [uuid(), uuid()]) { put(agyLog(id), { source: "USER_EXPLICIT" }); await a.tell("lock", agyLock(id)); }
@@ -156,8 +172,11 @@ describe.skipIf(process.platform !== "win32")("one engine only", () => {
   });
 
   test("agy: a second window on a conversation already open elsewhere shows that conversation", async () => {
-    const [a, b] = await Promise.all([agent(), agent()]), id = uuid(), path = await ENGINES.agy(a, id);
+    const [a, b] = await Promise.all([agent(), agent()]), id = uuid();
     b.argv = ["agy", "--conversation", id];
+    put(agyLog(id), { source: "USER_EXPLICIT" });
+    expect((await where("agy", b)).state).toBe("pending");
+    const path = await ENGINES.agy(a, id);
     expect([(await where("agy", a)).path, (await where("agy", b)).path]).toEqual([path, path]);
     await Promise.all([a.stop(), b.stop()]);
   });

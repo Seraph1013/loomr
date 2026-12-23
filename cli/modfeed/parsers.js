@@ -3,6 +3,7 @@ import {
   closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync,
 } from "node:fs";
 import { basename, dirname, extname, isAbsolute as nodeIsAbs, join as nodeJoin, resolve as nodeResolve } from "node:path";
+import { MfError } from "./error.js";
 import { DOC_EXTS, normPath } from "./win.js";
 import { feedDroid, isDroidLine, readDroidSessionMeta } from "./droid.js";
 
@@ -1840,6 +1841,7 @@ export function feedRun({ path, agent, cursor, previous, pictures, emit, now = D
     items = res.items;
   }
   const rows = buildRows(items, { pictures, now });
+  if (!rows.length && range.lines.some((l) => l.trim()) && !range.lines.some((l) => typeof parseJsonLine(l)?.type === "string")) throw new MfError("read", `Loomr cannot read ${path}: its lines are not records Loomr knows. The file may be damaged, or ${agent} changed its format.`);
   const state = stateFromRange(agent, path, range, rows, id);
   let at = 0;
   if (keep != null && prev && Array.isArray(prev.hashes)) {

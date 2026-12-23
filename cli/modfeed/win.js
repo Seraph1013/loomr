@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { lockFile, shellOpen } from "../win32.js";
 
+const LOCK_MS = 2000;
 export const IS_WIN = process.platform === "win32";
 export const DOC_EXTS = new Set(["md", "html", "htm", "pdf", "png", "svg"]);
 export const PIC_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
@@ -241,14 +242,14 @@ export async function openSafeLocalFile(realPath) {
 
 export async function withFileLock(path, fn) {
   mkdirSync(dirname(path), { recursive: true });
-  const release = lockFile(path + ".lock", true);
-  if (!release) throw new Error("could not lock " + path);
+  const release = lockFile(path + ".lock", LOCK_MS);
+  if (!release) return undefined;
   try { return await fn(); } finally { release(); }
 }
 
 export async function tryWithFileLock(path, fn) {
   mkdirSync(dirname(path), { recursive: true });
-  const release = lockFile(path, false);
+  const release = lockFile(path, 0);
   if (!release) return { acquired: false };
   try { return { acquired: true, value: await fn() }; } finally { release(); }
 }

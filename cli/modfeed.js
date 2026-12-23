@@ -13,7 +13,7 @@ const TERMINAL_COMMANDS = new Set(["feed", "status", "card", "approve", "answer"
 const KNOWN_ERRORS = new Set([
   "usage", "no-core", "core", "no-terminal", "not-agent", "bad_terminal", "remote-off",
   "remote_helper_unsupported", "moved", "read", "remote_helper_missing", "remote_helper_outdated",
-  "checksum", "remote_failed",
+  "checksum", "remote_failed", "locate",
 ]);
 
 function parseArgs(argv) {
@@ -164,7 +164,7 @@ async function main() {
     const isMf = e && e.name === "MfError";
     let code = isMf && KNOWN_ERRORS.has(e.code) ? e.code : "core";
     let message = String(e?.message ?? e ?? "unknown error");
-    if (!isMf && e && e.code && ["ENOENT", "EACCES", "EPERM", "EISDIR"].includes(e.code)) {
+    if (!isMf && e && e.code && ["ENOENT", "EACCES", "EPERM", "EISDIR", "EBUSY"].includes(e.code)) {
       code = "read";
       message = e.message || "could not read the file";
     }

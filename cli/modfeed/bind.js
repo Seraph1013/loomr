@@ -4,7 +4,7 @@ import { fileHolders, fileLocked, processInfo, processTable } from "../win32.js"
 import { normPath } from "./win.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EPOCH_MS = 11644473600000, PI_START_MS = 15000, CLOCK_MS = 1000, LOG_TAIL = 16 * 1024 * 1024, HEAD = 64 * 1024;
+const EPOCH_MS = 11644473600000, PI_START_MS = 15000, CLOCK_MS = 1000, LOG_TAIL = 16 * 1024 * 1024, LOCK_AGAIN_MS = 60, HEAD = 64 * 1024;
 
 const names = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const isFile = (path) => { try { return statSync(path).isFile(); } catch { return false; } };
@@ -84,58 +84,55 @@ function codexRollout(home, id) {
 }
 const codexHelper = (path) => { const source = headRecords(path, 1)[0]?.payload?.source; return Boolean(source && typeof source === "object" && source.subagent); };
 
-function codex({ dirs, levels }) {
-  const mine = new Set(levels.flat()), found = new Map();
-  let empty = false;
-  for (const dir of dirs.codex) {
-    const locks = join(dir, "thread-writer-locks");
-    for (const name of names(locks)) {
-      const id = name.slice(0, -5);
-      if (!name.endsWith(".lock") || !UUID.test(id)) continue;
-      const pids = fileHolders(join(locks, name)).filter((pid) => mine.has(pid));
-      if (!pids.length) continue;
-      const path = codexRollout(dir, id);
-      if (!path) empty = true;
-      else if (!codexHelper(path)) for (const pid of pids) add(found, pid, path);
+async function twice(look, last) {
+  const first = look();
+  if (!first?.path || first.path === last?.path) return first;
+  await Bun.sleep(LOCK_AGAIN_MS);
+  const again = look();
+  return again?.path === first.path ? first : again?.path ? unsure("The agent is changing conversations.") : again;
+}
+
+function codex({ dirs, levels, last }) {
+  const mine = new Set(levels.flat());
+  return twice(() => {
+    const found = new Map();
+    let empty = false;
+    for (const dir of dirs.codex) for (const name of names(join(dir, "thread-writer-locks"))) {
+      const id = name.slice(0, -5), file = join(dir, "thread-writer-locks", name);
+      if (!name.endsWith(".lock") || !UUID.test(id) || !fileLocked(file)) continue;
+      const pids = fileHolders(file).filter((pid) => mine.has(pid)), path = pids.length ? codexRollout(dir, id) : null;
+      if (pids.length && !path) empty = true;
+      else if (path && !codexHelper(path)) for (const pid of pids) add(found, pid, path);
     }
-  }
-  return nearest(levels, found, "codex thread lock") ?? (empty ? pending : null);
+    return nearest(levels, found, "codex thread lock") ?? (empty ? pending : null);
+  }, last);
 }
 
 const agyLog = (dir, id) => join(dir, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
 const agyPerson = (path) => { const first = headRecords(path, 1)[0]; return !first || first.source === undefined || first.source === "USER_EXPLICIT"; };
 
-function agy({ dirs, levels, argv, last }) {
-  const mine = new Set(levels.flat()), locked = new Map(), open = new Map();
-  let empty = false;
-  const claim = (map, dir, id, file) => {
-    const pids = fileHolders(file).filter((pid) => mine.has(pid));
-    if (!pids.length) return;
-    const path = agyLog(dir, id);
-    if (!isFile(path)) empty = true;
-    else if (agyPerson(path)) for (const pid of pids) add(map, pid, path);
-  };
-  for (const dir of dirs.agy) {
-    for (const name of names(join(dir, "presence"))) {
+async function agy({ dirs, levels, argv, last }) {
+  const mine = new Set(levels.flat());
+  let empty = false, seen = [];
+  const held = await twice(() => {
+    const found = new Map();
+    seen = []; empty = false;
+    for (const dir of dirs.agy) for (const name of names(join(dir, "presence"))) {
       const id = name.slice(0, -5), file = join(dir, "presence", name);
-      if (name.endsWith(".lock") && UUID.test(id) && fileLocked(file)) claim(locked, dir, id, file);
+      if (!name.endsWith(".lock") || !UUID.test(id) || !fileLocked(file)) continue;
+      const path = agyLog(dir, id), pids = fileHolders(file).filter((pid) => mine.has(pid));
+      seen.push(id.toLowerCase());
+      if (pids.length && !isFile(path)) empty = true;
+      else if (pids.length && agyPerson(path)) for (const pid of pids) add(found, pid, path);
     }
-  }
-  const held = nearest(levels, locked, "agy presence lock");
+    return nearest(levels, found, "agy presence lock");
+  }, last);
   if (held) return held;
-  for (const dir of dirs.agy) {
-    for (const name of names(join(dir, "conversations"))) {
-      const id = name.slice(0, -7);
-      if (name.endsWith(".db-wal") && UUID.test(id)) claim(open, dir, id, join(dir, "conversations", name));
-    }
-  }
-  const using = nearest(levels, open, "agy conversation database");
-  if (using) return using;
   if (empty) return pending;
-  if (last) return last;
-  const named = argOf(argv, "--conversation", "--resume", "-r");
-  const path = named && UUID.test(named) ? dirs.agy.map((dir) => agyLog(dir, named.toLowerCase())).find(isFile) : null;
-  return path ? bound(path, "agy --conversation") : null;
+  if (last?.by === "agy presence lock") return unsure("Agy has left the conversation it had open.");
+  const named = argOf(argv, "--conversation", "--resume", "-r")?.toLowerCase();
+  const path = named && UUID.test(named) && seen.includes(named) ? dirs.agy.map((dir) => agyLog(dir, named)).find(isFile) : null;
+  return path ? bound(path, "agy --conversation, open in another window too") : null;
 }
 
 function droid({ dirs, levels, table, cache }) {

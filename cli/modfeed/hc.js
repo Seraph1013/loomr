@@ -26,7 +26,7 @@ function overPipe(method, params, env) {
     const socket = createConnection(`\\\\.\\pipe\\herdr-core-${env.USERNAME}-${env.HC_SESSION || "default"}.sock`);
     let text = "", greeted = false;
     const end = (v) => { clearTimeout(timer); socket.destroy(); done(v); };
-    const timer = setTimeout(() => end(null), PIPE_MS);
+    const timer = setTimeout(() => end({ error: { data: { kind: "unavailable" }, message: "herdr-core did not answer in " + PIPE_MS / 1000 + " s" } }), PIPE_MS);
     socket.setEncoding("utf8");
     socket.on("error", () => end(null));
     socket.on("end", () => end(null));
@@ -48,7 +48,7 @@ function overPipe(method, params, env) {
 
 function refusal(kind, message) {
   if (kind === "not_found" || /no terminal|not found/i.test(message)) return new MfError("no-terminal", message || "no terminal in herdr-core");
-  return new MfError("no-core", /unavailable|connect|refused/i.test(kind + " " + message) ? "herdr-core is not running" : message || "herdr-core did not answer");
+  return new MfError("no-core", /connect|refused|not running/i.test(message) || (kind === "unavailable" && !/did not answer/.test(message)) ? "herdr-core is not running" : message || "herdr-core did not answer");
 }
 
 function hcError({ stdout, stderr }) {
@@ -68,7 +68,7 @@ export async function hcGet(terminal, env = process.env) {
   if (said?.error) throw refusal(String(said.error.data?.kind ?? ""), String(said.error.message ?? ""));
   let info = said?.result ?? null;
   if (!info) {
-    const r = spawnHc(["get", terminal, "--json"], env);
+    const r = spawnHc(["get", terminal, "--json"], env, { timeout: 8000 });
     if (r.code !== 0) throw hcError(r);
     try { info = JSON.parse(r.stdout.trim().split(/\r?\n/).at(-1)); } catch { throw new MfError("core", "herdr-core did not answer"); }
     if (info?.error) throw hcError(r);
@@ -81,7 +81,7 @@ export async function hcGet(terminal, env = process.env) {
 export async function hcReadScreen(terminal, env = process.env) {
   const said = await overPipe("terminal.read", { terminal }, env);
   if (typeof said?.result?.text === "string") return { ok: true, text: said.result.text };
-  const r = spawnHc(["read", terminal], env, { timeout: 10000 });
+  const r = spawnHc(["read", terminal], env, { timeout: 6000 });
   return r.code === 0 ? { ok: true, text: r.stdout } : { ok: false, text: "" };
 }
 
