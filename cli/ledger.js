@@ -364,7 +364,7 @@ export function fmtElapsed(ms) {
   const m = Math.floor(Math.max(0, ms) / 60000);
   return m < 1 ? "<1m" : m < 60 ? m + "m" : Math.floor(m / 60) + "h" + (m % 60 ? (m % 60) + "m" : "");
 }
-export const repoOfCwd = (cwd, repos) => (cwd ?? "").split("/").reverse().find((s) => repos.has(s)) ?? null;
+export const repoOfCwd = (cwd, repos) => (cwd ?? "").split(process.platform === "win32" ? /[\\/]/ : "/").reverse().find((s) => repos.has(s)) ?? null;
 export function staleApproval(t, forEvent = null, forHead = null) {
   if (forEvent && t.blocked_event_id !== forEvent) return "approval stale: " + t.thread + (t.blocked_event_id ? " now asks " + t.blocked_event_id : " asks nothing now") + ", not " + forEvent;
   if (forHead && !sameHead(t.blocked_head, forHead)) return "approval stale: " + t.thread + " asks about " + (t.blocked_head ? shortHead(t.blocked_head) : "no head") + ", not " + shortHead(forHead);
