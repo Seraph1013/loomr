@@ -1,8 +1,10 @@
-import { div, svg } from "gpui-kit";
+import { svg } from "gpui-kit";
+import { div } from "./ui.js";
 import { layout, window, settings, run, setAgentOrder, nextCommand, shared, setShared } from "herdr";
 import { spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
+import { startCustom } from "./custom.js";
 import { toggleResources, pollResources, KEY_ON } from "./resources.js";
 import { hasCommand } from "./sidecar.js";
 
@@ -29,7 +31,9 @@ export function lightsRoom() {
     ? (root.traffic_lights[0] + 60) / (settings().zoom ?? 1) : 12;
 }
 
+export const hooks = { press: null };
 export function command(c) {
+  if (c.startsWith("press:")) return hooks.press?.(c.slice(6));
   const tabs = spaceTabs(), tab = activeTab(), i = tabs.findIndex((x) => x.id === tab?.id);
   if (c === "terminal") return openTerminal(currentTerminal());
   if (c === "sidebar") return toggleSidebar();
@@ -48,6 +52,7 @@ export function command(c) {
 
 export function startTop(cx, owner, view) {
   owner.seen = undefined;
+  startCustom(cx);
   cx?.timer?.every(SYNC_MS, () => syncScreen(owner));
   cx?.spawn?.(async (cx) => {
     for (;;) {

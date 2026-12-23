@@ -1,5 +1,6 @@
-import { div } from "gpui-kit";
-import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
+import { Textarea, TextareaState } from "gpui-base";
+import { div, v_flex, h_flex } from "./ui.js";
+import { custom } from "./custom.js";
 import { shared, setShared } from "herdr";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
@@ -221,7 +222,7 @@ export class Cards {
     if (c.kind === "approval") {
       box.child(head(c.title || (c.tool ? `${c.tool} wants to run` : "Approval needed")));
       if (c.command) box.child(div().id(`${id}-command`).max_h(140).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
-        .text_size(12.5).font_family("Menlo").text_color(t.foreground).child(c.command));
+        .text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(c.command));
       const off = e.sending || c.answered === true;
       box.child(h_flex().gap(8).items_center()
         .child(button("allow", e.sending ? "Sending…" : "1  Allow once", true, (cx) => this.approve(cx, address, true), off))

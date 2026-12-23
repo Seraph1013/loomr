@@ -1,11 +1,12 @@
-import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { svg } from "gpui-kit";
+import { div, h_flex, v_flex } from "./ui.js";
 import { shared, setShared, spaces, openOverlay, exec, checking, run } from "herdr";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
+import { openNewTab, round, spec, iconPath, extras, KEY_FILL } from "./buttons.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldIcon, foldStatus, mergeQuoteText, LEAD, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL } from "./core/herd.js";
 
@@ -16,14 +17,16 @@ const stop = (_e, cx) => cx.stop_propagation();
 const button = (t, id, child, action, size = 26, tip = null) => div().id(id).when(Boolean(tip), (el) => el.tooltip(tip)).size(size).flex_none()
   .flex().items_center().justify_center().rounded(size / 2).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
   .on_mouse_down("left", stop).on_click(action).child(child);
-export const openNewTab = () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 });
+export { openNewTab };
 
 export function sideTools(t) {
   const cur = currentTerminal();
   const b = (id, child, action, _size, tip) => button(t, id, child, action, 28, tip);
-  return h_flex().flex_none().gap(2).items_center()
-    .when(Boolean(cur), (el) => el.child(b("terminal", svg(icon("terminal")).size(15), () => openTerminal(cur), 28, "Agent's terminal (⌃`)")))
-    .when(shared(KEY_ON) === true && Boolean(cur), (el) => el.child(resourcesButton(t, cur, b)));
+  return h_flex().flex_none().gap(2).items_center().children(extras("侧栏顶部").filter((n) => n !== "收起侧栏").map((n) => {
+    if (n === "终端") return cur ? b("terminal", svg(iconPath(spec(n).icon)).size(15), () => openTerminal(cur), 28, spec(n).label ?? "Agent's terminal (⌃`)") : null;
+    if (n === "资源") return shared(KEY_ON) === true && cur ? resourcesButton(t, cur, b) : null;
+    return round(t, n);
+  }).filter(Boolean));
 }
 
 export function sideRows(space = activeSpace(), agentsOnly = false) {
@@ -169,11 +172,23 @@ export function applyComposerQuote(composer, cx) {
   cx?.notify?.();
   return true;
 }
+export function applyFill(composer, cx) {
+  const q = shared(KEY_FILL);
+  if (!q?.at || q.at === composer.fillAt || !composer.address) return false;
+  composer.fillAt = q.at;
+  if (Date.now() - q.at > 10_000) return false;
+  const was = composer.input.value(), next = was.trim() ? `${was.replace(/\s+$/, "")}\n${q.text}` : q.text;
+  composer.setText(next); composer.empty = !next.trim(); composer.input.focus?.();
+  try { composer.input.set_selected_range?.({ start: next.length, end: next.length }); } catch {}
+  cx?.notify?.();
+  return true;
+}
 export function watchComposerQuote(composer, cx) {
   const q = shared(KEY_QUOTE);
   composer.quoteAt = q?.at && Date.now() - q.at >= 15_000 ? q.at : null;
   composer.quoteSwitchAt = null;
-  if (!checking() && cx?.timer?.every) cx.timer.every(80, (c) => applyComposerQuote(composer, c));
+  composer.fillAt = shared(KEY_FILL)?.at ?? null;
+  if (!checking() && cx?.timer?.every) cx.timer.every(80, (c) => { applyComposerQuote(composer, c); applyFill(composer, c); });
 }
 
 export async function skillList(cwd) {

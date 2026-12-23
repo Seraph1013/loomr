@@ -1,10 +1,13 @@
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex, Textarea, TextareaState } from "gpui-base";
+import { svg } from "gpui-kit";
+import { Textarea, TextareaState } from "gpui-base";
+import { div, v_flex, h_flex } from "./ui.js";
 import { agents, panes, exec, hc, window } from "herdr";
 import { icon, SPIN_MS } from "./state.js";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
+import { round, spec, iconPath } from "./buttons.js";
+import { custom } from "./custom.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
 import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
@@ -471,6 +474,22 @@ export class Composer {
       .children(shown.map(one));
   }
 
+  tools(t, branch, empty) {
+    const names = custom().buttons["输入框"], right = names.findIndex((n) => n === "分支" || n === "发送");
+    const one = (n) => {
+      if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: "Attach files", onClick: (_e, cx) => cx.spawn((cx) => this.pick(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(15) }) : null;
+      if (n === "分支") return branch ? h_flex().id("branch").min_w(0).gap(4).items_center().text_size(12).text_color(t.muted)
+        .child(svg(iconPath(spec(n).icon ?? "branch")).size(12).flex_none()).child(div().max_w(200).truncate().child(spec(n).label ?? branch)) : null;
+      if (n === "发送") return div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
+        .bg(empty ? t.chrome : t.accent).text_color(empty ? t.dim : t.background)
+        .on_click((_e, cx) => cx.spawn((cx) => this.submit(cx)))
+        .child(svg(iconPath(spec(n).icon ?? "send")).size(14));
+      return round(t, n);
+    };
+    return h_flex().id("box-tools").w_full().min_w(0).gap(8).items_center().children(names.slice(0, right).map(one).filter(Boolean))
+      .child(div().flex_1()).children(names.slice(right).map(one).filter(Boolean));
+  }
+
   render(agent, t) {
     const tags = tagsFor(agent, agent ? this.status.get(agent.address) : null);
     const branch = agent ? paneOf(agent.address)?.branch : null;
@@ -521,17 +540,7 @@ export class Composer {
           .on_action(SLASH.complete, (_e, cx) => this.slashKey("complete", cx))
           .on_action(SLASH.close, (_e, cx) => this.slashKey("close", cx))
           .child(Textarea.new(b.input).w_full()))
-        .child(h_flex().gap(8).items_center()
-          .when(canPick(), (el) => el.child(div().id("attach").size(28).flex_none().flex().items_center().justify_center().rounded(14).text_color(t.muted)
-            .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_e, cx) => cx.spawn((cx) => this.pick(cx))).child(svg(icon("plus")).size(15))))
-          .child(div().flex_1())
-          .when(Boolean(branch), (el) => el.child(h_flex().id("branch").gap(4).items_center().text_size(12).text_color(t.muted)
-            .child(svg(icon("branch")).size(12)).child(div().max_w(200).truncate().child(branch))))
-          .child(div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
-            .bg(empty ? t.chrome : t.accent).text_color(empty ? t.dim : t.background)
-            .on_click((_e, cx) => cx.spawn((cx) => this.submit(cx)))
-            .child(svg(icon("send")).size(14)))))
+        .child(this.tools(t, branch, empty)))
       .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(12)
         .text_color(this.note.bad ? t.foreground : t.muted).child(this.note.text)));
   }

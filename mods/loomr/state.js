@@ -11,10 +11,12 @@ export function machineOf(address) {
   return p.length === 2 && p[0] && p[1] ? p[0] : null;
 }
 
-export const shownScreen = () => (shared(KEY_SCREEN) === "tab" ? "tab" : "chat");
+const split = (node) => Boolean(node && typeof node === "object" && ((node.id === "screen" && node.type !== "stack") || (node.children ?? []).some(split)));
+export const screensSplit = () => split(layout());
+export const shownScreen = () => (!screensSplit() && shared(KEY_SCREEN) === "tab" ? "tab" : "chat");
 export function showScreen(child) {
   setShared(KEY_SCREEN, child);
-  run("layout.select", { stack: "screen", child });
+  if (!screensSplit()) run("layout.select", { stack: "screen", child });
 }
 
 const isView = (node, view) => node?.content?.mod === "loomr" && node.content.props?.view === view;
@@ -41,7 +43,7 @@ export const FADE = { duration: 180, easing: "ease-out" };
 export const SPRING = { response: 320, damping: 0.82 };
 
 export const KEY_SIDEBAR = "loomr.sidebar";
-export const sidebarShown = () => shared(KEY_SIDEBAR) === true;
+export const sidebarShown = () => viewOnScreen("side") ?? shared(KEY_SIDEBAR) === true;
 export function toggleSidebar() {
   const show = !sidebarShown();
   endPeek();

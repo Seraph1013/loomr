@@ -1,5 +1,5 @@
-import { div } from "gpui-kit";
-import { h_flex, Input, InputState } from "gpui-base";
+import { Input, InputState } from "gpui-base";
+import { div, h_flex } from "./ui.js";
 import { checking, notify } from "herdr";
 import { LEAD } from "./core/herd.js";
 import { renameLead, leadById } from "./leads.js";

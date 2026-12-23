@@ -1,13 +1,15 @@
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { svg } from "gpui-kit";
+import { div, v_flex, h_flex } from "./ui.js";
 import { spaces, run, closeOverlay, props, shared, setShared } from "herdr";
 import { theme } from "./paper.js";
+import { custom } from "./custom.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { openMenu, spaceItems } from "./menu.js";
-import { showSettings, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING } from "./state.js";
+import { shownScreen, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING } from "./state.js";
+import { round, press, spec, extras, iconPath, errorNote } from "./buttons.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
-import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, openNewTab, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
+import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
 import { buriedNeeds, SIDE_PL, SIDE_ICON } from "./core/herd.js";
 import { LeadNames } from "./leadname.js";
 
@@ -21,7 +23,7 @@ function leadSwitch(t, on, buried, flip, stop) {
     .on_mouse_down("left", stop).on_click(flip)
     .child(div().id("side-orch-mode-track").relative().w(20).h(12).flex_none().rounded(6).bg(on ? t.accent : SWITCH_OFF)
       .child(div().id("side-orch-mode-knob").absolute().top(2).left(on ? 10 : 2).size(8).rounded(4).bg(t.chrome).spring("left", SPRING)))
-    .child("Lead")
+    .child(spec("只看 Lead").label ?? "Lead")
     .when(Boolean(buried), (el) => el.child(buried));
 }
 
@@ -49,10 +51,12 @@ export class SideView {
     const row = (id, iconName, label, action, extra = null, on = false) => h_flex().id(id).h(30).px(12).gap(9).items_center().rounded(15)
       .text_size(13).text_color(t.foreground).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
       .on_mouse_down("left", stop).on_click(action)
-      .child(h_flex().w(22).flex_none().justify_center().child(svg(icon(iconName)).size(15).text_color(t.muted)))
+      .child(h_flex().w(22).flex_none().justify_center().child(svg(iconPath(iconName)).size(15).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(Boolean(extra), (el) => el.child(extra));
 
+    const rows2 = (place, ids) => extras(place).map((n) => row(ids[n]?.[0] ?? `side-${n}`, spec(n).icon, spec(n).label ?? ids[n]?.[1] ?? n, (_e, cx) => cx.spawn(() => press(n))));
+    const note = shownScreen() === "tab" ? errorNote(t, "side-custom-bad") : null;
     const squads = orchMode() ? orchSpaces() : null;
     const list = squads ? spaces().filter((s) => squads.has(s.id)) : spaces();
     const rows = new Map(spaces().map((s) => [s.id, sideRows(s)])), needs = new Map([...rows].map(([id, r]) => [id, blockedKeys(r)]));
@@ -91,7 +95,7 @@ export class SideView {
     const header = h_flex().h(SIDE_HEAD_H - inset * 2).flex_none().pl(Math.max(0, indent)).when(indent < 0, (el) => el.ml(indent)).items_center()
       .child(div().id("side-toggle").size(28).flex_none().flex().items_center().justify_center().rounded(14)
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_mouse_down("left", stop).on_click(() => toggleSidebar()).child(svg(icon("sidebar")).size(16)))
+        .on_mouse_down("left", stop).on_click(() => toggleSidebar()).child(svg(iconPath(spec("收起侧栏").icon)).size(16)))
       .child(div().flex_1()).child(sideTools(t));
     const root = v_flex().id("side-root").size_full().px(8).pb(8).gap(2).bg(t.chrome)
       .on_hover((h) => { if (!h) this.leave(); });
@@ -100,13 +104,11 @@ export class SideView {
       .relative().left(this.slid ? 0 : -PEEK_W).when(this.slid, (el) => el.spring("left", SPRING));
     return root
       .child(header)
-      .child(row("side-new", "plus", "New tab", openNewTab))
+      .children(rows2("侧栏上方", { "新标签": ["side-new", "New tab"] }))
       .child(h_flex().mt(14).mb(2).px(12).items_center()
         .child(div().flex_1().text_size(11.5).font_semibold().text_color(t.muted).child("Workspaces"))
-        .child(leadSwitch(t, Boolean(squads), buried, flip, stop))
-        .child(div().id("space-new").size(20).rounded(10).flex().items_center().justify_center().text_color(t.muted)
-          .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(() => run("space.new"))
-          .child(svg(icon("plus")).size(12))))
+        .children(custom().buttons["工作区标题"].map((n) => (n === "只看 Lead" ? leadSwitch(t, Boolean(squads), buried, flip, stop)
+          : n === "新工作区" ? round(t, n, { id: "space-new", size: 20, child: svg(icon("plus")).size(12) }) : round(t, n, { size: 20 })))))
       .child(v_flex().id("spaces").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
         .when(Boolean(dragging), (el) => el.cursor_grabbing())
         .on_hover((inside, cx) => { if (!inside) drag.cancel(cx); })
@@ -121,7 +123,7 @@ export class SideView {
           .child(div().text_size(12.5).text_color(t.muted).child("No live Lead"))
           .child(div().id("side-show-all").h(24).px(10).ml(-10).flex().items_center().rounded(12).text_size(12.5).text_color(t.foreground)
             .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(flip).child("Show all workspaces")))))
-      .child(row("side-loomr", "loomr", "Loomr", () => showSettings()))
-      .child(row("side-settings", "gear", "Settings", () => run("app.settings")));
+      .when(Boolean(note), (el) => el.child(note))
+      .children(rows2("侧栏下方", { "Loomr 设置": ["side-loomr", "Loomr"], "Herdr 设置": ["side-settings", "Settings"] }));
   }
 }

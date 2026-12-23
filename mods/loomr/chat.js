@@ -1,5 +1,6 @@
-import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { svg, image } from "gpui-kit";
+import { fixed } from "./ui.js";
+import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { run, shared, setShared, appHome, notify } from "herdr";
 import { theme } from "./paper.js";
 import { currentAgent, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
@@ -8,7 +9,7 @@ import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom, newerFrom, applyNewer, closeWindow, liveRows } from "./feedstate.js";
 import { FindBar } from "./findbar.js";
-import { GUTTER, columnWidth, rowHeight, roughHeight, textY, textBox, pictureBox } from "./estimate.js";
+import { GUTTER, columnWidth, rowHeight, roughHeight, textY, textBox, pictureBox, rhythm } from "./estimate.js";
 import { PictureLoader, showsPictures, stripLayout, stripHit, drawable } from "./pictures.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth, bubbleTextWidth, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT,
   CALL_H, SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, PIC_W, PIC_MAX } from "./metrics.js";
@@ -24,6 +25,11 @@ import { openViewer } from "./viewer.js";
 import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./core/herd.js";
 import { sideHidden, sideButton } from "./loomr.js";
 import { pureOn } from "./leads.js";
+import { round, extras, listed, menuItems, errorNote, spec } from "./buttons.js";
+import { fit, panelShown, togglePanel } from "./fit.js";
+import { custom } from "./custom.js";
+import { pendingCount, pollPending } from "./pending.js";
+const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
 export const POLL_MS = 2000;
@@ -210,6 +216,7 @@ export class ChatView {
     this.screen = screen; this.up = up;
     if (this.helper.changed()) cx.notify();
     if (!awake) return;
+    if (!panelShown()) cx.spawn((cx) => pollPending(cx));
     const j = shared(KEY_JUMP);
     if (j?.at && j.at !== this.jumped) { this.jumped = j.at; if (term(j.terminal) === term(this.address)) this.pendingJump = { row: j.row, pages: 0, path: null, since: Date.now() }; }
     this.showJump(cx);
@@ -468,15 +475,15 @@ export class ChatView {
     const cut = part2 && this.split?.id === key ? this.split.cut : 0;
     const hit = lp && showsPictures(row) ? this.pictureAt(row, lp.x / z, lp.y / z + cut) : null;
     const pic = hit?.i != null ? { label: "Open picture", act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
-    if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu([pic]) : null;
-    const items = pic ? [pic] : [];
+    if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu(menuItems("消息菜单", [["打开图片", pic]])) : null;
+    const items = pic ? [["打开图片", pic]] : [];
     const at = textBox(row, this.colWidth(), this.open.has(row.id));
     const code = at && typeof y0 === "number" ? codeBlockAt(row.text || "", at.w, y0 - at.y, textScale(), appZoom()) : null;
-    if (code !== null) items.push({ label: "Copy code", act: "copy", args: { text: code } });
-    items.push({ label: "Copy message", act: "copy", args: { text: row.text || "" } });
+    if (code !== null) items.push(["复制代码", { label: "Copy code", act: "copy", args: { text: code } }]);
+    items.push(["复制消息", { label: "Copy message", act: "copy", args: { text: row.text || "" } }]);
     const q = rowQuote(row);
-    if (q.anchor && this.address) items.push({ label: "Quote", act: "quote", args: { address: this.address, ...q } });
-    return openMenu(items);
+    if (q.anchor && this.address) items.push(["引用", { label: "Quote", act: "quote", args: { address: this.address, ...q } }]);
+    return openMenu(menuItems("消息菜单", items));
   }
 
   click(key, cx) {
@@ -525,7 +532,7 @@ export class ChatView {
     if (!p || e.pressed_button) return this.clearHover(cx);
     const x = p.x / z, y = p.y / z;
     this.setCode(this.codeUnder(x, y), cx);
-    if (this.over && b && x >= b.x && x < b.x + QUOTE && y >= b.y && y < b.y + QUOTE) return;
+    if (this.over && b && x >= b.x - extras("消息悬停").length * (QUOTE + 4) && x < b.x + QUOTE && y >= b.y && y < b.y + QUOTE) return;
     this.setOver(this.quotableAt(y), cx);
   }
 
@@ -546,10 +553,15 @@ export class ChatView {
 
   quoteButton(t) {
     const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
-    return b && div().id(`quote-${id}`).absolute().left(b.x).top(b.y).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
+    if (!b) return b;
+    const mine = extras("消息悬停");
+    const quote = listed("消息悬停", "引用") ? div().id(`quote-${id}`).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
       .bg(t.background).text_color(t.dim).tooltip("Quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.quoteRow(id, cx))
-      .child(svg(icon("quote")).size(12));
+      .child(svg(icon("quote")).size(12)) : null;
+    const n = mine.length + (quote ? 1 : 0);
+    return h_flex().id(`hover-${id}`).absolute().left(b.x - (n - 1) * (QUOTE + 4)).top(b.y).gap(4)
+      .children([...mine.map((name) => round(t, name, { size: QUOTE })), ...(quote ? [quote] : [])]);
   }
 
   codeBoxesOf(row) {
@@ -587,7 +599,7 @@ export class ChatView {
 
   copyButton(t) {
     const at = this.code, off = this.scrollY();
-    if (!at || at.off !== off) return null;
+    if (!at || at.off !== off || !listed("消息悬停", "复制代码")) return null;
     const { items, tops } = this.drawn, i = items.findIndex((it) => it.row.id === at.id);
     const box = i < 0 ? null : this.codeBoxesOf(items[i].row)[at.n];
     if (!box) return null;
@@ -681,6 +693,18 @@ export class ChatView {
     return box;
   }
 
+  topBar(t) {
+    const names = extras("对话顶部").filter((n) => n !== "右栏" || !panelShown());
+    if (!names.length) return null;
+    const waiting = panelShown() ? 0 : pendingCount();
+    const panel = () => h_flex().id("panel-open").h(28).px(10).gap(6).items_center().rounded(14).text_size(12.5).text_color(t.muted)
+      .tooltip(waiting ? `右栏里有 ${waiting} 件事等你决定` : "打开右栏").hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
+      .child(spec("右栏").label ?? "右栏").when(waiting > 0, (el) => el.child(div().id("panel-waiting").h(16).min_w(16).px(5).flex().items_center().justify_center().rounded(8)
+        .bg(t.blocked).text_color(t.background).text_size(11).font_weight(700).child(String(waiting))));
+    return h_flex().id("chat-top").w_full().h(44).flex_none().pr(12).pl(sideHidden() ? 52 : 12).gap(4).items_center().justify_end()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panel() : round(t, n))));
+  }
+
   render(cx) {
     const t0 = now();
     try { return this.draw(cx); } finally { record("chat.render", now() - t0); }
@@ -688,6 +712,7 @@ export class ChatView {
 
   draw(cx) {
     const t = theme();
+    if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
     let main;
     if (!f) main = this.center(t, "No agent to show. Start one with +.");
@@ -701,11 +726,14 @@ export class ChatView {
     }
     const stop = (_e, cx) => cx.stop_propagation();
     if (f) this.composer.reconcile(f.address, liveRows(f));
+    const top = this.topBar(t), note = errorNote(t, "custom-bad");
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
-      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
+      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
+      .when(Boolean(top), (el) => el.child(top))
+      .when(Boolean(note), (el) => el.child(div().w_full().px(16).py(6).flex_none().child(note)))
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
       .child(v_flex().flex_1().min_h(0)
         .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col())

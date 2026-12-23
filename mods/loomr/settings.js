@@ -1,5 +1,5 @@
-import { div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { svg } from "gpui-kit";
+import { div, v_flex, h_flex } from "./ui.js";
 import { props, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
 import { setting, setSetting, loadConfig, configBad, configPath } from "./config.js";

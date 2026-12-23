@@ -1,6 +1,7 @@
-import { div } from "gpui-kit";
-import { v_flex, h_flex, TextView } from "gpui-base";
-import { colWidths, markdownHeight, HUGE_TEXT } from "./estimate.js";
+import { TextView } from "gpui-base";
+import { fixed } from "./ui.js";
+import { custom } from "./custom.js";
+import { colWidths, markdownHeight, HUGE_TEXT, lineHeight } from "./estimate.js";
 import { splitBlocks, tableCells } from "./blocks.js";
 import { MARK, MARK_CURRENT } from "./paper.js";
 
@@ -96,6 +97,7 @@ export function lineBreaks(md, src = null) {
   }).join("\n");
 }
 
+const { div, h_flex, v_flex } = fixed;
 export { MARK, MARK_CURRENT } from "./paper.js";
 
 export function markRanges(src, marks) {
@@ -141,7 +143,7 @@ function codeBox(key, b, t, k, marks) {
   const src = marks && b.start != null ? [] : null;
   const md = codeMarkdown(b.text, src, b.start ?? 0);
   return v_flex().w_full().my(6).px(14).py(10).rounded(12).bg(t.raised).border(1).border_color(t.raised)
-    .font_family("Menlo").text_size(13 * k).text_color(t.foreground)
+    .font_family(custom().mono).text_size(13 * k).text_color(t.foreground)
     .child(marked(TextView.markdown(key, md).selectable(true), src, marks));
 }
 
@@ -174,6 +176,8 @@ export function markdownView(id, text, t, width, k = 1, links = null, marks = nu
     const src = marks ? [] : null;
     const md = lineBreaks(linkedMarkdown(b.text, links, b.start ?? 0, src), src);
     const view = marked(TextView.markdown(key, md).selectable(true), src, marks);
+    const line = custom().style.line;
+    if (line !== 1) view.line_height(`${lineHeight(16 * k)}px`);
     return k === 1 ? view : view.text_size(16 * k);
   };
   if (blocks.length === 1 && blocks[0].k === "md") return prose(`md-${id}-0`, blocks[0]);
