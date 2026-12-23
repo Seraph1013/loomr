@@ -14,6 +14,7 @@ export function custom() {
   if (memo.rev !== rev) memo = { rev, cfg: s?.good ? resolve(s.good) : PLAIN };
   return memo.cfg;
 }
+export const usingNow = () => (shared(KEY_CUSTOM)?.good ? "上一份有效的设置" : "默认设置");
 export const customErrors = () => shared(KEY_CUSTOM)?.errors ?? [];
 export const dressed = (el, names) => dress(el, memo.cfg.style, names);
 export const tall = (n) => scaled("h", n, custom().style);
@@ -33,7 +34,7 @@ export async function loadCustom() {
     const r = source === null ? { value: null, errors: [] } : readCustom(source, { fonts: fontNames() });
     const good = r.errors.length ? was?.good ?? null : r.value;
     setShared(KEY_CUSTOM, { source, good, errors: r.errors, rev: `${Date.now()}-${source?.length ?? 0}` });
-    if (r.errors.length) notify({ title: "定制文件有错，先沿用上一份有效的设置", body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
+    if (r.errors.length) notify({ title: `定制文件有错，先用${usingNow()}`, body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
   }
   await placeLayout(custom());
 }

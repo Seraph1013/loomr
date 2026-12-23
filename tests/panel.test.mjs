@@ -1,3 +1,4 @@
+import { PLACES } from "../core/custom.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -314,9 +315,9 @@ test("a status line is a 3 s toast: shown before it expires, gone after, never s
 test("panel copy is plain English: sentence case, no shouting tags, no Chinese UI strings left", () => {
   assert.deepEqual([blockedTag("awaiting_approval"), blockedTag("needs_input"), blockedTag(null)], ["Approval", "Needs input", "Needs input"]);
   const main = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
-  const pure = readFileSync(new URL("../core/view.js", import.meta.url), "utf8");
+  const pure = readFileSync(new URL("../core/view.js", import.meta.url), "utf8"), names = new Set(Object.entries(PLACES).flatMap(([k, p]) => [k, ...p.list]));
   for (const s of ["NO POSTS MATCH", "NO PENDING DECISIONS", "THR ·", "SENT →", "LOADING FEED", "toUpperCase"]) assert.ok(!main.includes(s), s);
-  for (const [f, src] of [["main.js", main], ["panel.js", pure]]) assert.doesNotMatch(src, /[\u4e00-\u9fff]/, f + " has no Chinese copy");
+  for (const [f, src] of [["main.js", main], ["panel.js", pure]]) assert.doesNotMatch(src.replace(/"([^"\n]*)"/g, (all, s) => (names.has(s) ? "" : all)), /[\u4e00-\u9fff]/, f + " has no Chinese copy: only the names of the person's items");
 });
 
 test("on Flockbook's themes the clean skin takes the theme's own colors; our own layouts keep their fixed skins", () => {
@@ -864,8 +865,10 @@ test("Spec01Panel UI 回归：顶栏精简为 Inbox + Threads 两 Tab，支持 S
   const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
   const render = src.match(/^  render\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
   const cleanHead = render.match(/const head = clean\s*\?([\s\S]*?):\s*h_flex/)?.[1] ?? "";
-  assert.ok(cleanHead.includes('cleanTab("pending", "Inbox"'), "clean head has Inbox tab");
-  assert.ok(cleanHead.includes('cleanTab("stream", "Threads")'), "clean head has Threads tab");
+  const tabs = src.match(/^  tabs\(pending, queued\) \{([\s\S]*?)^  \}/m)?.[1] ?? "";
+  assert.ok(cleanHead.includes("this.tabs(pending, queued)"), "clean head draws the listed tabs");
+  assert.ok(tabs.includes('cleanTab("pending", this.word("收件箱", "Inbox")'), "clean head has Inbox tab");
+  assert.ok(tabs.includes('cleanTab("stream", this.word("线程", "Threads"))'), "clean head has Threads tab");
   assert.ok(!cleanHead.includes('cleanTab("okr"'), "clean head trims OKR tab to 2 core tabs");
   assert.ok(src.includes("Search threads…"));
   assert.ok(src.includes('"1d"') && src.includes('"3d"') && src.includes('"Unsnooze"'));

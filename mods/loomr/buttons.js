@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { run, openOverlay, setShared, shared, notify, spaces, window } from "herdr";
 import { div, h_flex } from "./ui.js";
 import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
-import { custom, freshConfig, customErrors, errorShort } from "./custom.js";
+import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";
 import { showScreen, showSettings } from "./state.js";
 import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
@@ -76,5 +76,5 @@ export function errorNote(t, id) {
   return h_flex().id(id).w_full().px(12).py(8).gap(8).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
     .text_size(12).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
     .child(div().size(7).mt(5).flex_none().rounded(4).bg(t.blocked))
-    .child(div().flex_1().min_w(0).whitespace_normal().child(`定制文件有 ${errors.length} 处错，正在用上一份有效的设置。${errorShort(errors[0])}`));
+    .child(div().flex_1().min_w(0).whitespace_normal().child(`定制文件有 ${errors.length} 处错，正在用${usingNow()}。${errorShort(errors[0])}`));
 }

@@ -4,6 +4,7 @@ import { shared, theme } from "herdr";
 import { resolve, dress, LIGHT, DARK } from "./core/custom.js";
 import { skin as paint, wear } from "./kit/tokens.js";
 
+export const CLOSE_TIP = "收起右栏";
 const PLAIN = resolve(null);
 let memo = { rev: null, cfg: PLAIN };
 export function custom() {

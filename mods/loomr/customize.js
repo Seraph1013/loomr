@@ -2,7 +2,7 @@ import { InputState, Input } from "gpui-base";
 import { shared, fonts } from "herdr";
 import { div, h_flex, v_flex } from "./ui.js";
 import { PLACES, ACCENTS } from "./core/custom.js";
-import { custom, customErrors, errorLine, KEY_CUSTOM, setItem, restoreDefaults, useExample, openUserFile, userFile } from "./custom.js";
+import { custom, customErrors, usingNow, errorLine, KEY_CUSTOM, setItem, restoreDefaults, useExample, openUserFile, userFile } from "./custom.js";
 import { spec } from "./buttons.js";
 
 const FONTS = ["Geist", "Microsoft YaHei UI", "Segoe UI", "DengXian", "PingFang SC", "Helvetica Neue"];
@@ -78,7 +78,7 @@ export class CustomPart {
     return v_flex().w_full()
       .child(div().pt(18).pb(2).text_size(11.5).text_color(t.muted).child("定制"))
       .when(off, (el) => el.child(v_flex().id("cus-errors").w_full().my(8).p(12).gap(6).rounded(10).bg(t.raised).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
-        .child(div().font_semibold().child(`定制文件有 ${errors.length} 处错，正在用上一份有效的设置`))
+        .child(div().font_semibold().child(`定制文件有 ${errors.length} 处错，正在用${usingNow()}`))
         .children(errors.slice(0, 8).map((e, i) => div().id(`cus-error-${i}`).w_full().whitespace_normal().child(`${i + 1}. ${errorLine(e)}`)))))
       .child(row("cus-accent", "强调色", "发送按钮、Lead 标记、选中标记的颜色，明暗一起改", [
         ...ACCENTS.map(([name, hex]) => pill(`cus-accent-${name}`, h_flex().gap(6).items_center().when(Boolean(hex), (el) => el.child(div().size(10).rounded(5).bg(hex ?? t.accent))).child(name), accent === hex, (cx) => this.set(["外观", "强调色"], hex ?? undefined, cx))),

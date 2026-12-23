@@ -1,6 +1,6 @@
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, skin, custom } from "./ui.js";
+import { div, v_flex, h_flex, skin, custom, CLOSE_TIP } from "./ui.js";
 import { buttonOf } from "./core/custom.js";
 import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { INK, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove, txt, flexCenter, softFill } from "./kit/tokens.js";
@@ -19,7 +19,7 @@ const receiptNow = (ok, text) => receiptOf(ok, text, Date.now());
 
 const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
 const BAR_H = 56;
-const termAlert = () => INK.alert ?? "#e5484d";
+const TERM_ALERT = "#e5484d";
 const LIVE_GREEN = "#16865a", LIVE_GREEN_DARK = "#3fb37f";
 const liveGreen = () => INK.live ?? (parseInt(INK.foreground.slice(3, 5), 16) > 127 ? LIVE_GREEN_DARK : LIVE_GREEN);
 const subtleRule = () => alpha(INK.hair, "70");
@@ -82,7 +82,7 @@ export default class Spec01Panel extends View {
   bin() { return feedBin(home()); }
   toast(ok, text) { this.receipt = receiptNow(ok, text); }
   workspaceRepo() { return defaultScope(spaces().find((s) => s.active), this.threads); }
-  toneColor(tone) { return tone === "working" ? liveGreen() : tone === "blocked" ? termAlert() : tone === "unverified" ? INK.unverified : INK.dim; }
+  toneColor(tone) { return tone === "working" ? liveGreen() : tone === "blocked" ? (INK.alert ?? TERM_ALERT) : tone === "unverified" ? INK.unverified : INK.dim; }
   openThread(threadId, cx) {
     const t = this.threads.find((x) => x.thread === threadId);
     if (!t) return;
@@ -299,7 +299,7 @@ export default class Spec01Panel extends View {
     });
   }
   closeKey() {
-    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(14).text_color(INK.muted).tooltip("收起右栏").hover((s) => s.bg(INK.hover).text_color(INK.foreground))
+    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(14).text_color(INK.muted).tooltip(CLOSE_TIP).hover((s) => s.bg(INK.hover).text_color(INK.foreground))
       .on_click(() => { setShared("loomr.panel.peek", null); closeOverlay(props().overlay); }).child("×");
   }
   cleanTab(id, label, count = 0, alert = false) {
@@ -429,12 +429,13 @@ export default class Spec01Panel extends View {
   }
 
   statusBadge(t, custom = null) {
+    const hot = INK.alert ?? TERM_ALERT;
     const { label, tone, terminal } = custom ?? taskStatus(t), fill = softFill();
     if (terminal) {
       const tip = terminalAlert(t);
-      if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(termAlert()).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
-      return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(termAlert(), "24")).border(1).border_color(alpha(termAlert(), "66")).tooltip(tip)
-        .child(div().size(6).flex_none().rounded_full().bg(termAlert())).child(div().text_size(11).font_semibold().text_color(termAlert()).child(label));
+      if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(hot).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
+      return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(hot, "24")).border(1).border_color(alpha(hot, "66")).tooltip(tip)
+        .child(div().size(6).flex_none().rounded_full().bg(hot)).child(div().text_size(11).font_semibold().text_color(hot).child(label));
     }
     if (!INK.clean) return this.meta(label, tone === "blocked" ? INK.blocked : tone === "working" ? INK.working : tone === "unverified" ? INK.unverified : INK.dim);
     if (tone === "working" || tone === "unverified") {
@@ -550,7 +551,7 @@ export default class Spec01Panel extends View {
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread;
     return v_flex().id("task-" + t.thread).gap(6).w_full().px(14).pt(12).pb(10).border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
-      .child(h_flex().items_center().gap(8).w_full().child(hwLed(badgeOverride.terminal ? termAlert() : badgeOverride.tone, badgeOverride.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))).when(compact, (el) => el.child(this.collapseKey(t))))
+      .child(h_flex().items_center().gap(8).w_full().child(hwLed(badgeOverride.terminal ? (INK.alert ?? TERM_ALERT) : badgeOverride.tone, badgeOverride.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))).when(compact, (el) => el.child(this.collapseKey(t))))
       .when(Boolean(line), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(line)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
