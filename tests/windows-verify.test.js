@@ -2,11 +2,12 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { closeDb } from "../cli/db.js";
 import { run } from "../cli/feed.js";
 import { readEvents, readThread } from "../cli/ledger.js";
 
 const win = test.skipIf(process.platform !== "win32"), MAIN = join(import.meta.dir, "../cli/main.js"), made = [];
-afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+afterAll(() => { for (const d of made) { closeDb(join(d, "loomr.db")); rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function until(what, act) { for (let i = 0; i < 1000; i++) { if (act()) return; await Bun.sleep(10); } throw new Error("still waiting for " + what); }
 const pidIn = async (path) => { await until(path, () => existsSync(path) && readFileSync(path, "utf8").trim()); return Number(readFileSync(path, "utf8")); };
@@ -49,7 +50,7 @@ win("a loomr killed mid-run takes the whole tree with it and writes nothing", as
   p.kill("SIGKILL");
   await p.exited;
   await until("the tree to die", () => !alive(pid));
-  expect([r.receipts(), r.status()]).toEqual([[], "STALE"]);
+  expect([r.receipts(), r.status()]).toEqual([[], "OPEN"]);
 }, 30_000);
 
 win("a refusal inside the right worktree does not send the caller to where they already are", async () => {

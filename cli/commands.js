@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { SAFE_GIT, realPath } from "./confine.js";
 import { loadContract } from "./contract.js";
@@ -8,6 +8,7 @@ import { kvClaim, kvDrop, kvKeys } from "./store.js";
 import { armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
 import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
+import { exitReader, holdTree } from "./win32.js";
 import { clip, firstLine } from "../core/view.js";
 import { evaluateRatchet, reworkRoundsOf, breakerRefusal, WINDOW_DAYS } from "../core/ratchet.js";
 import { fail, usage, WITNESS_BYTES, OBSERVE_SUMMARY_CHARS, witnessProblem, appendEvents, LEAD_ROLE, storedRole, shownRole, IDLE_MS, Exit, look, makeEvent, readThread, readThreads, externalize, appendEvent, liveCandidates, selectThreads, sortThreads, relTime, repoOfCwd, staleApproval } from "./ledger.js";
@@ -177,27 +178,30 @@ function lastBytes(fd, bytes) {
 }
 export async function runCheck(argv, { cwd, env = process.env, limitMs = VERIFY_LIMIT_MS }) {
   const cmd = argv.map(quoted).join(" "), log = join(mkdtempSync(join(tmpdir(), "loomr-verify-")), "output.log"), fd = openSync(log, "w+");
-  let child = null, timer = null, expired = false, exit = null;
-  const killGroup = () => { if (child) try { process.kill(-child.pid, "SIGKILL"); } catch {} };
+  let child = null, timer = null, expired = false, exit = null, exitOf = null;
+  const tree = process.platform === "win32" ? holdTree() ?? fail("verify could not hold the command and all it starts in one Windows job, nothing ran") : null;
+  const killGroup = () => { if (tree) tree.kill(); else if (child) try { process.kill(-child.pid, "SIGKILL"); } catch {} };
   const stop = (signal) => { killGroup(); for (const s of STOPS) process.off(s, stop); process.kill(process.pid, signal); };
   for (const s of STOPS) process.on(s, stop);
   try {
-    try { child = Bun.spawn(argv, { cwd, env: Object.fromEntries(Object.entries(env).filter(([k]) => !LOOMR_ENV.test(k))), stdio: ["ignore", fd, fd], detached: true }); }
+    try { child = Bun.spawn(argv, { cwd, env: Object.fromEntries(Object.entries(env).filter(([k]) => !LOOMR_ENV.test(k))), stdio: ["ignore", fd, fd], ...(tree ? { windowsHide: true } : { detached: true }) }); if (tree) exitOf = exitReader(child.pid); }
     catch (e) { fail("verify could not start " + cmd + ", nothing ran: " + firstLine(e.message) + ". -- takes the command as separate words; a shell line goes as -- sh -c '<line>'"); }
     timer = setTimeout(() => { expired = true; killGroup(); }, limitMs);
     await child.exited;
-    exit = expired ? 124 : child.exitCode ?? 128 + (osConstants.signals[child.signalCode] ?? 0);
+    const whole = tree && !expired ? exitOf?.() ?? fail("verify could not read how " + cmd + " ended, nothing was written") : null;
+    exit = expired ? 124 : whole ?? child.exitCode ?? 128 + (osConstants.signals[child.signalCode] ?? 0);
     return { cmd, exit, expired, tail: lastBytes(fd, VERIFY_TAIL_BYTES), log: exit === 0 ? null : log };
   } finally {
     clearTimeout(timer);
     for (const s of STOPS) process.off(s, stop);
     killGroup();
+    tree?.release();
     closeSync(fd);
-    if (!exit) rmSync(dirname(log), { recursive: true, force: true });
+    if (!exit) rmSync(dirname(log), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 function elsewhere(cwd, worktrees) {
-  const here = realPath(cwd), away = [...new Set(worktrees)].filter((dir) => dir && existsSync(dir) && !(here + "/").startsWith(realPath(dir) + "/"));
+  const here = realPath(cwd), away = [...new Set(worktrees)].filter((dir) => dir && existsSync(dir) && !(here + sep).startsWith(realPath(dir) + sep));
   return away.length ? ". Go where that commit is checked out: " + away.map((dir) => "cd " + quoted(dir)).join(" or ") : "";
 }
 async function standingTree({ exec, cwd, head, no, named }) {
