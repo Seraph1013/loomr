@@ -53,7 +53,7 @@ async function rig() {
 test("a passing command is the proof: one receipt of what ran, on which tree and how it ended; the thread is VERIFIED, or OBSERVING with a setpoint", async () => {
   const r = await rig(), ok = await r.cli(["verify", "--thread", "T", "--summary", "all green", "--", "sh", "-c", "echo fine; test -f b.txt"]);
   expect([ok.code, ok.err, r.status()]).toEqual([0, "", "VERIFIED:" + short(r.head)]);
-  expect(r.receipts()).toEqual([expect.objectContaining({ thread: "T", repo: "app", role: "system", author: "lead", body: null, evidence: { cmd: "sh -c 'echo fine; test -f b.txt'", exit: 0, head: r.head, tree: r.head, summary: "all green" } })]);
+  expect(r.receipts()).toEqual([expect.objectContaining({ thread: "T", repo: "app", role: "system", author: "lead", body: null, evidence: { cmd: "sh -c 'echo fine; test -f b.txt'", exit: 0, head: r.head, tree: r.head, summary: "all green", basis: "own" } })]);
   await r.evidence();
   const watched = await r.cli(["verify", "--thread", "T", "--setpoint", "no 5xx", "--json", "--", "true"]);
   expect([watched.code, JSON.parse(watched.out), r.status()]).toEqual([0, expect.objectContaining({ id: r.receipts()[1].id, duplicate: false, repo: "app", head: r.head, tree: r.head, exit: 0, threads: ["T"], log: null }), "OBSERVING:" + short(r.head)]);

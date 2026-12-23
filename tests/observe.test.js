@@ -695,10 +695,12 @@ describe("selective triggers", () => {
   test("a thread that delivers the head while its verify runs is held to the same rule: nothing is written", async () => {
     const r = gated(PATHS);
     await r.post("T", "--setpoint", "no 5xx"); await r.post("U");
+    const late = `env 'FEED_FILE=${r.file}' FEED_LIVE= LOOM_NO_NOTIFY=1 '${process.execPath}' '${join(import.meta.dir, "../cli/main.js")}' reply U --kind evidence --role worker --cmd check --exit 0 --head "$LOOMR_HEAD" done`;
+    r.commit({ [CONTRACT_PATH]: JSON.stringify({ version: 1, critical: [], check: late, deliver: "true", ...PATHS }) });
     r.git("checkout", "-q", "-b", "wt/t");
-    const head = r.commit({ "db/x.sql": "1" }), late = ["env", "FEED_FILE=" + r.file, "FEED_LIVE=", "LOOM_NO_NOTIFY=1", process.execPath, join(import.meta.dir, "../cli/main.js"), "reply", "U", "--kind", "evidence", "--role", "worker", "--cmd", "check", "--exit", "0", "--head", head, "done"];
+    const head = r.commit({ "db/x.sql": "1" });
     await r.evidence(head);
-    expect(await r.no("verify", "--repo", "app", "--head", head, "--", ...late)).toEqual([2, expect.stringMatching(/^verify refused, nothing was written: [0-9a-f]{7} touches observe_paths and U has no setpoint: db\/x\.sql/)]);
+    expect(await r.no("verify", "--repo", "app", "--head", head)).toEqual([2, expect.stringMatching(/^verify refused, nothing was written: [0-9a-f]{7} touches observe_paths and U has no setpoint: db\/x\.sql/)]);
     expect((await r.events()).map((e) => [e.kind, e.thread])).toEqual([["intent", "T"], ["intent", "U"], ["evidence", "T"], ["evidence", "U"]]);
   });
 
