@@ -135,7 +135,7 @@ Loomr 把 Lauren Tan（`@poteto` / 土豆姐）的 `pstack` 铁律写成拦得�
 </details>
 
 <a id="硬数字"></a>
-> **Windows。** worker 在写入沙箱里运行，不需要管理员。它不限制读取、联网，也不拦截对本机其他服务的访问，不是完全隔离：见 [docs/windows-sandbox.md](docs/windows-sandbox.md)。
+> **Windows。** worker 在写入沙箱里运行，不需要管理员。它不限制读取、联网，也不拦截对本机其他服务的访问，不是完全隔离：见 [docs/windows-sandbox.md](docs/windows-sandbox.md)。 安装、升级、卸载用 `install.ps1` 和 `uninstall.ps1`：见 [docs/windows-install.zh-CN.md](docs/windows-install.zh-CN.md)。
 
 ## 硬数字
 
@@ -183,7 +183,7 @@ Loomr 把 Lauren Tan（`@poteto` / 土豆姐）的 `pstack` 铁律写成拦得�
 ## 升级与卸载
 
 ```sh
-# 升级（设 LOOMR_NO_UPDATE_CHECK=1 关闭后台版本检查）
+# 升级（默认不检查新版本；要检查，在 ~/.config/loomr/config.json 里写 "update_repo": "<owner>/<repo>"）
 cd ~/loomr && git pull && ./install.sh && loomr --version
 launchctl kickstart -k gui/$(id -u)/com.local.loomr-serve     # 重载 Web 驾驶舱（launchd 服务）
 

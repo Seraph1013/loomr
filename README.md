@@ -135,7 +135,7 @@ Loomr turns Lauren Tan (`@poteto`)'s `pstack` rules into code that refuses short
 </details>
 
 <a id="by-the-numbers"></a>
-> **Windows.** Workers run in a write sandbox that needs no administrator. It does not stop reads, network access or calls to other local services: see [docs/windows-sandbox.md](docs/windows-sandbox.md).
+> **Windows.** Workers run in a write sandbox that needs no administrator. It does not stop reads, network access or calls to other local services: see [docs/windows-sandbox.md](docs/windows-sandbox.md). Install, upgrade and uninstall with `install.ps1` and `uninstall.ps1`: [docs/windows-install.zh-CN.md](docs/windows-install.zh-CN.md) (Chinese).
 
 ## By the numbers
 
@@ -183,7 +183,7 @@ Run `loomr --help` for the rest (`retire`, `ratchet`, `withdraw`, `supersede`, `
 ## Upgrade & Uninstall
 
 ```sh
-# Upgrade (LOOMR_NO_UPDATE_CHECK=1 disables background release checks)
+# Upgrade (release checks are off until "update_repo": "<owner>/<repo>" is set in ~/.config/loomr/config.json)
 cd ~/loomr && git pull && ./install.sh && loomr --version
 launchctl kickstart -k gui/$(id -u)/com.local.loomr-serve     # reload web cockpit (if using launchd)
 

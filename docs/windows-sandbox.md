@@ -22,6 +22,8 @@ An unconfined worker runs with your own rights. It is recognized by a job object
 
 ## Engines
 
+A worker folder runs one worker at a time. A second start is refused with "this worker is already running", and the claim ends with the process, however it ends. The claim is a name any process of your session can take, so a hostile worker could keep another worker from starting; it cannot make one start unprotected.
+
 | Engine | Confined on Windows |
 | --- | --- |
 | agy | Yes, interactive. Each worker has its own home and keeps its own conversations |
