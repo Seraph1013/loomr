@@ -30,7 +30,7 @@ export function SyncState(props) {
   return (
     <span id="count" class="inline-flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] tabular-nums text-ink-3">
       <span class={cn("dot", props.error ? "red" : props.data ? "green" : "pulse")} />
-      {props.error ? tr("Feed error") : props.data ? props.data.total + " threads · synced" : tr("Syncing…")}
+      {props.error ? tr("Feed error") : props.data ? tr("{0} threads \u00b7 synced", props.data.total) : tr("Syncing…")}
     </span>
   );
 }

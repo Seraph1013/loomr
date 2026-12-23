@@ -39,7 +39,7 @@ export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: S
 export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {
   const at = new Map(threads.filter((t) => t.terminal && !t.retired).map((t) => [t.terminal, t])), out = [];
   for (const [id, g] of Object.entries(gates)) { const t = at.get(id) ?? null; if (!t || !isPending(t)) out.push({ terminal: id, kind: g.kind, agent: g.agent ?? leads[id]?.agent ?? null, thread: t, repo: t?.repo ?? leads[id]?.repo ?? null, name: t?.title ?? leads[id]?.name ?? leads[id]?.repo ?? null }); }
-  for (const t of threads) if (t.terminal && !gates[t.terminal] && !t.retired && !isPending(t) && (t.terminal_status === "blocked" || t.terminal_status === "error")) out.push({ terminal: t.terminal, kind: "permission", agent: null, thread: t, repo: t.repo, name: t.title });
+  for (const t of threads) if (t.terminal && !gates[t.terminal] && !t.retired && !isPending(t) && (t.terminal_status === "blocked" || t.terminal_status === "error")) out.push({ terminal: t.terminal, kind: t.terminal_status === "error" ? "error" : "permission", agent: null, thread: t, repo: t.repo, name: t.title });
   return out;
 };
 export const waitingIn = (threads, desk) => [...pendingOf(threads), ...stuckOf(threads, desk)];

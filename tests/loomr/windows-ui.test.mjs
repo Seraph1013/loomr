@@ -6,10 +6,10 @@ import { byId, textOf } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { ZH, EN_NAMES } from "../../core/zh.js";
 import { tr, trn, setLang, pickLang, keyHint, sayRow, nameOf } from "../../core/i18n.js";
-import { gateOf, worthReading, sameFolder, shareDesk } from "../../core/gate.js";
+import { GATE_SHORT, GATE_TITLE, GATE_SAY, gateOf, worthReading, sameFolder, shareDesk } from "../../core/gate.js";
 import { listedHere, modelOwner, narrow } from "../../core/models.js";
 import { layoutFor, resolve, ACTIONS, PLACES, TITLE_BAR } from "../../core/custom.js";
-import { deliverableGroups, compactRow, loadFeed, stuckOf } from "../../core/view.js";
+import { BLOCKED_TAG, ACTION, ROLE_NAME, STATES, TERMINAL_STATES, deliverableGroups, compactRow, loadFeed, stuckOf } from "../../core/view.js";
 import { localeIn } from "../../mods/loomr/lang.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { NewLead } from "../../mods/loomr/newlead.js";
@@ -27,6 +27,7 @@ test("every text the interface asks for has its Chinese, with the same blanks", 
   const missing = [];
   for (const f of sources) for (const m of read(f).matchAll(/\btr\(("(?:[^"\\]|\\.)*")|\btrn\([^,()]+(?:\([^()]*\))?[^,()]*, ("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")/g))
     for (const raw of m.slice(1).filter(Boolean)) { const key = JSON.parse(raw); if (/[A-Za-z]/.test(key) && !Object.hasOwn(ZH, key)) missing.push(`${f}: ${key}`); }
+  for (const t of [GATE_SHORT, GATE_TITLE, GATE_SAY, BLOCKED_TAG, ACTION, ROLE_NAME].flatMap(Object.values).concat(Object.values(STATES).map((x) => x.label), Object.values(TERMINAL_STATES).map((x) => x.label))) if (!Object.hasOwn(ZH, t)) missing.push(t);
   assert.deepEqual(missing, []);
   const blanks = (s) => [...new Set(s.match(/\{\d\}/g) ?? [])].sort().join();
   assert.deepEqual(Object.entries(ZH).filter(([en, zh]) => blanks(en) !== blanks(zh) && !(blanks(zh) === "" && /image|file/.test(en))).map(([en]) => en), []);
@@ -166,9 +167,9 @@ test("failed, gone, self-chosen and unconfined are each said, not folded into Un
 
 test("a terminal that waits at trust, sign-in or a prompt is in the Inbox, once", async () => {
   const t = (thread, o) => ({ thread, title: thread, repo: "r", status: "LIVE:" + o.terminal, ...o });
-  const threads = [t("a", { terminal: "t1", terminal_status: "working" }), t("b", { terminal: "t2", terminal_status: "blocked" }), t("c", { terminal: "t3", status: "BLOCKED:needs_input" })];
+  const threads = [t("a", { terminal: "t1", terminal_status: "working" }), t("b", { terminal: "t2", terminal_status: "blocked" }), t("c", { terminal: "t3", status: "BLOCKED:needs_input" }), t("d", { terminal: "t4", terminal_status: "error" })];
   const seen = stuckOf(threads, { gates: { t1: { kind: "trust", agent: "codex" }, t3: { kind: "permission" }, t9: { kind: "login", agent: "claude" } }, leads: { t9: { repo: "shop", name: "店长" } } });
-  assert.deepEqual(seen.map((x) => [x.terminal, x.kind, x.name]), [["t1", "trust", "a"], ["t9", "login", "店长"], ["t2", "permission", "b"]]);
+  assert.deepEqual(seen.map((x) => [x.terminal, x.kind, x.name]), [["t1", "trust", "a"], ["t9", "login", "店长"], ["t2", "permission", "b"], ["t4", "error", "d"]]);
   const calls = [];
   const got = await loadFeed(async (args) => { calls.push(args); return answer({ threads: [], events: {}, leads: { t9: { agent: "claude" } }, gates: {} }); }, undefined, undefined, { desk: true });
   assert.deepEqual([calls, Object.keys(got.leads)], [[["view", "--json", "--desk"]], ["t9"]]);

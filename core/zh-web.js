@@ -413,6 +413,7 @@ export const WEB = Object.freeze({
   "Read failed ·": "读取失败 ·",
   "Key not sent ·": "按键没有发出 ·",
   "Terminal keys": "终端按键",
+  "{0} threads · synced": "{0} 条线程 · 已同步",
   "Follow the browser": "跟随浏览器",
   "post|dispatch --launch --worker <name> takes a profile's engine, model and effort; a flag still overrides each.": "post|dispatch --launch --worker <name> 采用这份配置的引擎、模型和思考强度；命令参数仍可逐项覆盖。",
 });

@@ -62,8 +62,8 @@ const Role = (p) => (
   <Section name={p.name} title={p.title} hint={p.hint}>
     <Fields>
       <Field name="agent" label={tr("Agent")}><Value value={p.role.agent} unset="Auto" /></Field>
-      <Field name="model" label={tr("Model")}><Value value={p.role.model} unset="Default" /></Field>
-      <Field name="effort" label={tr("Effort")}><Value value={p.role.effort} unset="Default" /></Field>
+      <Field name="model" label={tr("Model")}><Value value={p.role.model} unset={tr("Default")} /></Field>
+      <Field name="effort" label={tr("Effort")}><Value value={p.role.effort} unset={tr("Default")} /></Field>
     </Fields>
   </Section>
 );
@@ -75,8 +75,8 @@ const Profiles = (p) => (
     </thead>
     <tbody class="max-sm:block">
       <For each={p.list}>{(w) => {
-        const cells = [[tr("Profile"), <Code>{w.name}</Code>], [tr("Engine"), <Code>{w.agent}</Code>], [tr("Model"), <Value value={w.model} unset="Default" />],
-          [tr("Effort"), <Value value={w.effort} unset="Default" />], [tr("When"), <Show when={w.when} fallback={<Unset>{"\u2014"}</Unset>}><span class="text-ink-2">{w.when}</span></Show>]];
+        const cells = [[tr("Profile"), <Code>{w.name}</Code>], [tr("Engine"), <Code>{w.agent}</Code>], [tr("Model"), <Value value={w.model} unset={tr("Default")} />],
+          [tr("Effort"), <Value value={w.effort} unset={tr("Default")} />], [tr("When"), <Show when={w.when} fallback={<Unset>{"\u2014"}</Unset>}><span class="text-ink-2">{w.when}</span></Show>]];
         return (
           <tr data-settings-profile={w.name} class="border-b last:border-b-0 max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:py-2">
             <For each={cells}>{([label, cell]) => (
@@ -118,7 +118,7 @@ function Doc(props) {
         <Fields>
           <Field name="provider" label={tr("Provider")}><Show when={on()} fallback={<Unset>{tr("Off")}</Unset>}><Code>{s().provider}</Code><Show when={PROVIDER_LABEL[s().provider] && PROVIDER_LABEL[s().provider] !== s().provider}>{" "}<span class="text-[12px] text-ink-3">{PROVIDER_LABEL[s().provider]}</span></Show></Show></Field>
           <Show when={on()}>
-            <Field name="model" label={tr("Model")}><Value value={d().model ?? s().model} unset="Default" /></Field>
+            <Field name="model" label={tr("Model")}><Value value={d().model ?? s().model} unset={tr("Default")} /></Field>
             <Field name="base_url" label={tr("Base URL")}><Value value={d().base_url ?? s().base_url} unset="Unset" /></Field>
             <Field name="api_format" label={tr("Format")}><Value value={d().api_format ?? s().api_format} unset="From the URL" /></Field>
             <Field name="key" label={tr("API key")}><Show when={s().keyEnv} fallback={<Unset>{tr("None needed")}</Unset>}><Code>{s().keyEnv}</Code>{" "}<span class="text-[12px] text-ink-3">{s().keySet ? tr("set in the server's environment") : optional() ? tr("not set, optional") : tr("not set")}</span></Show></Field>

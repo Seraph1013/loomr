@@ -15,14 +15,15 @@ export function gateOf(screen, { reported = false } = {}) {
   return null;
 }
 
-export const GATE_SHORT = { trust: "Waiting for trust", login: "Waiting for sign-in", setup: "Waiting for setup", hooks: "Waiting for trust", permission: "Waiting for permission" };
-export const GATE_TITLE = { trust: "{0} is waiting for you to trust this folder", login: "{0} is waiting for you to sign in", setup: "{0} is still in its first-run setup", hooks: "{0} is asking about its hooks", permission: "{0} is asking for permission" };
+export const GATE_SHORT = { trust: "Waiting for trust", login: "Waiting for sign-in", setup: "Waiting for setup", hooks: "Waiting for trust", permission: "Waiting for permission", error: "Terminal error" };
+export const GATE_TITLE = { trust: "{0} is waiting for you to trust this folder", login: "{0} is waiting for you to sign in", setup: "{0} is still in its first-run setup", hooks: "{0} is asking about its hooks", permission: "{0} is asking for permission", error: "{0} stopped on an error" };
 export const GATE_SAY = {
   trust: "It will not start until you answer. Open the terminal and choose there: trusting lets it read and run what is in this folder.",
   login: "Open the terminal and follow the sign-in steps there. Loomr does not see your password.",
   setup: "Open the terminal and finish the setup there.",
   hooks: "Open the terminal and answer there. Without the hooks, nothing stops this Lead from editing code.",
   permission: "Open the terminal and answer there.",
+  error: "Open the terminal to read what went wrong, then ask it to go on or have the Lead dispatch it again.",
 };
 
 const AGENT_NAMES = { claude: "claude", "claude-code": "claude", codex: "codex", agy: "agy", antigravity: "agy", pi: "pi" };

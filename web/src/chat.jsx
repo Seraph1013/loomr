@@ -605,7 +605,7 @@ export function Chat(props) {
     if (stale()) return ORCH_STALE;
     const st = leadState({ mode: mode(), status: orch.status, waiting: chat.waiting, link: chat.link }), working = st.tone === "working";
     const at = mode() === "loading" ? "connecting" : chat.link, joining = !herdr() && !working && at === "connecting";
-    return [cn(LED_COLOR[st.tone], (working || joining) && "pulse"), herdr() ? st.label : working ? tr("Thinking") : LINK_WORD[at] ?? LINK_WORD.idle];
+    return [cn(LED_COLOR[st.tone], (working || joining) && "pulse"), herdr() ? tr(st.label) : working ? tr("Thinking") : LINK_WORD[at] ?? LINK_WORD.idle];
   });
   const note = () => (herdr() ? orchNote(orch, rows().length) : mode() === "local" ? chat.note : "");
   const canAttach = () => herdr() && Boolean(chat.repo);
