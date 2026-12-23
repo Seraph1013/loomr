@@ -4,6 +4,7 @@ import { props, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
 import { setting, setSetting, loadConfig, configBad, configPath } from "./config.js";
 import { icon, settingsClosed } from "./state.js";
+import { CustomPart } from "./customize.js";
 
 export const SETTINGS = [
   { key: "orchestrator_mode", title: "Quiet Lead chat", choices: [[true, "On", "on"], [false, "Off", "off"]],
@@ -25,6 +26,7 @@ const picks = (e) => e?.key === "enter" || e?.key === "space" || e?.key === " ";
 export class SettingsView {
   constructor(cx) {
     this.overlay = props()?.overlay ?? null;
+    this.custom = new CustomPart(cx);
     cx?.spawn?.(async (cx) => { await loadConfig(); cx.notify(); });
   }
 
@@ -79,6 +81,7 @@ export class SettingsView {
       body.child(heading(h));
       for (const k of keys) body.child(row(SETTINGS.find((x) => x.key === k)));
     }
+    body.child(this.custom.view(t));
     return v_flex().id("settings-root").size_full().overflow_y_scrollbar().px(24).pb(8).child(body);
   }
 }
