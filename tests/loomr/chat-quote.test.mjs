@@ -1,3 +1,4 @@
+import { ACTIONS, PLACES } from "../../core/custom.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -224,9 +225,10 @@ test("an old Quote ask (kept over a restart) is dropped", () => {
 });
 
 test("Quote copy is English only, like the rest of the mod", () => {
+  const names = new Set([...Object.keys(ACTIONS), ...Object.entries(PLACES).flatMap(([k, p]) => [k, ...p.list])]);
   for (const f of ["core/herd.js", "mods/loomr/composer.js", "mods/loomr/chat.js", "mods/loomr/menu.js"]) {
     const src = readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
-    assert.doesNotMatch(src, /\p{Script=Han}/u, f);
+    assert.doesNotMatch(src.replace(/"([^"\n]*)"/g, (all, s) => (names.has(s) ? "" : all)), /\p{Script=Han}/u, f);
   }
   const cx = fakeCx(); const c = new Composer(cx);
   c.box(fake.agents[0]); c.setQuote("t1", { anchor: "Rollout plan", ts: TS }, cx);

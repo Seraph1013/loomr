@@ -1,11 +1,10 @@
 import { InputState, Input } from "gpui-base";
 import { shared, fonts } from "herdr";
 import { div, h_flex, v_flex } from "./ui.js";
-import { PLACES } from "./core/custom.js";
+import { PLACES, ACCENTS } from "./core/custom.js";
 import { custom, customErrors, errorLine, KEY_CUSTOM, setItem, restoreDefaults, useExample, openUserFile, userFile } from "./custom.js";
 import { spec } from "./buttons.js";
 
-const ACCENTS = [["默认", null], ["墨绿", "#2f6f5e"], ["蓝", "#2f6fdb"], ["紫", "#7a5af0"], ["橙", "#c2571a"], ["红", "#c8324a"]];
 const FONTS = ["Geist", "Microsoft YaHei UI", "Segoe UI", "DengXian", "PingFang SC", "Helvetica Neue"];
 const EXAMPLES = [["upstream", "上游原样"], ["compact", "紧凑"], ["green-panel", "灰绿右栏"]];
 const SHORT = { "侧栏顶部": "侧栏顶部", "侧栏上方": "侧栏上方", "工作区标题": "工作区标题", "侧栏下方": "侧栏下方", "输入框": "输入框", "右栏页签": "右栏页签", "右栏卡片": "右栏卡片", "消息悬停": "消息悬停", "消息菜单": "消息菜单" };
@@ -14,7 +13,7 @@ const rawAt = (path) => path.reduce((v, k) => v?.[k], shared(KEY_CUSTOM)?.good ?
 export class CustomPart {
   constructor(_cx) {
     this.sure = null; this.note = null;
-    this.hex = InputState.new({ placeholder: "#2f6f5e" });
+    this.hex = InputState.new({ placeholder: ACCENTS[1][1] });
     this.hex.on("submit", (_e, cx) => this.typed(cx));
   }
 
@@ -27,7 +26,7 @@ export class CustomPart {
   }
   typed(cx) {
     const v = this.hex.value().trim();
-    if (!/^#[0-9a-f]{6}$/i.test(v)) { this.note = `「${v}」不是颜色。写 # 加 6 位数字或 a-f 字母，比如 #2f6f5e。`; cx.notify(); return; }
+    if (!/^#[0-9a-f]{6}$/i.test(v)) { this.note = `「${v}」不是颜色。写 # 加 6 位数字或 a-f 字母，比如 ${ACCENTS[1][1]}。`; cx.notify(); return; }
     this.set(["外观", "强调色"], v, cx);
   }
   twice(key, run, cx) {
@@ -59,7 +58,7 @@ export class CustomPart {
       else {
         await setItem(["布局", "右栏", "显示"], undefined);
         await setItem(["布局", "右栏", "位置"], to === "下边" ? "下边" : undefined);
-        if (to !== "下边") await setItem(["布局", "顺序"], to === "左" ? ["右栏", "对话", "侧栏"] : undefined);
+        if (to !== "下边") await setItem(["布局", "顺序"], to === "左" ? ["侧栏", "右栏", "对话"] : undefined);
       }
       cx.notify();
     });
@@ -78,10 +77,9 @@ export class CustomPart {
     });
     return v_flex().w_full()
       .child(div().pt(18).pb(2).text_size(11.5).text_color(t.muted).child("定制"))
-      .when(off, (el) => el.child(v_flex().id("cus-errors").w_full().my(8).p(12).gap(6).rounded(10).bg(t.raised).border(1).border_color(t.blocked).text_size(12.5).text_color(t.foreground)
+      .when(off, (el) => el.child(v_flex().id("cus-errors").w_full().my(8).p(12).gap(6).rounded(10).bg(t.raised).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
         .child(div().font_semibold().child(`定制文件有 ${errors.length} 处错，正在用上一份有效的设置`))
         .children(errors.slice(0, 8).map((e, i) => div().id(`cus-error-${i}`).w_full().whitespace_normal().child(`${i + 1}. ${errorLine(e)}`)))))
-      .when(Boolean(this.note), (el) => el.child(div().id("cus-note").w_full().py(6).whitespace_normal().text_size(12.5).text_color(t.foreground).child(this.note)))
       .child(row("cus-accent", "强调色", "发送按钮、Lead 标记、选中标记的颜色，明暗一起改", [
         ...ACCENTS.map(([name, hex]) => pill(`cus-accent-${name}`, h_flex().gap(6).items_center().when(Boolean(hex), (el) => el.child(div().size(10).rounded(5).bg(hex ?? t.accent))).child(name), accent === hex, (cx) => this.set(["外观", "强调色"], hex ?? undefined, cx))),
         div().id("cus-accent-typed").w(110).flex_none().rounded(13).px(10).bg(t.raised).child(Input.new(this.hex).h(26).bg("#00000000").border_0().text_size(12.5).text_color(t.foreground)),
@@ -100,7 +98,7 @@ export class CustomPart {
       .child(row("cus-examples", "现成的样子", "会换掉整个文件，先备份你原来的", EXAMPLES.map(([id, name]) => pill(`cus-ex-${id}`, this.sure === id ? `再点一次换成「${name}」` : name, this.sure === id, (cx) => this.twice(id, () => useExample(id), cx)))))
       .child(row("cus-file", "定制文件", userFile(), [
         div().id("cus-open").h(26).px(11).flex().items_center().rounded(13).bg(t.raised).text_size(12.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.spawn(() => openUserFile())).child("打开文件"),
-        div().id("cus-reset").h(26).px(11).flex().items_center().rounded(13).bg(t.raised).text_size(12.5).text_color(this.sure === "reset" ? t.blocked : t.foreground).hover((s) => s.bg(t.hover))
+        div().id("cus-reset").h(26).px(11).flex().items_center().rounded(13).bg(t.raised).text_size(12.5).text_color(t.foreground).when(this.sure === "reset", (el) => el.font_semibold()).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.twice("reset", restoreDefaults, cx)).child(this.sure === "reset" ? "再点一次恢复默认" : "恢复默认"),
       ]));
   }

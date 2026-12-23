@@ -47,8 +47,8 @@ export class SettingsView {
         .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child("Loomr Settings"))
         .child(close))
       .child(div().flex_1().min_h(0).w_full().child(this.content(t, cx)))
-      .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(11).text_color(t.dim)
-        .child(`Saved in ${configPath()}. Changes apply at once.`));
+      .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(this.custom.note ? 12.5 : 11).text_color(this.custom.note ? t.foreground : t.dim)
+        .child(this.custom.note ?? `Saved in ${configPath()}. Changes apply at once.`));
   }
 
   content(t, _cx) {

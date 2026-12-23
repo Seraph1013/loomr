@@ -18,6 +18,8 @@ export const run = (name, args) => { log.run.push([name, args]); return null; };
 export const notify = (n) => { log.notify.push(n); return null; };
 export const setAgentOrder = (list) => { log.order = list; return null; };
 export const layout = () => fake.layout;
+export const themes = () => fake.themes ?? [];
+export const fonts = () => fake.fonts ?? [];
 export const window = () => fake.window;
 export const settings = () => fake.settings;
 export const nextCommand = () => new Promise(() => {});

@@ -14,6 +14,7 @@ function find(node, id, above = null) {
 }
 export const nodeOf = (id) => find(layout(), id);
 export const panelShown = () => { const f = nodeOf("panel"); return Boolean(f) && f.node.hidden !== true; };
+export const panelAway = () => Boolean(nodeOf("panel")) && !panelShown();
 const px = (id, d) => nodeOf(id)?.node.size?.px ?? d;
 const below = () => nodeOf("panel")?.above?.type === "column";
 

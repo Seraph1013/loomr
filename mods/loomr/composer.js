@@ -486,7 +486,7 @@ export class Composer {
         .child(svg(iconPath(spec(n).icon ?? "send")).size(14));
       return round(t, n);
     };
-    return h_flex().id("box-tools").w_full().min_w(0).gap(8).items_center().children(names.slice(0, right).map(one).filter(Boolean))
+    return h_flex().gap(8).items_center().children(names.slice(0, right).map(one).filter(Boolean))
       .child(div().flex_1()).children(names.slice(right).map(one).filter(Boolean));
   }
 

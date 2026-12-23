@@ -11,7 +11,7 @@ export function machineOf(address) {
   return p.length === 2 && p[0] && p[1] ? p[0] : null;
 }
 
-const split = (node) => Boolean(node && typeof node === "object" && ((node.id === "screen" && node.type !== "stack") || (node.children ?? []).some(split)));
+const split = (node) => Boolean(node && typeof node === "object" && ((node.id === "screen" && ["row", "column"].includes(node.type)) || (node.children ?? []).some(split)));
 export const screensSplit = () => split(layout());
 export const shownScreen = () => (!screensSplit() && shared(KEY_SCREEN) === "tab" ? "tab" : "chat");
 export function showScreen(child) {

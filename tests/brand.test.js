@@ -1,3 +1,4 @@
+import { ACTIONS } from "../core/custom.js";
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +30,8 @@ test("the Herdr rail's Loomr row uses icons/loomr.svg, drawn in currentColor alo
   const svg = read("mods/loomr/icons/loomr.svg");
   expect(paths(svg)).toHaveLength(1);
   expect(svg).toContain('fill="currentColor"');
-  expect(read("mods/loomr/side.js")).toContain('row("side-loomr", "loomr", "Loomr"');
+  expect(read("mods/loomr/side.js")).toContain('"Loomr 设置": ["side-loomr", "Loomr"]');
+  expect(ACTIONS["Loomr 设置"].icon).toBe("loomr");
 });
 
 test("the README opens with the logo, and every asset is pure grey vector art", () => {

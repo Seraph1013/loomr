@@ -4,7 +4,7 @@ import { LIGHT, DARK, BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, 
 export const KEY_CUSTOM = "loomr.custom";
 export const userDir = () => `${appHome()}/loomr-user`;
 export const userFile = () => `${userDir()}/custom.json`;
-const POLL_MS = 3000;
+const POLL_MS = 2500;
 const PLAIN = resolve(null);
 
 let memo = { rev: null, cfg: PLAIN };
@@ -33,11 +33,12 @@ export async function loadCustom() {
     const r = source === null ? { value: null, errors: [] } : readCustom(source, { fonts: fontNames() });
     const good = r.errors.length ? was?.good ?? null : r.value;
     setShared(KEY_CUSTOM, { source, good, errors: r.errors, rev: `${Date.now()}-${source?.length ?? 0}` });
-    if (r.errors.length) notify({ title: "定制文件有错，先沿用上一份有效的设置", body: errorLine(r.errors[0]), level: "warning", timeout: 6000 });
+    if (r.errors.length) notify({ title: "定制文件有错，先沿用上一份有效的设置", body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
   }
   await placeLayout(custom());
 }
-export const errorLine = (e) => `${e.where}：${e.got}。可以写：${e.allow}`;
+export const errorLine = (e) => `${e.where}：${e.got}。${e.allow}`;
+export const errorShort = (e) => errorLine(e.allow.length > 60 ? { ...e, allow: `${e.allow.slice(0, 40).replace(/、[^、]*$/, "")}……完整清单在 Loomr 设置里` } : e);
 
 export async function placeLayout(cfg) {
   const shown = shared("layout");

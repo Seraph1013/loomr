@@ -25,8 +25,8 @@ import { openViewer } from "./viewer.js";
 import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./core/herd.js";
 import { sideHidden, sideButton } from "./loomr.js";
 import { pureOn } from "./leads.js";
-import { round, extras, listed, menuItems, errorNote, spec } from "./buttons.js";
-import { fit, panelShown, togglePanel } from "./fit.js";
+import { round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
+import { fit, panelAway } from "./fit.js";
 import { custom } from "./custom.js";
 import { pendingCount, pollPending } from "./pending.js";
 const { div, h_flex, v_flex } = fixed;
@@ -216,7 +216,7 @@ export class ChatView {
     this.screen = screen; this.up = up;
     if (this.helper.changed()) cx.notify();
     if (!awake) return;
-    if (!panelShown()) cx.spawn((cx) => pollPending(cx));
+    if (panelAway()) cx.spawn((cx) => pollPending(cx));
     const j = shared(KEY_JUMP);
     if (j?.at && j.at !== this.jumped) { this.jumped = j.at; if (term(j.terminal) === term(this.address)) this.pendingJump = { row: j.row, pages: 0, path: null, since: Date.now() }; }
     this.showJump(cx);
@@ -554,11 +554,11 @@ export class ChatView {
   quoteButton(t) {
     const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
     if (!b) return b;
-    const mine = extras("消息悬停");
-    const quote = listed("消息悬停", "引用") ? div().id(`quote-${id}`).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
-      .bg(t.background).text_color(t.dim).tooltip("Quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
+    const mine = extras("消息悬停"), quote = listed("消息悬停", "引用") && div().id(`quote-${id}`).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
+      .bg(t.background).text_color(t.dim).tooltip(labelOf("引用", "Quote")).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.quoteRow(id, cx))
-      .child(svg(icon("quote")).size(12)) : null;
+      .child(svg(iconPath(iconOf("引用", "quote"))).size(12));
+    if (!mine.length) return quote && quote.absolute().left(b.x).top(b.y);
     const n = mine.length + (quote ? 1 : 0);
     return h_flex().id(`hover-${id}`).absolute().left(b.x - (n - 1) * (QUOTE + 4)).top(b.y).gap(4)
       .children([...mine.map((name) => round(t, name, { size: QUOTE })), ...(quote ? [quote] : [])]);
@@ -694,15 +694,10 @@ export class ChatView {
   }
 
   topBar(t) {
-    const names = extras("对话顶部").filter((n) => n !== "右栏" || !panelShown());
+    const names = extras("对话顶部").filter((n) => n !== "右栏" || panelAway());
     if (!names.length) return null;
-    const waiting = panelShown() ? 0 : pendingCount();
-    const panel = () => h_flex().id("panel-open").h(28).px(10).gap(6).items_center().rounded(14).text_size(12.5).text_color(t.muted)
-      .tooltip(waiting ? `右栏里有 ${waiting} 件事等你决定` : "打开右栏").hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
-      .child(spec("右栏").label ?? "右栏").when(waiting > 0, (el) => el.child(div().id("panel-waiting").h(16).min_w(16).px(5).flex().items_center().justify_center().rounded(8)
-        .bg(t.blocked).text_color(t.background).text_size(11).font_weight(700).child(String(waiting))));
     return h_flex().id("chat-top").w_full().h(44).flex_none().pr(12).pl(sideHidden() ? 52 : 12).gap(4).items_center().justify_end()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panel() : round(t, n))));
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panelButton(t, pendingCount()) : round(t, n))));
   }
 
   render(cx) {

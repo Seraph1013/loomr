@@ -1,3 +1,4 @@
+import { ACTIONS, PLACES } from "../../core/custom.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -389,9 +390,11 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-kid" } }]);
 });
 
-test("zero CJK UI copy left in mods/loomr", () => {
+test("upstream's copy in mods/loomr stays English: Chinese is in the customizing files, or names an item of the person's file", () => {
+  const ours = ["buttons.js", "custom.js", "customize.js", "examples", "core"], names = new Set([...Object.keys(ACTIONS), ...Object.entries(PLACES).flatMap(([k, p]) => [k, ...p.list]), "侧栏", "对话", "外观", "对话字号"]);
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-  for (const f of walk(modDir)) assert.doesNotMatch(readFileSync(f, "utf8"), /\p{Script=Han}/u, f);
+  for (const f of walk(modDir).filter((f) => !ours.includes(f.slice(modDir.length).split(/[\\/]/).filter(Boolean)[0])))
+    assert.doesNotMatch(readFileSync(f, "utf8").replace(/"([^"\n]*)"/g, (all, s) => (names.has(s) ? "" : all)), /\p{Script=Han}/u, f);
 });
 
 test("red lines & packaging: MIT LICENSE intact, mod named loomr, dead modules gone, resources.js kept, zero legacy mod refs, herdr-app check passes", () => {

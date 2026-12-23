@@ -2,9 +2,9 @@ import { svg } from "gpui-kit";
 import { run, openOverlay, setShared, shared, notify, spaces, window } from "herdr";
 import { div, h_flex } from "./ui.js";
 import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
-import { custom, freshConfig, customErrors, errorLine } from "./custom.js";
+import { custom, freshConfig, customErrors, errorShort } from "./custom.js";
 import { showScreen, showSettings } from "./state.js";
-import { command, hooks } from "./top.js";
+import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
 
 export const KEY_FILL = "loomr.composer.fill";
@@ -64,11 +64,17 @@ export function menuItems(place, own) {
   return out;
 }
 
+export function panelButton(t, waiting) {
+  return h_flex().id("panel-open").h(28).px(10).gap(6).items_center().rounded(14).text_size(12.5).text_color(t.muted)
+    .tooltip(waiting ? `右栏里有 ${waiting} 件事等你决定` : "打开右栏").hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
+    .child(labelOf("右栏", "右栏")).when(waiting > 0, (el) => el.child(alertMark("panel", waiting, t, `${waiting} 件事等你决定`)));
+}
+
 export function errorNote(t, id) {
   const errors = customErrors();
   if (!errors.length) return null;
-  return h_flex().id(id).w_full().px(12).py(8).gap(8).items_start().rounded(10).bg(t.raised).border(1).border_color(t.blocked)
+  return h_flex().id(id).w_full().px(12).py(8).gap(8).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
     .text_size(12).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
     .child(div().size(7).mt(5).flex_none().rounded(4).bg(t.blocked))
-    .child(div().flex_1().min_w(0).whitespace_normal().child(`定制文件有 ${errors.length} 处错，正在用上一份有效的设置。${errorLine(errors[0])}`));
+    .child(div().flex_1().min_w(0).whitespace_normal().child(`定制文件有 ${errors.length} 处错，正在用上一份有效的设置。${errorShort(errors[0])}`));
 }

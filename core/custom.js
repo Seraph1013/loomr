@@ -9,6 +9,7 @@ export const DARK = Object.freeze({
   foreground: "#ececec", muted: "#a2a2a2", dim: "#757575", accent: "#ececec", working: "#a2a2a2", done: "#3fb37f", blocked: "#ec5e70",
 });
 export const CODE_FONT = "JetBrains Mono";
+export const ACCENTS = [["默认", null], ["墨绿", "#2f6f5e"], ["蓝", "#2f6fdb"], ["紫", "#7a5af0"], ["橙", "#c2571a"], ["红", "#c8324a"]];
 export const UI_SIZE = 13, CHAT_SIZE = 16;
 
 export const COLORS = Object.freeze({
@@ -121,7 +122,7 @@ export function check(value, { fonts = null } = {}) {
       const place = at.at(-1), names = buttonNames(place);
       if (!Array.isArray(v)) return bad(at, say(v), "一个用 [ ] 括起来的按钮名单");
       v.forEach((b, i) => {
-        if (!names.includes(b)) bad(at, `不认识 ${say(b)}${near(String(b), names)}`, `这些名字：${names.join("、")}`);
+        if (!names.includes(b)) bad(at, `不认识 ${say(b)}${near(String(b), names)}`, `可以写：${names.join("、")}`);
         else if (v.indexOf(b) !== i) bad(at, `「${b}」写了两遍`, "每个按钮只写一次");
       });
       for (const m of PLACES[place].must ?? []) if (!v.includes(m)) bad(at, `少了「${m}」`, `「${m}」不能隐藏，请写回名单里`);
@@ -130,7 +131,7 @@ export function check(value, { fonts = null } = {}) {
       if (!isObject(v)) return bad(at, say(v), "一对 { }，里面是「按钮名: { 名称, 图标 }」");
       const names = [...new Set([...Object.keys(ACTIONS), ...OWN])];
       for (const [k, o] of Object.entries(v)) {
-        if (!names.includes(k)) bad([...at, k], `没有叫「${k}」的按钮${near(k, names)}`, `这些名字：${names.join("、")}`);
+        if (!names.includes(k)) bad([...at, k], `没有叫「${k}」的按钮${near(k, names)}`, `可以写：${names.join("、")}`);
         else walk({ "名称": text(24), "图标": icon }, o, [...at, k]);
       }
     },
@@ -151,11 +152,11 @@ export function check(value, { fonts = null } = {}) {
   };
   function walk(spec, v, at) {
     if (typeof spec === "string") return special[spec](v, at);
-    if (typeof spec.ok === "function") { if (!spec.ok(v)) bad(at, say(v), spec.allow); return; }
+    if (typeof spec.ok === "function") { if (!spec.ok(v)) bad(at, say(v), `可以写：${spec.allow}`); return; }
     if (!isObject(v)) return bad(at, say(v), `一对 { }，里面可以写：${Object.keys(spec).join("、")}`);
     for (const [k, x] of Object.entries(v)) {
       if (Object.hasOwn(spec, k)) walk(spec[k], x, [...at, k]);
-      else bad([...at, k], `不认识「${k}」${near(k, Object.keys(spec))}`, `这里可以写：${Object.keys(spec).join("、")}`);
+      else bad([...at, k], `不认识「${k}」${near(k, Object.keys(spec))}`, `可以写：${Object.keys(spec).join("、")}`);
     }
   }
   walk(shape(fonts), value, []);
@@ -206,7 +207,7 @@ export function scaled(name, v, s) {
   if (n === null) return v;
   if (name === "text_size") return n * s.font;
   if (name === "line_height") return `${Math.round(n * s.font * s.line * 2) / 2}px`;
-  if (name.startsWith("rounded")) return n * s.radius;
+  if (name.startsWith("rounded")) return n <= 6 ? v : n * s.radius;
   if (name === "h" || name === "min_h") return n < 20 || n > 48 ? v : Math.round(n * Math.max(s.gap, s.font * 0.92));
   return n * s.gap;
 }
