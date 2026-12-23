@@ -2,9 +2,10 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, 
 import { createHash } from "node:crypto";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, parse, resolve } from "node:path";
+import { makeJob } from "./win32.js";
 
 const SE_LOGON = 0xc0000000, LOW_RID = 0x1000, MEDIUM_RID = 0x2000, STILL_ACTIVE = 259, WAIT_TIMEOUT = 258, FOREVER = 0xffffffff;
-const TOKEN_ALL = 0xf01ff, TOKEN_QUERY = 8, QUERY_LIMITED = 0x1000, KILL_ON_CLOSE = 0x2000, DIE_ON_EXCEPTION = 0x400, UI_ALL = 0xff;
+const TOKEN_ALL = 0xf01ff, TOKEN_QUERY = 8, QUERY_LIMITED = 0x1000, UI_ALL = 0xff;
 const SUSPENDED = 4, UNICODE_ENV = 0x400, EXTENDED_STARTUP = 0x80000, HANDLE_LIST = 0x20002, PERSISTENT_ACLS = 8;
 const UNCONFINED_JOB = "Local\\loomr-unconfined-workers", PROXY_TTL_MS = 10_000;
 let lib = null;
@@ -15,7 +16,7 @@ function api() {
   const { dlopen, ptr } = require("bun:ffi"), p = "ptr", h = "u64", d = "u32", i = "i32", f = (args, returns = i) => ({ args, returns });
   const k = dlopen("kernel32.dll", {
     GetCurrentProcess: f([], h), GetLastError: f([], d), CloseHandle: f([h]), OpenProcess: f([d, i, d], h), LocalFree: f([h], h), RtlMoveMemory: f([p, h, h], "void"), lstrlenW: f([h]),
-    CreateJobObjectW: f([p, p], h), OpenJobObjectW: f([d, i, p], h), SetInformationJobObject: f([h, i, p, d]), AssignProcessToJobObject: f([h, h]), IsProcessInJob: f([h, h, p]), TerminateJobObject: f([h, d]),
+    OpenJobObjectW: f([d, i, p], h), IsProcessInJob: f([h, h, p]),
     ResumeThread: f([h], d), WaitForSingleObject: f([h, d], d), GetExitCodeProcess: f([h, p]), TerminateProcess: f([h, d]), GetStdHandle: f([d], h), SetHandleInformation: f([h, d, d]), SetConsoleCtrlHandler: f([h, i]),
     InitializeProcThreadAttributeList: f([p, d, d, p]), UpdateProcThreadAttribute: f([p, d, h, p, h, p, p]), CreateProcessW: f([p, p, p, p, i, d, p, p, p, p]), GetVolumeInformationW: f([p, p, d, p, p, p, p, d]), CreateFileW: f([p, d, d, p, d, d, h], h),
   }).symbols;
@@ -53,17 +54,7 @@ function tokenInfo(token, kind) {
 
 export const capOf = (path) => { const b = createHash("sha256").update("loomr-box\0" + resolve(path).toLowerCase()).digest(); return "S-1-5-21-" + [0, 4, 8, 12].map((o) => b.readUInt32LE(o)).join("-"); };
 
-export function makeJob({ name = null, killOnClose = true, ui = 0 } = {}) {
-  const { k, ptr } = api(), job = k.CreateJobObjectW(null, name === null ? null : ptr(wide(name)));
-  must(job, "CreateJobObject");
-  const limits = Buffer.alloc(144), bars = Buffer.alloc(4);
-  limits.writeUInt32LE(killOnClose ? KILL_ON_CLOSE | DIE_ON_EXCEPTION : 0, 16); bars.writeUInt32LE(ui, 0);
-  if (killOnClose) must(k.SetInformationJobObject(job, 9, ptr(limits), limits.length), "the job limits");
-  if (ui) must(k.SetInformationJobObject(job, 4, ptr(bars), 4), "the job UI limits");
-  return { handle: job, add: (process) => must(k.AssignProcessToJobObject(job, process), "AssignProcessToJobObject"), has: (process) => { const yes = Buffer.alloc(4); return Boolean(k.IsProcessInJob(process, job, ptr(yes))) && yes.readInt32LE(0) !== 0; },
-    kill: (code = 1) => k.TerminateJobObject(job, code), close: () => k.CloseHandle(job) };
-}
-export function markUnconfined() { makeJob({ name: UNCONFINED_JOB, killOnClose: false }).add(api().k.GetCurrentProcess()); }
+export function markUnconfined() { makeJob({ name: UNCONFINED_JOB, flags: 0 }).add(api().k.GetCurrentProcess()); }
 
 function boxToken(cap) {
   const { a, k, ptr } = api(), own = held(), out = held();

@@ -1,4 +1,4 @@
-const LIMIT_KILL_ON_CLOSE = 0x2000, EXTENDED_LIMITS = 9, PROCESS_IDS = 3, QUERY = 0x1000, TERMINATE = 0x1, SYNC = 0x100000;
+const KILL_ON_CLOSE = 0x2000, DIE_ON_EXCEPTION = 0x400, EXTENDED_LIMITS = 9, UI_LIMITS = 4, PROCESS_IDS = 3, QUERY = 0x1000, TERMINATE = 0x1, SYNC = 0x100000;
 let libs = null, job = null;
 
 function api() {
@@ -8,11 +8,14 @@ function api() {
     OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" },
     CloseHandle: { args: ["u64"], returns: "i32" },
     GetCurrentProcess: { args: [], returns: "u64" },
+    GetLastError: { args: [], returns: "u32" },
     GetExitCodeProcess: { args: ["u64", "ptr"], returns: "i32" },
     TerminateProcess: { args: ["u64", "u32"], returns: "i32" },
     CreateJobObjectW: { args: ["ptr", "ptr"], returns: "u64" },
     AssignProcessToJobObject: { args: ["u64", "u64"], returns: "i32" },
     SetInformationJobObject: { args: ["u64", "i32", "ptr", "u32"], returns: "i32" },
+    IsProcessInJob: { args: ["u64", "u64", "ptr"], returns: "i32" },
+    TerminateJobObject: { args: ["u64", "u32"], returns: "i32" },
     QueryInformationJobObject: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
     GetShortPathNameW: { args: ["ptr", "ptr", "u32"], returns: "u32" },
   }).symbols;
@@ -40,34 +43,44 @@ export function exitReader(pid) {
   };
 }
 
-function limit(flags) {
-  const { k, ptr } = api(), info = Buffer.alloc(144);
-  info.writeUInt32LE(flags, 16);
-  return k.SetInformationJobObject(job, EXTENDED_LIMITS, ptr(info), info.length);
-}
-function members() {
-  const { k, ptr } = api(), list = Buffer.alloc(8 + 8 * 4096);
-  if (!k.QueryInformationJobObject(job, PROCESS_IDS, ptr(list), list.length, null)) return [];
-  return Array.from({ length: list.readUInt32LE(4) }, (_, i) => Number(list.readBigUInt64LE(8 + 8 * i)));
+export function makeJob({ name = null, flags = KILL_ON_CLOSE | DIE_ON_EXCEPTION, ui = 0 } = {}) {
+  const { k, ptr } = api(), must = (ok, what) => { if (!ok) throw new Error(what + " failed: Windows error " + k.GetLastError()); return ok; };
+  const handle = must(k.CreateJobObjectW(null, name === null ? null : ptr(Buffer.from(name + "\0", "utf16le"))), "CreateJobObject"), bars = Buffer.alloc(4);
+  const limit = (bits) => { const info = Buffer.alloc(144); info.writeUInt32LE(bits, 16); return k.SetInformationJobObject(handle, EXTENDED_LIMITS, ptr(info), info.length) !== 0; };
+  bars.writeUInt32LE(ui, 0);
+  if (flags) must(limit(flags), "the job limits");
+  if (ui) must(k.SetInformationJobObject(handle, UI_LIMITS, ptr(bars), 4), "the job UI limits");
+  return {
+    limit,
+    add: (process) => must(k.AssignProcessToJobObject(handle, process), "AssignProcessToJobObject"),
+    has: (process) => { const yes = Buffer.alloc(4); return Boolean(k.IsProcessInJob(process, handle, ptr(yes))) && yes.readInt32LE(0) !== 0; },
+    pids: () => {
+      const list = Buffer.alloc(8 + 8 * 4096);
+      if (!k.QueryInformationJobObject(handle, PROCESS_IDS, ptr(list), list.length, null)) return [];
+      return Array.from({ length: list.readUInt32LE(4) }, (_, i) => Number(list.readBigUInt64LE(8 + 8 * i)));
+    },
+    kill: (code = 1) => k.TerminateJobObject(handle, code),
+    close: () => k.CloseHandle(handle),
+  };
 }
 export function holdTree() {
   const { k } = api();
   if (!job) {
-    const made = k.CreateJobObjectW(null, null);
-    if (!made || !k.AssignProcessToJobObject(made, k.GetCurrentProcess())) { if (made) k.CloseHandle(made); return null; }
+    let made = null;
+    try { made = makeJob({ flags: 0 }); made.add(k.GetCurrentProcess()); } catch { made?.close(); return null; }
     job = made;
   }
-  if (!limit(LIMIT_KILL_ON_CLOSE)) return null;
-  const before = new Set([...members(), process.pid]);
+  if (!job.limit(KILL_ON_CLOSE)) return null;
+  const before = new Set([...job.pids(), process.pid]);
   const kill = () => {
     for (let i = 0; i < 100; i++) {
-      const left = members().filter((pid) => !before.has(pid));
+      const left = job.pids().filter((pid) => !before.has(pid));
       if (!left.length) return;
       for (const pid of left) opened(pid, TERMINATE, (h) => k.TerminateProcess(h, 1));
       Bun.sleepSync(10);
     }
   };
-  return { kill, release: () => limit(0) };
+  return { kill, release: () => job.limit(0) };
 }
 
 export function processInfo(pid) {
