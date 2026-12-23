@@ -12,8 +12,8 @@ import { strays } from "./strays.js";
 import { autoSettings } from "../cli/config.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { parseContract } from "../core/contract.js";
-import { SANDBOX_EXEC, claudeSlug, detectSandbox, outboxRoot, readOutboxMeta, writeOutboxDraft } from "../cli/confine.js";
-import { runReconcileTick, autoStatus, shipCommand, selfArgv, outputTail, closuresCommute } from "../cli/reconciler.js";
+import { SANDBOX_EXEC, claudeSlug, detectSandbox, outboxRoot, readOutboxMeta, selfArgv, writeOutboxDraft } from "../cli/confine.js";
+import { runReconcileTick, autoStatus, shipCommand, outputTail, closuresCommute } from "../cli/reconciler.js";
 import { areClosuresDisjoint } from "../cli/cache.js";
 import { foldAutoState, orthogonalBatch, planReconcile, resolvePortfolio, confirmed, energyOf } from "../core/reconciler.js";
 
@@ -56,7 +56,7 @@ function rig({ config, env = {}, repo = "app", contract = CONTRACT, base = tmpdi
   return { root, dir, file, repo, post, forge, env: full, hc, exec, git, commit, cli, tick, goal, kinds, thread, auto, deliver, ships: () => (existsSync(join(root, "ship.log")) ? readFileSync(join(root, "ship.log"), "utf8").trim().split("\n") : []), red: () => writeFileSync(join(root, "RED"), "") };
 }
 const stubHc = (root) => { mkdirSync(join(root, "bin"), { recursive: true }); writeFileSync(join(root, "bin/hc"), '#!/bin/sh\necho \'{"terminals":[]}\'\n', { mode: 0o755 }); return join(root, "bin") + ":" + process.env.PATH; };
-const agentOf = (cmd) => { const a = cmd.slice(cmd.indexOf("--") + 1), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + 1; return [a[at], a[at + 1] === "--model" ? a[at + 2] : null]; };
+const agentOf = (cmd) => { const a = cmd.slice(cmd.indexOf("--") + 1), at = a.findIndex((x) => x.startsWith("FEED_AUTHOR=")) + (process.platform === "win32" ? 2 : 1); return [a[at], a[at + 1] === "--model" ? a[at + 2] : null]; };
 
 test("L0: launch one model, prove its branch, ship it without --push, and unlock the goal that needs it", async () => {
   const r = rig();
@@ -738,7 +738,7 @@ test("a sweep hands a ship to its own process, which outlives the serve that sta
 test("the command a ship is handed to: bun with cli/main.js from source, the binary alone once compiled", () => {
   expect(selfArgv()).toEqual([process.execPath, join(import.meta.dir, "../cli/main.js")]);
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "self-"))), entry = join(dir, "entry.js"), bin = join(dir, "loomr");
-  writeFileSync(entry, "import { selfArgv } from " + JSON.stringify(join(import.meta.dir, "../cli/reconciler.js")) + ";\nconsole.log(JSON.stringify(selfArgv()));\n");
+  writeFileSync(entry, "import { selfArgv } from " + JSON.stringify(join(import.meta.dir, "../cli/confine.js")) + ";\nconsole.log(JSON.stringify(selfArgv()));\n");
   const built = Bun.spawnSync([process.execPath, "build", "--compile", "--minify", "--bytecode", entry, "--outfile", bin], { cwd: dir });
   expect([built.exitCode, built.stderr.toString()]).toEqual([0, expect.any(String)]);
   expect(JSON.parse(Bun.spawnSync([bin]).stdout.toString())).toEqual([bin]);

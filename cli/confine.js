@@ -1,5 +1,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { winboxUsable } from "./winbox.js";
+import { CD_EVAL, CD_EXEC } from "../core/contract.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec", SERVE_PORT = 4200, DRAFT_BYTES = 256 * 1024;
 export const OUTBOX_KINDS = ["progress", "evidence", "blocked", "reply"], ENGINES = ["claude", "agy", "pi", "codex"];
@@ -22,10 +24,10 @@ export function isPrivateClone(dir) {
 const onPath = (name, env, exists) => (env.PATH ?? "").split(":").filter(Boolean).map((d) => join(d, name)).find(exists) ?? null;
 let seatbeltApplies = null;
 const seatbeltUsable = () => (seatbeltApplies ??= Bun.spawnSync([SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"]).exitCode === 0);
-export function detectSandbox(env = process.env, { platform = process.platform, exists = existsSync, usable = seatbeltUsable } = {}) {
+export function detectSandbox(env = process.env, { platform = process.platform, exists = existsSync, usable = platform === "win32" ? winboxUsable : seatbeltUsable } = {}) {
   if (platform === "darwin") return exists(SANDBOX_EXEC) && usable() ? "sandbox-exec" : null;
   if (platform === "linux") return onPath("bwrap", env, exists) ? "bwrap" : null;
-  return null;
+  return platform === "win32" && usable() ? "winbox" : null;
 }
 
 export function realPath(p) {
@@ -110,16 +112,44 @@ export function bwrapArgv({ bwrap, argv, workspace, tmp, outbox = null, engine =
     ...scrubbedEnv(engine).flatMap((k) => ["--unsetenv", k]), "--setenv", "TMPDIR", tmp, ...(outbox ? ["--setenv", "LOOMR_OUTBOX", outbox] : []), "--", ...argv];
 }
 
+export const selfArgv = () => [process.execPath, ...(/^(\/\$bunfs\/|[A-Z]:[\\/]~BUN[\\/])/i.test(Bun.main) ? [] : [join(import.meta.dir, "main.js")])];
+function plainArgv(argv) {
+  const sets = {}, unsets = [];
+  let i = 0, cwd = null;
+  if (argv[0] === "env") for (i = 1; i < argv.length; i++) {
+    if (argv[i] === "-u") unsets.push(argv[++i]);
+    else if (/^[A-Za-z_]\w*=/.test(argv[i])) sets[argv[i].slice(0, argv[i].indexOf("="))] = argv[i].slice(argv[i].indexOf("=") + 1);
+    else break;
+  }
+  let rest = argv.slice(i);
+  if (rest[0] === "sh" && rest[1] === "-c") {
+    if (rest[2] === CD_EXEC || rest[2] === CD_EVAL) cwd = resolve(rest[3]);
+    rest = rest[2] === CD_EXEC ? rest.slice(4) : ["cmd.exe", "/d", "/s", "/c", rest[2] === CD_EVAL ? rest[4] : rest[2]];
+  }
+  return { rest, opts: [...unsets.flatMap((k) => ["--unset", k]), ...Object.entries(sets).flatMap(([k, v]) => ["--set", k + "=" + v])], cwd };
+}
+export function unconfinedArgv(argv, cwd, platform = process.platform) {
+  if (platform !== "win32") return argv;
+  const p = plainArgv(argv);
+  return [...selfArgv(), "confine", "--off", "--cwd", p.cwd ?? cwd, ...p.opts, "--", ...p.rest];
+}
+export const workerHome = (feedFile, slug) => join(dirname(resolve(feedFile)), "workers", slug, "home");
+
 const getconf = (name) => { const r = Bun.spawnSync(["getconf", name]); return r.exitCode === 0 ? String(r.stdout).trim() || null : null; };
 function gitDirOf(workspace) {
   const text = readFileSync(join(workspace, ".git"), "utf8"), m = /^gitdir: (.+)$/m.exec(text);
   if (!m) throw new Error(workspace + "/.git names no gitdir: worktree mode needs a linked worktree");
   return realPath(resolve(workspace, m[1].trim()));
 }
-export function confineArgv({ argv, workspace, tmp, outbox = null, engine = null, denyPorts = [SERVE_PORT], env = process.env, mode = "clone", commonDir = null, branch = null, sandbox = detectSandbox(env), darwinTemp, darwinCache, uid = process.getuid?.() ?? 0 }) {
+export function confineArgv({ argv, workspace, tmp, outbox = null, engine = null, denyPorts = [SERVE_PORT], env = process.env, mode = "clone", commonDir = null, branch = null, sandbox = detectSandbox(env), stateHome = null, darwinTemp, darwinCache, uid = process.getuid?.() ?? 0 }) {
   if (!Array.isArray(argv) || !argv.length || !argv.every(isText)) throw new Error("argv must be a non-empty string[]");
-  if (!sandbox) throw new Error("no OS sandbox here: need " + SANDBOX_EXEC + " (macOS) or bwrap on PATH (Linux)");
+  if (!sandbox) throw new Error("no OS sandbox here: need " + SANDBOX_EXEC + " (macOS), bwrap on PATH (Linux) or the write sandbox of loomr confine (Windows)");
   if (!isText(workspace) || !isText(tmp)) throw new Error("workspace and tmp are required");
+  if (sandbox === "winbox") {
+    if (mode !== "clone") throw new Error("the Windows sandbox confines a private clone only");
+    const p = plainArgv(argv), at = realPath(workspace);
+    return { argv: [...selfArgv(), "confine", "--ws", at, "--tmp", realPath(tmp), ...(outbox ? ["--outbox", realPath(outbox)] : []), ...(stateHome ? ["--home", stateHome] : []), ...(engine ? ["--engine", engine] : []), "--cwd", p.cwd ?? at, ...p.opts, "--", ...p.rest], profile: null, params: {} };
+  }
   const home = realPath(env.HOME ?? "/"), ws = realPath(workspace), tp = realPath(tmp), ob = outbox ? realPath(outbox) : null;
   const vars = ["TMPDIR=" + tp + "/", ...(ob ? ["LOOMR_OUTBOX=" + ob] : [])];
   if (sandbox === "bwrap") return { argv: bwrapArgv({ bwrap: onPath("bwrap", env, existsSync), argv, workspace: ws, tmp: tp, outbox: ob, engine, denyPorts, home, mode }), profile: null, params: {} };
@@ -131,13 +161,14 @@ export function confineArgv({ argv, workspace, tmp, outbox = null, engine = null
 }
 
 export const outboxRoot = (feedFile) => join(dirname(resolve(feedFile)), "outbox");
+const META_EXTRA = ["clone", "origin", "branch", "base"];
 const metaPath = (root, attemptId) => join(root, attemptId + ".meta.json");
 
 function checkMeta(meta) {
   if (meta === null || typeof meta !== "object" || Array.isArray(meta)) throw new Error("outbox meta must be an object");
   for (const k of META_KEYS) if (!isText(meta[k])) throw new Error("outbox meta needs " + k);
   if (meta.role !== undefined && meta.role !== "worker") throw new Error("an outbox belongs to a worker, not " + JSON.stringify(meta.role));
-  return { thread: meta.thread, attempt: meta.attempt, author: meta.author, repo: meta.repo, role: "worker" };
+  return { thread: meta.thread, attempt: meta.attempt, author: meta.author, repo: meta.repo, role: "worker", ...Object.fromEntries(META_EXTRA.filter((k) => isText(meta[k])).map((k) => [k, meta[k]])) };
 }
 
 export function prepareOutbox(root, attemptId, meta) {
@@ -173,7 +204,7 @@ function readDraft(path) {
   if (st.nlink !== 1) return { why: "hard link" };
   if (st.size > DRAFT_BYTES) return { why: "over " + DRAFT_BYTES + " bytes" };
   let fd;
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  try { fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); }
   catch (e) { return { why: "cannot open (" + e.code + ")" }; }
   try {
     const f = fstatSync(fd);
@@ -216,7 +247,7 @@ export async function drainOutbox(root, { append }) {
       let ev;
       try { const got = readDraft(file); ev = got.why ? got : eventOf(got.text, meta, f); } catch (e) { ev = { why: "cannot read (" + why(e) + ")" }; }
       if (ev.why) { out.refused.push({ file, why: ev.why }); remove(file); continue; }
-      try { out.drained.push({ file, event: await append(ev.fields) }); }
+      try { out.drained.push({ file, event: await append(ev.fields, meta) }); }
       catch (e) { if (typeof e?.code === "string") throw e; out.refused.push({ file, why: String(e?.message ?? e) }); }
       remove(file);
     }

@@ -23,6 +23,7 @@ import { VERSION } from "./update.js";
 import { firstLine, isPending, isSettled, byActivity, compactThread, streamCards } from "../core/view.js";
 import PAGE from "../web/dist/index.html" with { type: "text" };
 import { homeOf } from "./db.js";
+import { peerTrust } from "./winbox.js";
 
 const BUILD_ID = Bun.hash(PAGE).toString(36);
 export const LIVE_HEAD = typeof __LOOMR_HEAD__ === "string" && __LOOMR_HEAD__ ? __LOOMR_HEAD__ : null;
@@ -696,7 +697,7 @@ export const serve = ({ host = "127.0.0.1", port = 4200, env = process.env, exec
   openDb(file);
   chat ??= defaultChat(file, env, exec);
   const loops = startLoops({ ...loopOptions, file, env, exec, chat, liveHead });
-  const handle = handler({ env, exec, chat, stateTickMs, stateStampMs, buildId, liveHead, update: loops.update }), server = Bun.serve({ hostname: host, port, idleTimeout: 0, fetch: handle }), stop = server.stop.bind(server);
+  const handle = handler({ env, exec, chat, stateTickMs, stateStampMs, buildId, liveHead, update: loops.update }), server = Bun.serve({ hostname: host, port, idleTimeout: 0, fetch: (req, from) => { const who = peerTrust(from.requestIP(req), from.port, env); return who.ok ? handle(req) : bad(403, "refused: " + who.why); } }), stop = server.stop.bind(server);
   const quit = (_, number) => { try { server.stop(true); } finally { process.exit(128 + number); } }, signals = (act) => { for (const signal of ["SIGINT", "SIGTERM"]) process[act](signal, quit); };
   try { writeServePid(file); } catch {}
   signals("on");

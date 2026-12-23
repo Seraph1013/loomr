@@ -55,7 +55,8 @@ export function parseContract(value) {
   return { ok: true, contract: { version: 1, critical: [...new Set([...critical.paths, CONTRACT_PATH])], check: c.check, deliver: c.deliver, probe: isText(c.probe) ? c.probe : null, observe: isText(c.observe) ? c.observe : null, require_setpoint: Boolean(c.require_setpoint), observe_fanin: Boolean(c.observe_fanin), observe_paths: observed.paths } };
 }
 
+export const CD_EVAL = 'cd "$0" || exit 1; eval "$1"', CD_EXEC = 'cd "$0" || exit 1; exec "$@"';
 export function contractCommand(dir, command, vars = {}) {
   const all = Object.entries(vars);
-  return ["env", ...all.filter(([, v]) => v === null).flatMap(([k]) => ["-u", k]), ...all.filter(([, v]) => v !== null).map(([k, v]) => k + "=" + v), "sh", "-c", 'cd "$0" || exit 1; eval "$1"', dir, command];
+  return ["env", ...all.filter(([, v]) => v === null).flatMap(([k]) => ["-u", k]), ...all.filter(([, v]) => v !== null).map(([k, v]) => k + "=" + v), "sh", "-c", CD_EVAL, dir, command];
 }

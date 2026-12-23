@@ -41,14 +41,15 @@ async function feedRig() {
   return { dir, file, root, box, events, append };
 }
 
-test("detectSandbox: sandbox-exec on macOS when it exists, bwrap on Linux when it is on PATH, else null", () => {
+test("detectSandbox: sandbox-exec on macOS when it exists, bwrap on Linux when it is on PATH, the write sandbox on Windows when its self-test passes, else null", () => {
   const has = (...p) => (q) => p.includes(q);
   expect(detectSandbox({}, { platform: "darwin", exists: has("/usr/bin/sandbox-exec"), usable: () => true })).toBe("sandbox-exec");
   expect(detectSandbox({}, { platform: "darwin", exists: has("/usr/bin/sandbox-exec"), usable: () => false })).toBe(null);
   expect(detectSandbox({}, { platform: "darwin", exists: has(), usable: () => true })).toBe(null);
   expect(detectSandbox({ PATH: "/bin:/opt/bw/bin" }, { platform: "linux", exists: has("/opt/bw/bin/bwrap") })).toBe("bwrap");
   expect(detectSandbox({ PATH: "/bin" }, { platform: "linux", exists: has("/opt/bw/bin/bwrap") })).toBe(null);
-  expect(detectSandbox({ PATH: "/bin" }, { platform: "win32", exists: () => true })).toBe(null);
+  expect(detectSandbox({ PATH: "/bin" }, { platform: "win32", usable: () => false })).toBe(null);
+  expect(detectSandbox({ PATH: "/bin" }, { platform: "win32", usable: () => true })).toBe("winbox");
 });
 
 const BASE = { workspace: "/w/ws", tmp: "/w/tmp", home: "/Users/u", uid: 501, darwinTemp: "/private/var/folders/x/T", darwinCache: "/private/var/folders/x/C" };

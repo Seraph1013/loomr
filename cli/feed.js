@@ -1,5 +1,5 @@
 import { statSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { armWatchdog, serveAlive } from "./notify-queue.js";
 import { isOrchestrator } from "./registry.js";
@@ -14,6 +14,7 @@ import { CONTRACT_PATH, matchesCritical, setpointTrigger } from "../core/contrac
 import { decisionOf } from "./config.js";
 import { callerOf, appendAs, liveTerminals, liveThreads, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
 import { homeOf } from "./db.js";
+import { selfConfined } from "./winbox.js";
 
 export const SHOW_TAIL = 3, LS_DEFAULT_LIMIT = 30;
 const writtenLine = (event, duplicate) => `${duplicate ? "dup " : "ok "}${event.id} ${event.thread ?? event.repo}\n`;
@@ -27,7 +28,7 @@ export function workerClockLine(t, now = Date.now(), prevUpdated = t?.updated) {
 const verifyTag = ({ thread, verify: v }) => (v && (!v.thread || v.thread === thread) ? `v:${shortHead(v.head)}${v.exit === 0 ? "✓" : "✗"}` : null);
 const needsTag = (t) => t.needs.length && "needs:" + t.needs.map((k) => k + (k in t.needs_retired ? "⊘" + (t.needs_retired[k] ? "→" + t.needs_retired[k] : "") : t.needs_open.includes(k) ? "✗" : "✓")).join(",");
 export const formatLsLine = (t, now = Date.now()) => [
-  t.thread, t.status, t.repo, t.parent_thread && "^" + t.parent_thread, needsTag(t),
+  t.thread, t.status, t.unconfined && isLive(t) && "UNCONFINED", t.repo, t.parent_thread && "^" + t.parent_thread, needsTag(t),
   t.terminal && FILTERS.open(t) && !isLive(t) && "@" + t.terminal,
   verifyTag(t), relTime(t.updated, now), clip(t.title ?? "(no intent)", 40), t.blocked_kind && "⟂ " + clip(t.blocked_reason, 36),
 ].filter(Boolean).join(" ");
@@ -118,7 +119,7 @@ export const USAGE = [
   "loomr --version|-v | update [--json]   --version prints the version (package.json), and a second line when the last check found a newer release; it never goes online. update asks GitHub for the latest release now and caches it for 24h, which loomr serve also refreshes in the background and shows on the web page. Upgrade: git pull && ./install.sh, then restart loomr serve. LOOMR_NO_UPDATE_CHECK=1 turns every check off",
   "loomr migrate [--from <dir|jsonl>] [--to <db>] [--allow-skip-bad] [--json] | migrate --rollback <backupDir> [--json]   move a feed-v2.jsonl store (blobs/ and the JSON files beside it) into one SQLite loomr.db, once, with loomr serve stopped. It builds and checks a staging copy, swaps it in, then moves every old file into <dir>/backup-pre-sqlite-<time> with a MANIFEST.json; any failure leaves the old store as it was. Defaults: --from is the directory of FEED_FILE, --to is loomr.db in it. An unreadable feed line, a damaged blob or a damaged JSON file refuses the migration and is named; --allow-skip-bad drops them, and the manifest lists each. --rollback puts every old file back byte for byte and keeps the database beside them as loomr.db.rolled-back-<time>, with whatever was written since",
   "loomr send <terminal> [--runtime auto|hc|rex] [--raw] [--rethink <reason>] <text>|- | serve [--host 127.0.0.1] [--port 4200] | guard [on|off|status|install|uninstall [--dry-run]|check [--agent agy|codex|pi]|stop [--agent agy]|brief]",
-  "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, LOOMR_OUTBOX (a confined worker's outbox dir: reply writes a draft there, posted within 2s by serve or by the next auto tick), LOOMR_NO_SANDBOX=1 (run --launch workers unconfined), REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT, LOOMR_LEAD_MODEL, LOOMR_WORKER_AGENT, LOOMR_WORKER_MODEL, LOOMR_CONFIG (config file, ~/.config/loomr/config.json), LOOMR_DECISION_PROVIDER (gemini-decision-2|off), GEMINI_API_KEY, GEMINI_BASE_URL",
+  "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, LOOMR_OUTBOX (a confined worker's outbox dir: reply writes a draft there, posted within 2s by serve or by the next auto tick), LOOMR_NO_SANDBOX=1 (run --launch workers unconfined; on Windows only this or --no-sandbox does, and the ledger marks them), REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT, LOOMR_LEAD_MODEL, LOOMR_WORKER_AGENT, LOOMR_WORKER_MODEL, LOOMR_CONFIG (config file, ~/.config/loomr/config.json), LOOMR_DECISION_PROVIDER (gemini-decision-2|off), GEMINI_API_KEY, GEMINI_BASE_URL",
 ].join("\n");
 
 const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "print-cmd", "queue", "auto", "schema", "secret-stdin", "to-bot", "sandbox", "no-sandbox", "allow-skip-bad"]);
@@ -145,6 +146,7 @@ export function parseArgv(args, short = {}) {
   return { values, positionals };
 }
 
+const HOST_ONLY = new Set(["post", "apply", "dispatch", "verify", "observe", "withdraw", "supersede", "reparent", "prune", "retire", "auto", "send", "migrate", "init", "bot", "lead", "orch", "update"]);
 const textArg = async (v, stdin) => (v === "-" ? await stdin() : v ?? null);
 const parseExit = (v) => (v === undefined ? null : /^-?\d+$/.test(v) ? Number(v) : usage("--exit must be an integer"));
 const pickRuntime = (t, c) => { try { return runtimeOf(t, c ?? "auto"); } catch (e) { usage(e.message); } };
@@ -250,6 +252,10 @@ export async function run(argv, deps = {}) {
   const [command, ...rest] = argv;
   if (!command || command === "help" || command === "--help" || command === "-h") return { code: 0, out: USAGE + "\n" };
   if (command === "--version" || command === "-v") { const { cachedUpdate, versionText } = await import("./update.js"); return { code: 0, out: versionText(cachedUpdate({ file: env.FEED_FILE || DEFAULT_FILE, env })) }; }
+  if (selfConfined()) {
+    if (HOST_ONLY.has(command)) throw new Exit(1, command + " is refused in a sandbox: a confined worker reports through loomr reply and loomr submit only");
+    if ((command === "reply" || command === "submit") && !env.LOOMR_OUTBOX) throw new Exit(1, command + " is refused in a sandbox without LOOMR_OUTBOX: a confined worker never writes the ledger itself");
+  }
   if (command === "guard") return runGuard(rest, { env, stdin, now, exec });
   if (command === "decide") return runDecide(rest, { env, stdin, fetch: fetchFn });
   const cut = command === "verify" ? rest.indexOf("--") : -1, checkArgv = cut < 0 ? null : rest.slice(cut + 1);
@@ -360,7 +366,8 @@ export async function run(argv, deps = {}) {
     if (v.sandbox && v["no-sandbox"]) usage("--sandbox and --no-sandbox contradict each other");
     if (v["no-sandbox"] || (!v.sandbox && env.LOOMR_NO_SANDBOX === "1")) return null;
     const { SANDBOX_EXEC, detectSandbox } = await import("./confine.js"), found = detectSandbox(env);
-    if (found === "sandbox-exec") return found;
+    if (found === "sandbox-exec" || found === "winbox") return found;
+    if (process.platform === "win32") throw new Exit(1, "nothing was started: the Windows write sandbox failed its self-test here, and a worker runs confined or not at all. --no-sandbox (or LOOMR_NO_SANDBOX=1) starts it with no write protection");
     return v.sandbox ? usage("--sandbox confines a worktree with " + SANDBOX_EXEC + " (macOS), and this host has " + (found ?? "no usable OS sandbox")) : null;
   };
   const confineLaunch = async ({ sandbox, inner, tree, thread, slug, worker, agent, repo }) => {
@@ -371,35 +378,45 @@ export async function run(argv, deps = {}) {
     return confineArgv({ argv: inner, workspace: tree.worktree, tmp: mkdtempSync(join(tmpdir(), "loomr-" + slug + "-")), outbox, engine: v.cmd ? null : agent, denyPorts: [SERVE_PORT], env,
       mode: "worktree", commonDir: common.stdout.trim(), branch: tree.branch, sandbox }).argv;
   };
+  const boxLaunch = async ({ inner, tree, thread, slug, worker, agent, repo, origin, host }) => {
+    const [{ confineArgv, outboxRoot, prepareOutbox, workerHome }, { checkBox }, { mkdtempSync }, { tmpdir }, { join, resolve }] = await Promise.all([import("./confine.js"), import("./box.js"), import("node:fs"), import("node:os"), import("node:path")]);
+    const engine = v.cmd ? null : agent, outbox = prepareOutbox(outboxRoot(file), slug + "-launch", { thread, attempt: "launch", author: worker, repo, ...host.meta, clone: tree.worktree, origin }), tmp = mkdtempSync(join(tmpdir(), "loomr-" + slug + "-"));
+    checkBox({ dirs: [tree.worktree, tmp, outbox], engine, env: { ...env, FEED_FILE: resolve(file) } });
+    return confineArgv({ argv: inner, workspace: tree.worktree, tmp, outbox, engine, env, mode: "clone", sandbox: "winbox", stateHome: workerHome(file, slug + "-launch") }).argv;
+  };
   const launchThread = async (threadId, acceptText, picked, k = key) => {
-    const { agent, model, effort = null } = picked, sandbox = await launchSandbox();
-    const [{ AGENTS, DEFAULT_ACCEPT, slugOf, nameOf, firstPrompt, relatedThreads, recallDeadEnds, gitRoot, ensureWorktree, dropWorktree }, { resolve }] = await Promise.all([import("./launch.js"), import("node:path")]);
+    const { agent, model, effort = null } = picked, sandbox = await launchSandbox(), boxed = sandbox === "winbox", bare = !sandbox && process.platform === "win32";
+    const [{ boxNote, engineRefusal }, { isPrivateClone, unconfinedArgv }, { hostSide }] = await Promise.all([import("./box.js"), import("./confine.js"), import("./reconciler.js")]);
+    if (boxed && !v.cmd && engineRefusal(agent)) throw new Exit(1, "nothing was started: " + engineRefusal(agent));
+    const [{ AGENTS, DEFAULT_ACCEPT, slugOf, nameOf, firstPrompt, relatedThreads, recallDeadEnds, gitRoot, ensureWorktree, dropWorktree, ensureClone, dropClone }, { resolve }] = await Promise.all([import("./launch.js"), import("node:path")]);
     const runtime = (v.runtime ?? "auto") === "auto" ? (Bun.which("hc") ? "hc" : "rex") : pickRuntime("", v.runtime);
     const repo = await gitRoot(v["repo-dir"] ?? process.cwd()) ?? usage("--repo-dir is not inside a git repo: " + (v["repo-dir"] ?? process.cwd()));
     const body = acceptText || DEFAULT_ACCEPT, rt = makeRuntime(runtime, { env, exec });
     let started = null;
     const done = await claim(threadId, k, async (t, commit) => {
-      const slug = slugOf(t.thread), worker = `${agent}-${slug}`, tree = await ensureWorktree(repo, t.thread).catch((e) => { throw new Exit(1, e.message); });
+      const slug = slugOf(t.thread), worker = `${agent}-${slug}`, cloned = boxed || (bare && isPrivateClone(repo + "-" + slug));
+      const tree = await (cloned ? ensureClone(repo, t.thread).then(({ dir, branch, created }) => ({ worktree: dir, branch, created })) : ensureWorktree(repo, t.thread)).catch((e) => { throw new Exit(1, e.message); });
       let seat = null;
       try {
         const promptRelated = v.cmd ? [] : look(file, (feed) => [
           ...relatedThreads(t, feed.repoThreads(t.repo), 3, now, { includeDeadEnds: false }),
           ...recallDeadEnds(t, feed.repoDeadEndCandidates(t.repo), now),
         ]);
-        const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + t.thread, "FEED_AUTHOR=" + worker, ...(v.cmd ? ["sh", "-c", v.cmd] : AGENTS[agent](model, firstPrompt(t.thread, body, promptRelated, t.dead_ends, null, t.owns), tree.worktree, effort))];
-        const argv = sandbox ? await confineLaunch({ sandbox, inner, tree, thread: t.thread, slug, worker, agent, repo: t.repo }).catch((e) => { throw new Exit(1, "cannot confine " + t.thread + ": " + e.message); }) : inner;
+        const host = boxed ? await hostSide({ file, slug: slug + "-launch", repoDir: repo, clone: { created: tree.created, branch: tree.branch } }) : null;
+        const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + t.thread, "FEED_AUTHOR=" + worker, ...(v.cmd ? ["sh", "-c", v.cmd] : AGENTS[agent](model, [firstPrompt(t.thread, body, promptRelated, t.dead_ends, null, t.owns), ...(host ? [boxNote({ branch: tree.branch, bundle: host.bundle })] : [])].join("\n"), tree.worktree, effort))];
+        const argv = sandbox ? await (boxed ? boxLaunch({ inner, tree, thread: t.thread, slug, worker, agent, repo: t.repo, origin: repo, host }) : confineLaunch({ sandbox, inner, tree, thread: t.thread, slug, worker, agent, repo: t.repo })).catch((e) => { throw new Exit(1, "cannot confine " + t.thread + ": " + e.message); }) : unconfinedArgv(inner, tree.worktree);
         seat = await rt.launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null });
         if (!seat.ok) throw new Exit(1, `launch on ${runtime} failed: ${seat.note}`);
-        const dispatched = commit({ assignee: { worker, terminal: seat.id, runtime, worktree: tree.worktree }, body });
+        const dispatched = commit({ assignee: { worker, terminal: seat.id, runtime, worktree: tree.worktree, ...(bare ? { unconfined: true } : {}) }, body });
         if (!dispatched.duplicate) started = { id: seat.id, worktree: tree.worktree };
         return dispatched;
       } finally {
-        if (!started) { if (seat?.ok) await rt.close(seat.id); await dropWorktree(repo, tree); }
+        if (!started) { if (seat?.ok) await rt.close(seat.id); if (!cloned) await dropWorktree(repo, tree); else if (tree.created) dropClone(tree.worktree); }
       }
     });
     if (started && runtime === "hc" && env.LOOM_NO_NOTIFY !== "1")
       armWatchdog(file, { thread: done.event.thread, repo: done.event.repo, terminal: started.id, eventId: done.event.id, headAtSend: await headOf(exec, started.worktree), turnAtSend: 0, sentAt: now });
-    return started ? { code: 0, out: done.out + profileLine(picked) + routedLine(picked) + `launched ${runtime} ${started.id} in ${started.worktree}${sandbox ? " · confined by " + sandbox + ", replies post through its outbox" + (serveAlive(file) ? "" : " (serve is not running: they wait there until loomr serve or loomr auto tick drains them)") : ""}\n` } : done;
+    return started ? { code: 0, out: done.out + profileLine(picked) + routedLine(picked) + `launched ${runtime} ${started.id} in ${started.worktree}${sandbox ? " · confined by " + sandbox + ", replies post through its outbox" + (serveAlive(file) ? "" : " (serve is not running: they wait there until loomr serve or loomr auto tick drains them)") : bare ? " · NOT CONFINED: this worker can change any file you can" : ""}\n` } : done;
   };
   const reclaim = async (targets, opts = {}) => {
     const { retireOne, retireLine } = await import("./retire.js"), results = [];
@@ -574,7 +591,7 @@ export async function run(argv, deps = {}) {
     const r = await executeReply({ file, caller, thread: positionals[0], kind: v.kind, role: v.role, body, blockedKind: v["blocked-kind"] ?? null, blockedHead: blocking ? v.head ?? null : null,
       options: v.option ?? null, recommend: v.recommend ?? null, deadEnds: v["dead-end"] ?? null, evidence, forEvent: v["for-event"] ?? null, forHead: v["for-head"] ?? null,
       idempotencyKey: key, rethink, toBot: v["to-bot"] === true, env, exec, now });
-    if (r.outbox) return signed(evidence, { code: 0, out: "outbox " + r.outbox.slice(r.outbox.lastIndexOf("/") + 1, -5) + " " + r.thread + "\n" });
+    if (r.outbox) return signed(evidence, { code: 0, out: "outbox " + basename(r.outbox, ".json") + " " + r.thread + "\n" });
     const done = signed(evidence, { code: 0, out: writtenLine(r.event, r.duplicate) });
     const clock = !r.duplicate && r.thread && caller.thread === r.thread.thread ? workerClockLine(r.thread, now, r.prevUpdated) : null;
     return { ...done, out: done.out + [...r.notes, ...(clock ? [clock] : [])].map((l) => l + "\n").join(""), event: r.event, duplicate: r.duplicate, delivered: r.delivered };

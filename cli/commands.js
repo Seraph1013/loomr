@@ -3,6 +3,7 @@ import { constants as osConstants, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { SAFE_GIT, realPath } from "./confine.js";
+import { selfTrust } from "./winbox.js";
 import { loadContract } from "./contract.js";
 import { kvClaim, kvDrop, kvKeys } from "./store.js";
 import { armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
@@ -254,7 +255,8 @@ export async function executeVerify({ file, caller, key = null, thread = null, r
 }
 
 const ROLE_CHOICES = { post: ["lead", "human"], observe: ["lead", "human"], reply: ["worker", "lead", "human"], withdraw: ["lead", "human"], supersede: ["lead", "human"], reparent: ["lead", "human"] };
-export const pickRole = (cmd, role, fb) => (role === undefined || role === null ? fb : ROLE_CHOICES[cmd].includes(shownRole(role)) ? storedRole(role) : usage(`--role for ${cmd} must be ${ROLE_CHOICES[cmd].join("|")}`));
+const speaksFor = (role) => { const who = role === "human" ? selfTrust() : null; if (who?.ok === false) fail("--role human is refused: " + who.why + ", so this is not a human speaking"); return role; };
+export const pickRole = (cmd, role, fb) => (role === undefined || role === null ? fb : ROLE_CHOICES[cmd].includes(shownRole(role)) ? speaksFor(storedRole(role)) : usage(`--role for ${cmd} must be ${ROLE_CHOICES[cmd].join("|")}`));
 export const reworkGate = (events, id, rethink) => { if (rethink) return; const r = reworkRoundsOf(events, id); if (r.tripped) fail(breakerRefusal(id, r.rounds)); };
 
 export const REPLY_KINDS = ["progress", "evidence", "decision", "blocked", "reply"];

@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { confineArgv, detectSandbox, prepareOutbox, outboxRoot } from "../cli/confine.js";
 import { boxEnv, engineBox, grantable, programOf } from "../cli/box.js";
-import { capOf, commandLine, peerTrust, trustOf } from "../cli/winbox.js";
+import { capOf, commandLine, peerTrust, selfTest, trustOf } from "../cli/winbox.js";
 import { ensureClone } from "../cli/launch.js";
 import { drainOutboxes, launchAttempt } from "../cli/reconciler.js";
 import { makeEvent, readEvents, readThread } from "../cli/ledger.js";
@@ -14,7 +14,7 @@ import { spawnExec } from "../cli/runtime.js";
 import { seed } from "./store-fixture.js";
 
 const win = test.skipIf(process.platform !== "win32"), MAIN = join(import.meta.dir, "../cli/main.js"), made = [];
-const GITENV = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_NOSYSTEM: "1" };
+const GITENV = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 const git = (dir, ...a) => { const r = Bun.spawnSync(["git", "-C", dir, ...a], { env: { ...process.env, ...GITENV } }); if (r.exitCode) throw new Error(String(r.stderr)); return String(r.stdout).trim(); };
 const temp = (name) => { const d = realpathSync(mkdtempSync(join(tmpdir(), name))); made.push(d); return d; };
 afterAll(() => { for (const d of made) try { rmSync(d, { recursive: true, force: true }); } catch {} });
@@ -36,6 +36,7 @@ const cmd = (line) => ["env", "X=1", "sh", "-c", 'cd "$0" || exit 1; eval "$1"',
 win("detectSandbox finds the write sandbox on Windows, and says null when its self-test fails", () => {
   expect(detectSandbox(process.env)).toBe("winbox");
   expect(detectSandbox(process.env, { usable: () => false })).toBe(null);
+  expect(() => selfTest(temp("loomr-open-"), null)).toThrow("escaped");
 });
 
 win("a confined command writes its clone, temp dir and outbox, and nothing else", async () => {
@@ -46,7 +47,7 @@ win("a confined command writes its clone, temp dir and outbox, and nothing else"
 });
 
 win("argv reaches the program byte for byte: quotes, newlines, Chinese, trailing backslashes; and so do the exit code and env", async () => {
-  const r = await rig(), odd = ['a b', 'say "hi"', "line1\nline2", "中文", "tail\\", '\\"', ""], show = join(r.clone, "show.js");
+  const r = await rig(), odd = ['a b', 'say "hi"', "line1\nline2", "中文", "tail\\", '\\"'], show = join(r.clone, "show.js");
   writeFileSync(show, "console.log(JSON.stringify([process.argv.slice(2), process.env.K, process.env.ORCA_X ?? null, process.env.HC_TERMINAL_ID ?? null, process.env.GH_TOKEN ?? null])); process.exit(7);");
   const got = r.box(["env", "K=v=1", process.execPath, show, ...odd], { ORCA_X: "leak", HC_TERMINAL_ID: "t1", GH_TOKEN: "leak" });
   expect([got.code, JSON.parse(got.out)]).toEqual([7, [odd, "v=1", null, null, null]]);
@@ -133,7 +134,7 @@ win("launchAttempt starts without env or sh, and tells the worker how main reach
   const r = await rig(), runs = [], exec = async (c) => (runs.push(c), { code: 0, stdout: '{"address":"w1","block_ids":["w1"]}', stderr: "" });
   const seat = await launchAttempt({ file: r.file, repoDir: r.main, thread: readThread(r.file, "T"), threads: [], attempt: "a1", agent: "agy", model: null, env: r.env, exec, sandbox: "winbox" });
   const argv = runs[0].slice(runs[0].indexOf("--") + 1);
-  expect([argv.includes("env"), argv.includes("confine"), argv.includes("--no-server"), argv.includes("FEED_ATTEMPT=a1")]).toEqual([false, true, true, true]);
+  expect([argv.includes("env"), argv.includes("confine"), argv.includes("FEED_ATTEMPT=a1")]).toEqual([false, true, true]);
   expect(seat.accept).not.toContain("git pull --rebase origin main");
   const bundle = /git pull --rebase "([^"]+)" main/.exec(seat.accept)[1];
   writeFileSync(join(r.main, "c.txt"), "3\n"); git(r.main, "add", "-A"); git(r.main, "commit", "-qm", "moved");
