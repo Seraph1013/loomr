@@ -10,7 +10,7 @@
     "core/contract.js",
     "core/manifold.js",
     "cli/cache.js",
-    "cli/confine.js",
+    "cli/confine.js", "cli/box.js", "cli/winbox.js",
     "scripts/harness.sh",
     "install.sh",
     "tests/acyclic.test.js",
