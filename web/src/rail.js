@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { isPending, terminalState } from "../../core/view.js";
 import { orchAgent, repeatTags } from "./orch.js";
 
@@ -105,13 +106,13 @@ export const writeOrchMode = (store, on) => store.setItem(LEAD_MODE_KEY, on ? "o
 export function rowLabel(t, { threads = new Map(), orchs = new Set(), name = "" } = {}) {
   const engine = agentOf(t.agent) || "?", where = t.cwd ? t.address + " · " + t.cwd : t.address;
   let label, role, thread = "";
-  if (orchs.has(t.address)) [label, role] = ["Lead", "Lead"];
+  if (orchs.has(t.address)) [label, role] = [tr("Lead"), tr("Lead")];
   else if (t.thread) {
     const title = threads.get(t.thread)?.title;
-    [label, role] = [title || t.thread, "Worker"];
+    [label, role] = [title || t.thread, tr("Worker")];
     if (title && title !== t.thread) thread = t.thread;
-  } else if (SHELLS.has(t.agent)) [label, role] = ["Shell", "Shell"];
-  else [label, role] = [t.name && t.name !== t.address ? t.name : "Session", "Session"];
+  } else if (SHELLS.has(t.agent)) [label, role] = [tr("Shell"), tr("Shell")];
+  else [label, role] = [t.name && t.name !== t.address ? t.name : tr("Session"), tr("Session")];
   const meta = [label === role ? "" : role, engine, thread].filter(Boolean).join(" · ");
   return { label, meta, engine, role, tip: (name ? label + " " + name + " · " + engine : label) + " · " + where };
 }

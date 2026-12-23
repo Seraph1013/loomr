@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative as between, sep } from "node:path";
+
+const relative = (a, b) => between(a, b).split(sep).join("/");
 
 const ROOT = join(import.meta.dir, "..");
 const read = (f) => readFileSync(join(ROOT, f), "utf8");

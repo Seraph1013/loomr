@@ -46,8 +46,23 @@ export class SideView {
 
   close(_cx) { const id = props()?.overlay ?? this.peek; if (this.floating && id) peekClosed(id); }
 
-  render(_cx) {
+  render(cx) {
+    try { return this.draw(cx); }
+    catch (e) { console.log(`[loomr] sidebar: ${e?.stack ?? e}`); return this.plain(cx); }
+  }
+
+  plain(cx) {
+    const t = theme(), stop = (_e, cx) => cx.stop_propagation();
+    if (!this.retrying) { this.retrying = true; cx?.timer?.after?.(1500, (cx) => { this.retrying = false; cx.notify(); }); }
+    return v_flex().id("side-plain").size_full().px(12).py(16).gap(4).bg(t.chrome).text_size(13).text_color(t.foreground)
+      .child(div().pb(8).text_size(12).text_color(t.muted).child(tr("The full list could not be drawn. Trying again.")))
+      .children(spaces().map((s) => div().id(`plain-${s.id}`).h(30).px(10).flex().items_center().rounded(8).when(s.active, (el) => el.bg(t.selected)).hover((x) => x.bg(t.hover))
+        .on_mouse_down("left", stop).on_click(() => showSpace(s.id)).child(div().truncate().child(s.name))));
+  }
+
+  draw(cx) {
     const t = theme();
+    this.names.hear(cx);
     const stop = (_e, cx) => cx.stop_propagation();
     const row = (id, iconName, label, action, extra = null, on = false) => h_flex().id(id).h(30).px(12).gap(9).items_center().rounded(15)
       .text_size(13).text_color(t.foreground).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
@@ -56,7 +71,7 @@ export class SideView {
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(Boolean(extra), (el) => el.child(extra));
 
-    const rows2 = (place, ids) => extras(place).map((n) => row(ids[n]?.[0] ?? `side-${n}`, spec(n).icon, spec(n).label ?? ids[n]?.[1] ?? nameOf(n), (_e, cx) => cx.spawn(() => press(n))));
+    const rows2 = (place, ids) => extras(place).map((n) => row(ids[n]?.[0] ?? `side-${n}`, spec(n).icon, spec(n).label ?? ids[n]?.[1] ?? nameOf(n), (e, cx) => { const at = this.floating && e?.position ? { x: e.position.x, y: e.position.y } : null; cx.spawn(() => press(n, at)); this.leave(); }));
     const note = shownScreen() === "tab" ? errorNote(t, "side-custom-bad") : null;
     const squads = orchMode() ? orchSpaces() : null;
     const list = squads ? spaces().filter((s) => squads.has(s.id)) : spaces();

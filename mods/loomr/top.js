@@ -1,12 +1,14 @@
 import { svg } from "gpui-kit";
 import { div } from "./ui.js";
 import { layout, window, settings, run, setAgentOrder, nextCommand, shared, setShared } from "herdr";
-import { spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
+import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
 import { startCustom } from "./custom.js";
 import { toggleResources, pollResources, KEY_ON } from "./resources.js";
 import { hasCommand } from "./sidecar.js";
+import { watchStarts } from "./starts.js";
+import { onWindows } from "./desk.js";
 import { tr } from "./core/i18n.js";
 
 export const BAR_H = 0;
@@ -54,7 +56,7 @@ export function command(c) {
 export function startTop(cx, owner, view) {
   owner.seen = undefined;
   startCustom(cx);
-  cx?.timer?.every(SYNC_MS, () => syncScreen(owner));
+  cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { syncScreen(owner); if (view === "chat") watchStarts(cx); });
   cx?.spawn?.(async (cx) => {
     for (;;) {
       const c = await nextCommand();
@@ -71,7 +73,12 @@ export function startTop(cx, owner, view) {
   if (view !== "side") return;
   const badge = (cx) => { if (viewOnScreen("side") !== false && windowUp()) cx?.spawn?.((cx) => pollResources(cx)); };
   badge(cx);
-  cx?.timer?.every(SYNC_MS * 10, badge);
+  let beat = null, asked = 0;
+  cx?.timer?.every(SYNC_MS * 10, (cx) => {
+    const a = currentAgent(), now = a ? `${a.address}:${a.status}:${a.since}` : "";
+    if (onWindows() && now === beat && a?.status !== "working" && Date.now() - asked < 30_000) return;
+    beat = now; asked = Date.now(); badge(cx);
+  });
 }
 
 export function syncScreen(owner) {

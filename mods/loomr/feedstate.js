@@ -1,3 +1,6 @@
+const LOOMR_SAID = /^\s*(?:<loomr>\s*|(?=You are the (?:Loomr lead|worker for thread)\b))/;
+const fromLoomr = (l) => (l.k === "user" && l.from == null && LOOMR_SAID.test(l.text ?? "") ? { ...l, from: "Loomr", text: l.text.replace(LOOMR_SAID, "") } : l);
+
 export function emptyFeed(address) {
   return { address, rows: [], tail: [], older: [], start: null, olderStart: null, first: false,
     cursor: null, path: null, size: null, agent: null, model: null, error: null, loaded: false, win: null, gen: 0 };
@@ -21,7 +24,7 @@ export function applyOlder(state, answer, before, gen) {
   const head = answer.lines.find((l) => l.type === "older");
   if (!head || head.path !== state.path || before !== olderFrom(state)) return 0;
   const have = new Set(state.rows.map((r) => r.id));
-  const add = answer.lines.filter((l) => l.type === "row" && !have.has(l.id));
+  const add = answer.lines.filter((l) => l.type === "row" && !have.has(l.id)).map(fromLoomr);
   if (state.win) {
     state.win.rows = add.concat(state.win.rows);
     state.win.start = head.start; state.win.first = head.start === 0;
@@ -36,7 +39,7 @@ export function applyOlder(state, answer, before, gen) {
 export function openWindow(state, answer, upto, gen) {
   if (answer.error || stale(state, gen) || !state.path || state.start === null) return false;
   const head = answer.lines.find((l) => l.type === "older");
-  const rows = answer.lines.filter((l) => l.type === "row");
+  const rows = answer.lines.filter((l) => l.type === "row").map(fromLoomr);
   if (!head || head.path !== state.path || !rows.length) return false;
   state.win = { rows, start: head.start, first: head.start === 0, end: upto };
   if (upto >= state.start) joinTail(state);
@@ -54,7 +57,7 @@ export function applyNewer(state, answer, after, gen) {
   const head = answer.lines.find((l) => l.type === "newer");
   if (!head || head.path !== state.path || after !== state.win.end) return 0;
   const have = new Set(state.win.rows.map((r) => r.id));
-  const add = answer.lines.filter((l) => l.type === "row" && !have.has(l.id));
+  const add = answer.lines.filter((l) => l.type === "row" && !have.has(l.id)).map(fromLoomr);
   state.win.rows = state.win.rows.concat(add);
   state.win.end = Math.max(state.win.end, head.end);
   if (state.start !== null && state.win.end >= state.start) joinTail(state);
@@ -105,7 +108,7 @@ export function applyFeed(state, answer) {
       state.path = l.path ?? null; state.size = Number.isInteger(l.size) ? l.size : null; state.agent = l.agent ?? state.agent; state.cursor = l.cursor ?? null;
       if (l.model) state.model = l.model;
     } else if (l.type === "splice") splice = l;
-    else if (l.type === "row") rows.push(l);
+    else if (l.type === "row") rows.push(fromLoomr(l));
   }
   if (splice) {
     const at = Math.max(0, Math.min(splice.at, state.tail.length));

@@ -41,7 +41,7 @@ const nodes = (el) => { const all = []; (function walk(n) { if (!n || typeof n !
 
 test("no config.json: every setting is its default, and nothing is written", async () => {
   await loadConfig();
-  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask" });
+  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask", language: "auto" });
   for (const [k, v] of Object.entries(DEFAULTS)) assert.equal(setting(k), v, k);
   assert.equal(configBad(), false);
   assert.equal(log.writes.length, 0, "opening Flockbook never creates the file");
@@ -70,7 +70,7 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
 test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in config.json", async () => {
   file = JSON.stringify({ mine: 1 });
   await loadConfig();
-  assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
+  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
   assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);

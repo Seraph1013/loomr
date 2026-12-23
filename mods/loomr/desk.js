@@ -1,0 +1,20 @@
+import { shared, setShared, terminals, window, checking } from "herdr";
+import { bare } from "./core/herd.js";
+import { KEY_GUARDED, KEY_GATES, shareDesk } from "./core/gate.js";
+
+export { KEY_GUARDED };
+export const onWindows = () => window()?.platform === "windows";
+
+export const keepDesk = (desk) => shareDesk(desk, shared, setShared, Date.now());
+export const isMarked = (address) => Boolean(shared(KEY_GUARDED)?.ids?.includes(bare(address)));
+export function gateAt(address) {
+  const id = bare(address), g = id ? shared(KEY_GATES)?.[id] : null;
+  if (!g) return null;
+  const t = (terminals?.() ?? []).find((x) => bare(x.address) === id);
+  return checking() || !t || (t.state ?? "live") === "live" ? g : null;
+}
+
+export const KEY_STARTS = "loomr.lead.starts";
+export const starts = () => { const l = shared(KEY_STARTS); return Array.isArray(l) ? l : []; };
+export const startAt = (address) => { const id = bare(address); return id ? starts().find((s) => s.address === id) ?? null : null; };
+export const loomrBin = (home) => `${home}/.local/bin/loomr${onWindows() ? ".exe" : ""}`;

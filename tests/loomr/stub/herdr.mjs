@@ -32,6 +32,8 @@ export const hc = (args) => exec("hc", args);
 export const readTextFile = async (p) => (fake.readText ? fake.readText(p) : null);
 export const writeTextFile = async (p, text, expected) => { log.writes.push([p, text, expected]); return fake.writeText ? fake.writeText(p, text, expected) : null; };
 export const pickFolder = async () => null;
+export const pickFiles = async () => null;
+export const machines = () => fake.machines ?? [];
 export const playSound = () => null;
 export const openOverlay = (spec) => {
   log.overlays.push(spec);

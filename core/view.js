@@ -36,6 +36,14 @@ export const isStale = (t) => !t.retired && t.status === "STALE";
 export const pendingOf = (threads) => threads.filter(isPending);
 export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: String(o.label), recommended: o.recommended === true }));
 
+export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {
+  const at = new Map(threads.filter((t) => t.terminal && !t.retired).map((t) => [t.terminal, t])), out = [];
+  for (const [id, g] of Object.entries(gates)) { const t = at.get(id) ?? null; if (!t || !isPending(t)) out.push({ terminal: id, kind: g.kind, agent: g.agent ?? leads[id]?.agent ?? null, thread: t, repo: t?.repo ?? leads[id]?.repo ?? null, name: t?.title ?? leads[id]?.name ?? leads[id]?.repo ?? null }); }
+  for (const t of threads) if (t.terminal && !gates[t.terminal] && !t.retired && !isPending(t) && (t.terminal_status === "blocked" || t.terminal_status === "error")) out.push({ terminal: t.terminal, kind: "permission", agent: null, thread: t, repo: t.repo, name: t.title });
+  return out;
+};
+export const waitingIn = (threads, desk) => [...pendingOf(threads), ...stuckOf(threads, desk)];
+
 const lowKey = (s) => String(s ?? "").trim().toLowerCase();
 export function scopeRepo(space, repos = []) {
   const known = [...new Set(repos)];
@@ -78,9 +86,24 @@ export const leadState = ({ mode, status = null, waiting = false, link = "idle" 
 export const STATES = Object.freeze({
   live: Object.freeze({ label: "Live", tone: "working" }),
   unverified: Object.freeze({ label: "Unverified", tone: "unverified" }),
+  failed: Object.freeze({ label: "Failed", tone: "blocked" }),
+  gone: Object.freeze({ label: "Worker gone", tone: "blocked" }),
+  own: Object.freeze({ label: "Verified · own check", tone: "done", mark: "✓", own: true }),
   observing: Object.freeze({ label: "Observing", tone: "unverified" }),
   verified: Object.freeze({ label: "Verified", tone: "done", mark: "✓" }),
 });
+const JUDGES = new Set(["evidence", "verify", "dispatch"]);
+export function troubleOf(t, events = []) {
+  if (!t || t.retired || isWorking(t) || isVerified(t) || t.observing || isPending(t)) return null;
+  if (t.trouble) return t.trouble;
+  const last = events.findLast((e) => JUDGES.has(e.kind) && (e.kind === "dispatch" || (e.evidence && e.evidence.exit != null)));
+  const own = t.verify && t.evidence_head && (!t.verify.thread || t.verify.thread === t.thread) && t.verify.head.slice(0, 7) === t.evidence_head.slice(0, 7) ? t.verify : null;
+  if (own && own.exit !== 0 && !(last && last.ts > own.ts)) return { kind: "failed", exit: own.exit };
+  if (last && last.kind !== "dispatch" && last.evidence.exit !== 0) return { kind: "failed", exit: last.evidence.exit };
+  return t.status === "STALE" && t.terminal && !t.evidence_head ? { kind: "gone" } : null;
+}
+export const basisOf = (t, events = []) => t?.basis ?? events.findLast((e) => e.kind === "verify" && e.evidence?.exit === 0)?.evidence?.basis ?? null;
+export const unconfinedOf = (t, events = []) => t?.unconfined === true || events.findLast((e) => e.kind === "dispatch")?.assignee?.unconfined === true;
 export const isWorking = (t) => t?.terminal_status === "working";
 export const isVerified = (t) => t?.verified === true && !t.observing;
 export const threadState = (t) => (isWorking(t) ? "live" : isVerified(t) ? "verified" : "unverified");
@@ -94,7 +117,9 @@ export function taskStatus(t) {
 export function cardStatus(c, group, now) {
   const grp = group ?? c.group ?? null;
   if (grp === "snoozed" && c.snoozedUntil) return { label: snoozeLeft(c.snoozedUntil, now), tone: "offline" };
-  return taskStatus(c.thread);
+  if (c.trouble) return STATES[c.trouble.kind];
+  const st = taskStatus(c.thread);
+  return st === STATES.verified && c.basis === "own" ? STATES.own : st;
 }
 const SETTLED_RE = /^(VERIFIED|WITHDRAWN|SUPERSEDED)/;
 export function rowTerminal(t, e = null) {
@@ -108,11 +133,11 @@ export function pastWorker(t, e = null, events = []) {
   const name = t?.worker || (by ? handleOf(by) : null);
   return name && name !== "?" ? name : null;
 }
-export const COMPACT_GROUPS = new Set(["unverified", "verified", "snoozed"]);
+export const COMPACT_GROUPS = new Set(["failed", "unverified", "verified", "snoozed"]);
 export const isCompactGroup = (g) => COMPACT_GROUPS.has(g);
 export function compactRow(c, group, now) {
   const t = c.thread, grp = group ?? c.group ?? null, st = cardStatus(c, grp, now);
-  return { title: t.title ?? t.thread, label: st.label, tone: st.tone, time: grp === "snoozed" && c.snoozedUntil ? st.label : age(t.updated, now), mark: st.mark ?? null };
+  return { title: t.title ?? t.thread, label: st.label, tone: st.tone, time: grp === "snoozed" && c.snoozedUntil ? st.label : age(t.updated, now), mark: st.mark ?? null, own: st.own === true };
 }
 export const BLOCKED_TAG = Object.freeze({ awaiting_approval: "Approval", needs_input: "Needs input", observe_breaker: "Drifted twice", observe_timeout: "Observation overdue" });
 export const blockedTag = (k) => BLOCKED_TAG[k] ?? BLOCKED_TAG.needs_input;
@@ -442,6 +467,7 @@ export function compactThread(t, list = [], hit = null) {
     thread: t.thread, title: t.title, repo: t.repo, status: t.status, terminal: t.terminal, updated: t.updated, event_count: list.length || t.events || 0,
     needs: t.needs, needs_open: t.needs_open, verified: isVerified(t) || null, observing: t.observing || null, verify: isVerified(t) && t.verify ? { ts: t.verify.ts, exit: t.verify.exit } : null,
     blocked_kind: t.blocked_kind, blocked_at: t.blocked_at, blocked_options: t.blocked_options, blocked_event_id: t.blocked_event_id, blocked_head: t.blocked_head, ask: ask && present({ id: ask.id, body: ask.body ?? eventBodyText(ask), body_ref: refOf(ask) }),
+    trouble: troubleOf(t, list), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) || null,
     artifacts: artifactsOf(t, list).filter((a) => a.url !== shown).slice(0, 2).map((a) => present({ url: a.url, label: a.label || null })), past_worker: t.terminal ? null : pastWorker(t, null, list), latest, hit: compactEvent(hit),
   });
 }
@@ -451,18 +477,18 @@ export const activityMs = (t) => Math.max(parseMs(t.updated), isVerified(t) && t
 export const byActivity = (a, b) => activityMs(b) - activityMs(a) || (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0);
 
 export function deliverableGroups(threads, events, { now, snoozed = {}, query = "" }) {
-  const out = { needsYou: [], snoozed: [], live: [], unverified: [], verified: [] };
+  const out = { needsYou: [], snoozed: [], live: [], failed: [], unverified: [], verified: [] };
   for (const c of streamCards(threads, events, query)) {
     const t = c.thread, list = eventsFor(events, t.thread);
     const actMs = Math.max(activityMs(t), parseMs(c.latest?.ts));
     const snoozedUntil = snoozeUntilOf(snoozed, t.thread);
-    const base = { ...c, artifacts: artifactsOf(t, list.length || !t.latest ? list : [t.latest]), actMs, snoozedUntil: null, group: "" };
+    const base = { ...c, artifacts: artifactsOf(t, list.length || !t.latest ? list : [t.latest]), actMs, snoozedUntil: null, group: "", trouble: troubleOf(t, list), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) };
     if (isPending(t) && snoozedUntil > now) { base.snoozedUntil = snoozedUntil; base.group = "snoozed"; }
-    else base.group = isPending(t) ? "needsYou" : threadState(t);
+    else base.group = isPending(t) ? "needsYou" : base.trouble ? "failed" : threadState(t);
     out[base.group].push(base);
   }
   const newest = (a, b) => b.actMs - a.actMs || (a.thread.updated < b.thread.updated ? 1 : a.thread.updated > b.thread.updated ? -1 : 0);
-  out.unverified.sort(newest); out.verified.sort(newest);
+  out.failed.sort(newest); out.unverified.sort(newest); out.verified.sort(newest);
   out.snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil || (a.thread.updated < b.thread.updated ? 1 : a.thread.updated > b.thread.updated ? -1 : 0));
   const total = Object.values(out).reduce((n, l) => n + l.length, 0);
   return { ...out, total, query: String(query ?? "").trim() };

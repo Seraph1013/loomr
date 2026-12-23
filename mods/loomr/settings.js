@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { div, v_flex, h_flex } from "./ui.js";
 import { props, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
-import { setting, setSetting, loadConfig, configBad, configPath } from "./config.js";
+import { setting, setSetting, loadConfig, configBad } from "./config.js";
 import { icon, hint, settingsClosed } from "./state.js";
 import { useLang } from "./lang.js";
 import { loadCustom } from "./custom.js";
@@ -10,7 +10,7 @@ import { CustomPart } from "./customize.js";
 import { tr } from "./core/i18n.js";
 
 export const SETTINGS = [
-  { key: "language", title: "Language", choices: [["auto", "Follow the system", "auto"], ["zh", "中文", "zh"], ["en", "English", "en"]],
+  { key: "language", title: "Language", choices: [["auto", "Follow the system", "auto"], ["zh", "\u4e2d\u6587", "zh"], ["en", "English", "en"]],
     about: "Language of Loomr's own text. Commands, paths and what you or an agent wrote stay as they are." },
   { key: "orchestrator_mode", title: "Quiet Lead chat", choices: [[true, "On", "on"], [false, "Off", "off"]],
     about: "A Lead's chat folds background work (worker notes and tool calls) into one chip; click it to expand in place. A worker's chat always shows in full." },
@@ -26,7 +26,7 @@ export const SECTIONS = [
   { id: "general", parts: [["INTERFACE", ["language"]], ["CHAT", ["orchestrator_mode", "text_size", "status_row"]], ["OTHER MACHINES", ["remote_helper"]]] },
 ];
 
-const picks = (e) => e?.key === "enter" || e?.key === "space" || e?.key === " ";
+export const picks = (e) => e?.key === "enter" || e?.key === "space" || e?.key === " ";
 
 export class SettingsView {
   constructor(cx) {
@@ -53,7 +53,7 @@ export class SettingsView {
         .child(close))
       .child(div().flex_1().min_h(0).w_full().child(this.content(t, cx)))
       .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(this.custom.note ? 12.5 : 11).text_color(this.custom.note ? t.foreground : t.dim)
-        .child(this.custom.note ?? tr("Saved in {0}. Changes apply at once.", configPath())));
+        .child(this.custom.note ?? tr("Saved by itself. Changes apply at once.")));
   }
 
   content(t, _cx) {

@@ -1,5 +1,5 @@
 import { layout, run, shared, setShared, openOverlay, closeOverlay } from "herdr";
-import { sidebarShown, viewOnScreen, windowUp, KEY_WIN_H } from "./state.js";
+import { barTop, sidebarShown, viewOnScreen, windowUp, KEY_WIN_H } from "./state.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { custom } from "./custom.js";
 
@@ -52,5 +52,5 @@ export function togglePanel() {
   const order = custom().order, left = sidebarShown() && order.indexOf("侧栏") < order.indexOf("对话") ? shared(KEY_SIDE_W) ?? 250 : 0;
   const width = Math.min(PEEK, Math.max(260, w - GAP * 2));
   setShared(KEY_PANEL_PEEK, openOverlay({ mod: "spec01-panel", props: { skin: "linear-light", floating: true }, kind: "window", frame: "none",
-    at: { x: Math.max(GAP, left + w - width - GAP), y: 52 }, width, height: Math.max(240, h - 60) }));
+    at: { x: Math.max(GAP, left + w - width - GAP), y: 52 + barTop() }, width, height: Math.max(240, h - 60) }));
 }

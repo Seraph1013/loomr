@@ -1,9 +1,9 @@
 import { svg, image } from "gpui-kit";
 import { fixed } from "./ui.js";
 import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { run, shared, setShared, appHome, notify } from "herdr";
+import { run, shared, setShared, appHome, notify, machines, watchFolder } from "herdr";
 import { theme } from "./paper.js";
-import { currentAgent, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
+import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -23,17 +23,20 @@ import { HelperUI, isRemoteProblem } from "./helpercard.js";
 import { KEY_JUMP, KEY_INPUT_H, term } from "./resources.js";
 import { openViewer } from "./viewer.js";
 import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./core/herd.js";
-import { sideHidden, sideButton } from "./loomr.js";
+import { sideHidden, sideButton, KEY_QUOTE } from "./loomr.js";
 import { pureOn } from "./leads.js";
-import { round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
+import { KEY_FILL, round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
 import { fit, panelAway } from "./fit.js";
 import { custom } from "./custom.js";
+import { gateAt, startAt, onWindows } from "./desk.js";
+import { gateCard, failCard, engineName } from "./gatecard.js";
 import { pendingCount, pollPending } from "./pending.js";
 import { tr, trn, sayRow } from "./core/i18n.js";
 const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
 export const POLL_MS = 2000;
+const QUIET_MS = 8000, BUSY_AFTER_MS = 12_000, LOG_MS = 250, STUCK_MS = 6000;
 export const READ_MS = 15000;
 const CHECK_MS = 400;
 const AUTO_OLDER = 5, FILL_PX = 400;
@@ -59,7 +62,8 @@ export function chipIcon(symbol) {
 
 export function spaceKey(e) {
   const m = e?.modifiers ?? {};
-  if (!(m.platform || m.cmd) || !m.alt || m.shift || m.control) return null;
+  const main = onWindows() ? m.control && !m.platform : (m.platform || m.cmd) && !m.control;
+  if (!main || !m.alt || m.shift) return null;
   return e.key === "up" ? "space.prev" : e.key === "down" ? "space.next" : null;
 }
 
@@ -122,7 +126,7 @@ export class ChatView {
     this.jumped = j?.at && Date.now() - j.at < JUMP_WAIT_MS ? null : j?.at ?? null;
     if (viewOnScreen("chat") !== false && windowUp()) cx.timer.after(0, (cx) => this.poll(cx));
     cx.timer.every(CHECK_MS, (cx) => this.tick(cx));
-    cx.timer.every(FIND_KEY_MS, (cx) => this.findBar.keys(cx));
+    cx.timer.every(onWindows() ? 250 : FIND_KEY_MS, (cx) => this.findBar.keys(cx));
     cx.spawn(async () => { if (await loadTiming()) cx.timer.every(1000, () => flush()); });
   }
 
@@ -201,9 +205,37 @@ export class ChatView {
     this.scroll.scroll_to_item(i + 1, "top");
   }
 
+  pace() {
+    const a = currentAgent(), beat = a ? `${a.address}:${a.status}:${a.since}` : "", f = this.feed();
+    if (beat !== this.beat) { this.beat = beat; this.lastPoll = 0; this.composer.statusAt = 0; this.quietAt = Date.now(); }
+    if (!onWindows() || a?.status === "working" || !f?.rows.length || Date.now() - (this.quietAt ?? 0) < BUSY_AFTER_MS || this.composer.receiptsOf(this.address).length) return POLL_MS;
+    return QUIET_MS;
+  }
+
+  watchLog(cx) {
+    const f = this.feed(), path = onWindows() ? f?.path : null, dir = path ? path.replace(/[\\/][^\\/]*$/, "") : null;
+    if (!dir || this.watching === dir) return;
+    this.watching = dir;
+    cx.spawn(async (cx) => {
+      while (this.watching === dir) {
+        let ch = null;
+        try { ch = await watchFolder(dir); } catch { }
+        if (!ch?.length) { if (this.watching === dir) this.watching = null; return; }
+        const name = String(this.feed()?.path ?? "").split(/[\\/]/).pop();
+        if (ch.some((p) => String(p).endsWith(name) || String(p) === dir)) { this.quietAt = Date.now(); this.lastPoll = Math.min(this.lastPoll, Date.now() - POLL_MS + LOG_MS); }
+      }
+    });
+  }
+
+  unstick() {
+    const f = this.feed(), t = Date.now();
+    if (!f || f.loaded) { this.waitAt = null; return; }
+    this.waitAt ??= t;
+    if (t - this.waitAt > STUCK_MS && t - this.lastPoll > STUCK_MS) { this.busy = 0; this.lastPoll = 0; sidecar.forgetCommands(); }
+  }
+
   tick(cx) {
-    const a = currentAgent()?.address ?? null;
-    if (a !== this.address) { this.switchTo(a); this.lastPoll = 0; cx.notify(); }
+    this.follows(cx); this.unstick();
     if ([this.over, this.code].some((h) => h && h.off !== this.scrollY())) this.clearHover(cx);
     const placed = viewOnScreen("chat"), up = windowUp();
     const screen = placed === null ? shownScreen() : placed ? "chat" : "away";
@@ -230,7 +262,8 @@ export class ChatView {
     if (this.wantOlder) { this.wantOlder = false; cx.spawn((cx) => this.loadOlder(cx)); }
     if (this.wantNewer) { this.wantNewer = false; cx.spawn((cx) => this.loadNewer(cx)); }
     cx.spawn((cx) => this.pictures.tick(() => cx.notify()));
-    if (Date.now() - this.lastPoll >= POLL_MS) return this.poll(cx);
+    this.watchLog(cx);
+    if (Date.now() - this.lastPoll >= this.pace()) return this.poll(cx);
   }
 
   showJump(cx) {
@@ -295,6 +328,7 @@ export class ChatView {
     } finally { this.newerBusy = false; cx.notify(); }
   }
 
+  cutOf(id) { const { items, tops } = this.drawn, i = items.findIndex((it) => it.row.id === id); return i < 0 ? 0 : Math.max(0, Math.min(items[i].h - 1, Math.round(this.scrollY() - tops[i]))); }
   firstRow() { return this.shownRows()[this.rowAt(this.rangeStart ?? 0)]?.id ?? null; }
 
   async poll(cx) {
@@ -634,6 +668,8 @@ export class ChatView {
       .child(div().max_w(560).text_size(11.5).text_color(t.dim).truncate().child(err.message || ""));
   }
 
+  middle(card) { return v_flex().size_full().items_center().justify_center().px(24).child(card); }
+
   center(t, text) {
     return v_flex().size_full().items_center().justify_center().px(24).text_size(13).text_color(t.muted).child(text);
   }
@@ -701,8 +737,24 @@ export class ChatView {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panelButton(t, pendingCount()) : round(t, n))));
   }
 
+  hear(cx) {
+    const asks = [KEY_FIND, KEY_QUOTE, KEY_FILL].map((k) => shared(k)?.at ?? 0).join();
+    if (asks === this.heard) return;
+    this.heard = asks;
+    cx.timer?.after?.(0, (cx) => { this.findBar.keys(cx); this.composer.asks?.(cx); });
+  }
+
+  follows(cx) {
+    const a = currentAgent()?.address ?? null;
+    if (a === this.address) return;
+    this.switchTo(a); this.lastPoll = 0; this.busy = 0; this.waitAt = null; cx.notify?.();
+    if (a && viewOnScreen("chat") !== false && windowUp()) cx.timer?.after?.(0, (cx) => this.poll(cx));
+  }
+
   render(cx) {
     const t0 = now();
+    this.follows(cx);
+    if (onWindows()) this.hear(cx);
     try { return this.draw(cx); } finally { record("chat.render", now() - t0); }
   }
 
@@ -710,10 +762,15 @@ export class ChatView {
     const t = theme();
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
+    const tab = activeTab(), at = this.address ?? tabTerminal(tab), gate = gateAt(at), started = startAt(at);
     let main;
-    if (!f) main = this.center(t, tr("No agent to show. Start one with +."));
+    if (started?.failed) main = this.middle(failCard(t, started, tab));
+    else if (gate && !f?.rows.length) main = this.middle(gateCard(t, gate, at));
+    else if (!f && started) main = this.center(t, tr("Starting {0}…", engineName(started.agent)));
+    else if (!f && (machines?.() ?? []).some((m) => m.name === null && m.layout === "loading")) main = this.center(t, tr("Loading…"));
+    else if (!f) main = this.center(t, tr("No agent to show. Start one with +."));
     else if (f.error && !f.rows.length) main = this.problem(t, f.error);
-    else if (!f.loaded) main = this.center(t, tr("Loading…"));
+    else if (!f.loaded) main = this.center(t, this.waitAt && Date.now() - this.waitAt > STUCK_MS ? tr("Still reading this conversation. Trying again.") : tr("Loading…"));
     else if (!f.rows.length) main = this.center(t, f.path ? tr("No messages yet.") : tr("Loomr has not found this agent's log yet. A new agent writes one after its first message."));
     else main = this.list(t, f);
     if (this.rough && !this.settling) {
@@ -725,7 +782,7 @@ export class ChatView {
     const top = this.topBar(t), note = errorNote(t, "custom-bad");
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
-      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
+      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; if (this.follow) this.toNewest(); cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       .when(Boolean(top), (el) => el.child(top))
@@ -738,7 +795,7 @@ export class ChatView {
       .when(Boolean(this.helper.removeCard(t, this.refresh)), (el) => el.child(h_flex().w_full().px(16).pt(8).justify_center()
         .on_mouse_down("left", stop).child(this.helper.removeCard(t, this.refresh))))
       .when(Boolean(f) && f.error?.code !== "not-agent" && !isRemoteProblem(f.error), (el) => {
-        const card = this.cards.view(this.address, t, "chat-card");
+        const card = gate && f.rows.length && !(gate.kind === "permission" && this.cards.card(this.address)) ? gateCard(t, gate, this.address, "chat-gate") : this.cards.view(this.address, t, "chat-card");
         if (card) el.child(this.appear.wrap(h_flex().w_full().px(16).pt(8).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
         return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change(noteInputHeight).child(this.composer.render(currentAgent(), t)));
       })

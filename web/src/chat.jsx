@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, ImagePlus, MessagesSquare, Quote, RotateCw, SquarePen, X } from "./icons.jsx";
 import { Button, Dialog, Modal, ScrollArea, Select, cn } from "./ui.jsx";
@@ -16,12 +17,12 @@ import { formatQuotePayload, hhmm, messageQuote, selectionQuote } from "./quote.
 
 const AGENTS = ["claude", "agy"];
 const STOP_HOLD_MS = 8000;
-const ORCH_STALE = ["pulse", "Retrying"];
-const LINK_WORD = { open: "Connected", connecting: "Connecting", error: "Reconnecting", idle: "Offline" };
+const ORCH_STALE = ["pulse", tr("Retrying")];
+const LINK_WORD = { open: tr("Connected"), connecting: tr("Connecting"), error: tr("Reconnecting"), idle: tr("Offline") };
 const COMPOSER_MAX_PX = 132;
 
 const QuoteBtn = (props) => (
-  <button type="button" data-quote-row={props.id} aria-label="Quote this message" title="Quote · Re this message in the composer" onClick={() => props.onQuote()}
+  <button type="button" data-quote-row={props.id} aria-label={tr("Quote this message")} title={tr("Quote · Re this message in the composer")} onClick={() => props.onQuote()}
     class="absolute right-0 -bottom-5 z-10 flex size-5 cursor-pointer items-center justify-center rounded-full text-dim opacity-0 transition-opacity after:absolute after:-inset-2 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100 [@media(hover:none)]:opacity-50">
     <Quote class="size-3" />
   </button>
@@ -39,10 +40,10 @@ function QuoteChip(props) {
   return (
     <div data-quote-chip data-selected={props.quote.selected ? "true" : undefined} class="flex min-w-0 px-2.5 pt-2.5 animate-in fade-in-0 duration-150">
       <div class="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg bg-muted/80 pr-0.5 pl-2.5 text-[12px] leading-none">
-        <span class="shrink-0 font-medium text-dim">Re</span>
+        <span class="shrink-0 font-medium text-dim">{tr("Re")}</span>
         <Show when={time()}><span class="shrink-0 font-mono text-[11px] tabular-nums text-dim">{time()}</span></Show>
         <span data-quote-anchor title={props.quote.anchor} class="min-w-0 flex-1 truncate text-muted-foreground">{props.quote.anchor}</span>
-        <button type="button" aria-label="Clear quote" title="Clear quote · Esc" onClick={() => props.onClear()}
+        <button type="button" aria-label={tr("Clear quote")} title={tr("Clear quote · Esc")} onClick={() => props.onClear()}
           class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-dim transition-colors hover:bg-hover hover:text-foreground"><X class="size-3" /></button>
       </div>
     </div>
@@ -58,7 +59,7 @@ function Attachments(props) {
             <Show when={a().src}><img src={a().src} alt={a().file.name} class={cn("size-full object-cover", a().state !== "ok" && "opacity-55")} /></Show>
             <Show when={a().state === "up"}><div class="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-background/70"><div class="h-full rounded-full bg-foreground/70 transition-[width]" style={{ width: Math.round(a().pct * 100) + "%" }} /></div></Show>
             <Show when={a().state === "err"}><div class="absolute inset-0 flex items-center justify-center bg-sheet/55 text-ink"><CircleAlert class="size-4" /></div></Show>
-            <button type="button" aria-label={"Remove " + a().file.name} onClick={() => props.onRemove(a().id)}
+            <button type="button" aria-label={tr("Remove ") + a().file.name} onClick={() => props.onRemove(a().id)}
               class="absolute top-1 right-1 flex size-5 cursor-pointer items-center justify-center rounded-full bg-foreground/65 text-background transition-colors hover:bg-foreground/85"><X class="size-3" /></button>
           </div>
         )}</For>
@@ -70,14 +71,14 @@ function Attachments(props) {
 const pickImages = (list) => [...(list ?? [])].filter((f) => f && f.kind !== "string").map((f) => (typeof f.getAsFile === "function" ? f.getAsFile() : f)).filter((f) => f && /^image\//.test(f.type));
 
 const SlashMenu = (props) => (
-  <div ref={props.ref} id="slash-menu" role="listbox" aria-label="Slash commands" data-slash-menu onMouseDown={(e) => e.preventDefault()}
+  <div ref={props.ref} id="slash-menu" role="listbox" aria-label={tr("Slash commands")} data-slash-menu onMouseDown={(e) => e.preventDefault()}
     class="absolute inset-x-0 bottom-full z-40 mb-2 max-h-60 overflow-y-auto overscroll-contain rounded-2xl bg-sheet p-1 shadow-[var(--shadow-pop),0_0_0_1px_var(--hair)]">
     <For each={props.items}>{(item, i) => (
       <button type="button" role="option" tabindex="-1" id={"slash-" + i()} data-slash-item={item.name} aria-selected={i() === props.active ? "true" : "false"}
         onClick={() => props.onPick(item)} class={cn("flex min-h-11 w-full min-w-0 cursor-pointer flex-col justify-center rounded-xl px-2.5 py-1 text-left hover:bg-fill", i() === props.active && "bg-fill")}>
         <span class="flex max-w-full min-w-0 items-center gap-2">
           <span class="min-w-0 truncate font-mono text-[13px] font-[620] text-ink">/{item.name}</span>
-          <Show when={item.source === "prompt"}><span data-slash-badge class="shrink-0 rounded-full px-1.5 text-[11px] leading-[16px] font-[560] text-ink-3 shadow-[inset_0_0_0_1px_var(--hair-2)]">Prompt</span></Show>
+          <Show when={item.source === "prompt"}><span data-slash-badge class="shrink-0 rounded-full px-1.5 text-[11px] leading-[16px] font-[560] text-ink-3 shadow-[inset_0_0_0_1px_var(--hair-2)]">{tr("Prompt")}</span></Show>
         </span>
         <Show when={item.description}><span class="max-w-full truncate text-[12px] text-ink-3">{item.label ? item.label + " · " : ""}{item.description.slice(0, 300)}</span></Show>
       </button>
@@ -106,7 +107,7 @@ export const FocusRingIcon = (props) => (
 );
 
 export function Composer(props) {
-  const label = () => props.label ?? "Ask Lead", placeholder = () => props.placeholder ?? "Ask Lead…";
+  const label = () => props.label ?? tr("Ask Lead"), placeholder = () => props.placeholder ?? tr("Ask Lead…");
   const [text, setText] = createSignal(""), [atts, setAtts] = createSignal([]), [note, setNote] = createSignal("");
   const [stopping, setStopping] = createSignal(false), [stopNote, setStopNote] = createSignal("");
   let ta, pick, menu, caret = false;
@@ -172,7 +173,7 @@ export function Composer(props) {
     if (!props.attach || props.disabled) return;
     const list = pickImages(files), room = ATTACH_MAX - atts().length;
     if (!list.length) return;
-    setNote(list.length > room ? "Up to " + ATTACH_MAX + " images per message" : "");
+    setNote(list.length > room ? tr("Up to ") + ATTACH_MAX + tr(" images per message") : "");
     const added = list.slice(0, Math.max(0, room)).map((file) => {
       const id = "att-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), error = attachError(file);
       const a = { id, file, src: error ? null : URL.createObjectURL(file), state: error ? "err" : "up", pct: 0, error, ctl: error ? null : new AbortController() };
@@ -199,7 +200,7 @@ export function Composer(props) {
       clearTimeout(stopTimer);
       if (resent) setStopping(false);
       else stopTimer = setTimeout(() => setStopping(false), STOP_HOLD_MS);
-    } catch (err) { setStopping(false); setStopNote("Stop failed · " + err.message); }
+    } catch (err) { setStopping(false); setStopNote(tr("Stop failed · ") + err.message); }
   };
   const submit = async () => {
     const t = text().trim();
@@ -220,14 +221,14 @@ export function Composer(props) {
         <div class={cn("flex min-w-0 items-end gap-1 py-2 pr-2", props.attach || props.onPrompts ? "pl-1.5" : "pl-3")}>
           <Show when={props.attach}>
             <input ref={(el) => (pick = el)} type="file" accept="image/*" multiple hidden data-attach-input onChange={(e) => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
-            <button type="button" disabled={props.disabled} aria-label="Attach images" title="Attach images · or paste / drop them"
+            <button type="button" disabled={props.disabled} aria-label={tr("Attach images")} title={tr("Attach images · or paste / drop them")}
               onClick={() => pick?.click()} class="icon-btn size-8 rounded-full disabled:pointer-events-none disabled:opacity-40"><ImagePlus class="size-4" /></button>
           </Show>
           <Show when={props.onPrompts}>
-            <button type="button" data-prompts-open aria-label="Prompts" title="Prompts" aria-haspopup="dialog" onClick={() => props.onPrompts()} class={cn("icon-btn size-8 rounded-full", props.attach && "-ml-1")}><PromptsIcon class="size-4" /></button>
+            <button type="button" data-prompts-open aria-label={tr("Prompts")} title={tr("Prompts")} aria-haspopup="dialog" onClick={() => props.onPrompts()} class={cn("icon-btn size-8 rounded-full", props.attach && "-ml-1")}><PromptsIcon class="size-4" /></button>
           </Show>
           <textarea ref={(el) => (ta = el)} rows={1} value={text()} name="text" enterkeyhint="send" aria-label={label()} placeholder={placeholder()} disabled={props.disabled}
-            data-composer title="Enter to send · Shift+Enter for newline"
+            data-composer title={tr("Enter to send · Shift+Enter for newline")}
             aria-controls={matches().length ? "slash-menu" : undefined} aria-activedescendant={matches().length ? "slash-" + current() : undefined}
             onInput={(e) => { setText(e.currentTarget.value); setDismissed(false); track(); }} onKeyUp={track} onClick={track} onSelect={track}
             onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -235,11 +236,11 @@ export function Composer(props) {
             onKeyDown={(e) => { if (menuKey(e)) return; if (e.key === "Escape" && props.anchor && !text()) { e.preventDefault(); props.onAnchor?.(null); return; } if (e.key === "Enter" && !e.shiftKey && !composing(e)) { e.preventDefault(); submit(); } }}
             class="block max-h-[8.25rem] min-h-8 w-full min-w-0 flex-1 resize-none overflow-y-hidden bg-transparent px-1.5 py-[5px] text-[14px] leading-[22px] text-ink outline-none transition-[height] duration-150 ease-out placeholder:text-ink-3 disabled:cursor-not-allowed max-lg:text-[15px] motion-reduce:transition-none" />
           <Show when={working() && !drafted()} fallback={
-            <button type="submit" disabled={!canSend()} aria-label="Send"
+            <button type="submit" disabled={!canSend()} aria-label={tr("Send")}
               class="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full bg-sheet text-ink shadow-[var(--shadow-chip)] transition-[background-color,color,box-shadow,opacity] hover:bg-fill-2 disabled:cursor-default disabled:bg-transparent disabled:text-ink-4 disabled:shadow-none max-lg:size-9"><ArrowUp class="size-4" /></button>
           }>
-            <button type="button" data-stop aria-busy={stopping() ? "true" : "false"} disabled={stopping()} onClick={stop} title="Stop the agent now"
-              class="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-ink pr-3 pl-2.5 text-[12px] font-[560] whitespace-nowrap text-sheet transition-opacity hover:opacity-88 disabled:cursor-default disabled:opacity-55 max-lg:h-9"><span aria-hidden="true" class="size-[7px] rounded-[1.5px] bg-current" />{stopping() ? "Stopping…" : "Stop"}</button>
+            <button type="button" data-stop aria-busy={stopping() ? "true" : "false"} disabled={stopping()} onClick={stop} title={tr("Stop the agent now")}
+              class="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-ink pr-3 pl-2.5 text-[12px] font-[560] whitespace-nowrap text-sheet transition-opacity hover:opacity-88 disabled:cursor-default disabled:opacity-55 max-lg:h-9"><span aria-hidden="true" class="size-[7px] rounded-[1.5px] bg-current" />{stopping() ? tr("Stopping…") : tr("Stop")}</button>
           </Show>
         </div>
         <Show when={note() || stopNote() || failedAtt()}>
@@ -256,14 +257,14 @@ function Pics(props) {
   return (
     <div data-pics={props.pics.length} class={cn("flex max-w-full min-w-0 flex-wrap gap-1.5", props.align === "end" && "justify-end")}>
       <For each={shown()}>{(p, i) => (
-        <button type="button" aria-label={"Open image " + (i() + 1)} onClick={() => props.onOpen(props.pics, i())}
+        <button type="button" aria-label={tr("Open image ") + (i() + 1)} onClick={() => props.onOpen(props.pics, i())}
           class={cn("block max-w-full min-w-0 shrink cursor-zoom-in overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring/40", h())}>
           <img src={p.url} alt="" loading="lazy" decoding="async" draggable={false} class="block h-full w-auto max-w-full object-cover"
             style={p.width > 0 && p.height > 0 ? { "aspect-ratio": p.width + " / " + p.height } : undefined} />
         </button>
       )}</For>
       <Show when={more() > 0}>
-        <button type="button" aria-label={"Open " + more() + " more images"} onClick={() => props.onOpen(props.pics, PICS_SHOWN)}
+        <button type="button" aria-label={tr("Open ") + more() + tr(" more images")} onClick={() => props.onOpen(props.pics, PICS_SHOWN)}
           class={cn("flex aspect-square shrink-0 cursor-zoom-in items-center justify-center rounded-xl bg-muted text-[13px] text-muted-foreground hover:bg-hover", h())}>+{more()}</button>
       </Show>
     </div>
@@ -284,20 +285,20 @@ function Lightbox(props) {
   const go = (d) => setI((x) => Math.max(0, Math.min(n() - 1, x + d)));
   const NAV = "absolute top-1/2 flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 disabled:pointer-events-none disabled:opacity-0 max-sm:hidden";
   return (
-    <Modal open lightbox scrimClose label={n() > 1 ? "Image " + (i() + 1) + " of " + n() : "Image"} onClose={() => props.onClose()} overlay="bg-black/85"
+    <Modal open lightbox scrimClose label={n() > 1 ? tr("Image ") + (i() + 1) + " of " + n() : tr("Image")} onClose={() => props.onClose()} overlay="bg-black/85"
       onKey={(e) => { if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); } else if (e.key === "ArrowRight") { e.preventDefault(); go(1); } }}
       class="inset-0 flex items-center justify-center p-4 pt-14 pb-12 animate-in fade-in-0 duration-150">
       <Show when={p()}>
         <img src={p().view || p().url} alt="" class="max-h-full max-w-full rounded-lg object-contain shadow-[0_8px_40px_rgba(0,0,0,0.45)]" onClick={(e) => e.stopPropagation()} />
       </Show>
-      <button type="button" aria-label="Close" onClick={() => props.onClose()} class="absolute top-3 right-3 flex size-9 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 hover:text-white"><X class="size-4.5" /></button>
+      <button type="button" aria-label={tr("Close")} onClick={() => props.onClose()} class="absolute top-3 right-3 flex size-9 cursor-pointer items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 hover:text-white"><X class="size-4.5" /></button>
       <Show when={n() > 1}>
-        <button type="button" aria-label="Previous image" disabled={i() === 0} onClick={() => go(-1)} class={cn(NAV, "left-3")}><ChevronLeft class="size-4.5" /></button>
-        <button type="button" aria-label="Next image" disabled={i() === n() - 1} onClick={() => go(1)} class={cn(NAV, "right-3")}><ChevronRight class="size-4.5" /></button>
+        <button type="button" aria-label={tr("Previous image")} disabled={i() === 0} onClick={() => go(-1)} class={cn(NAV, "left-3")}><ChevronLeft class="size-4.5" /></button>
+        <button type="button" aria-label={tr("Next image")} disabled={i() === n() - 1} onClick={() => go(1)} class={cn(NAV, "right-3")}><ChevronRight class="size-4.5" /></button>
         <div class="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 font-mono text-xs tabular-nums text-white/70">
-          <button type="button" aria-label="Previous image" disabled={i() === 0} onClick={() => go(-1)} class="cursor-pointer px-2 disabled:opacity-30 sm:hidden"><ChevronLeft class="size-4" /></button>
+          <button type="button" aria-label={tr("Previous image")} disabled={i() === 0} onClick={() => go(-1)} class="cursor-pointer px-2 disabled:opacity-30 sm:hidden"><ChevronLeft class="size-4" /></button>
           {i() + 1} / {n()}
-          <button type="button" aria-label="Next image" disabled={i() === n() - 1} onClick={() => go(1)} class="cursor-pointer px-2 disabled:opacity-30 sm:hidden"><ChevronRight class="size-4" /></button>
+          <button type="button" aria-label={tr("Next image")} disabled={i() === n() - 1} onClick={() => go(1)} class="cursor-pointer px-2 disabled:opacity-30 sm:hidden"><ChevronRight class="size-4" /></button>
         </div>
       </Show>
     </Modal>
@@ -330,7 +331,7 @@ function Synced(props) {
     <div data-synced class="flex max-w-[82%] min-w-0 flex-col items-end gap-0.5">
       <button type="button" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}
         class="inline-flex h-6 max-w-full min-w-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg pl-1.5 text-[12px] text-ink-3 transition-colors hover:bg-soft hover:text-ink">
-        <ChevronRight class={cn("size-3 shrink-0 text-ink-4 transition-transform", open() && "rotate-90")} /><span class="min-w-0 truncate">Synced {count()} background update{count() === 1 ? "" : "s"}</span>
+        <ChevronRight class={cn("size-3 shrink-0 text-ink-4 transition-transform", open() && "rotate-90")} /><span class="min-w-0 truncate">{tr("Synced")}{" "}{count()}{" "}{tr("background update")}{count() === 1 ? "" : "s"}</span>
       </button>
       <Show when={open()}>
         <ul data-synced-detail class="flex max-w-full min-w-0 flex-col items-end gap-0.5 text-[12px] leading-relaxed text-ink-3">
@@ -359,9 +360,9 @@ function Human(props) {
       </Show>
       <Show when={props.failed}>
         <div data-send-failed role="alert" class="flex max-w-[82%] min-w-0 items-center gap-1.5 text-[12px] text-ink-2">
-          <span class="dot red" /><span class="min-w-0 truncate" title={props.error}>{props.unconfirmed ? "Not confirmed" : "Not delivered"}{props.error ? " · " + props.error : ""}</span>
-          <button type="button" data-retry onClick={() => props.onRetry?.()} class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-soft px-2 font-[560] text-ink transition-colors hover:bg-soft-2 max-lg:h-8"><RotateCw class="size-3" />Retry</button>
-          <button type="button" aria-label="Discard message" onClick={() => props.onDiscard?.()} class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-dim transition-colors hover:bg-muted hover:text-foreground max-lg:size-8"><X class="size-3" /></button>
+          <span class="dot red" /><span class="min-w-0 truncate" title={props.error}>{props.unconfirmed ? tr("Not confirmed") : tr("Not delivered")}{props.error ? " · " + props.error : ""}</span>
+          <button type="button" data-retry onClick={() => props.onRetry?.()} class="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-soft px-2 font-[560] text-ink transition-colors hover:bg-soft-2 max-lg:h-8"><RotateCw class="size-3" />{tr("Retry")}</button>
+          <button type="button" aria-label={tr("Discard message")} onClick={() => props.onDiscard?.()} class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-dim transition-colors hover:bg-muted hover:text-foreground max-lg:size-8"><X class="size-3" /></button>
         </div>
       </Show>
       <Show when={quotable()}><QuoteBtn id={props.qid} onQuote={() => props.onQuote(shown())} /></Show>
@@ -399,7 +400,7 @@ function LeadCard(props) {
   const kick = (label, extra) => (
     <div class="kick"><span class="dot red" /><b>{label}</b><Show when={extra}><span class="sep">·</span><span class="min-w-0 truncate">{extra}</span></Show></div>
   );
-  const note = () => orch.cardNote || (!c() && orch.cardRead && orch.cardError ? "Could not read the card · " + orch.cardError : "");
+  const note = () => orch.cardNote || (!c() && orch.cardRead && orch.cardError ? tr("Could not read the card · ") + orch.cardError : "");
   const Note = () => (
     <Show when={note()}>
       <div data-lead-note role="alert" class="mt-2 flex min-w-0 items-start gap-2 text-[12.5px] leading-[1.55] text-ink-2"><span class="dot red mt-[6px]" /><span class="min-w-0 break-words [overflow-wrap:anywhere]">{note()}</span></div>
@@ -409,8 +410,8 @@ function LeadCard(props) {
     <Switch>
       <Match when={c()?.kind === "approval"}>
         <article data-lead-card="approval" data-request={request()} class="card animate-in fade-in-0 duration-200">
-          {kick("Approval", c().tool && c().title !== c().tool ? c().tool : null)}
-          <h3 class="card-title">{c().title || (c().tool ? c().tool + " wants to run" : "Approval needed")}</h3>
+          {kick(tr("Approval"), c().tool && c().title !== c().tool ? c().tool : null)}
+          <h3 class="card-title">{c().title || (c().tool ? c().tool + tr(" wants to run") : tr("Approval needed"))}</h3>
           <Show when={c().command}>
             <div class="code-box mt-2.5">
               <pre data-lead-command class="max-h-40 min-w-0 overflow-auto rounded-[10px] bg-fill py-2 pr-10 pl-3 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-ink">{c().command}</pre>
@@ -418,10 +419,10 @@ function LeadCard(props) {
             </div>
           </Show>
           <div class="mt-3 mb-1 flex min-w-0 flex-wrap items-center gap-2">
-            <Show when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">Answer sent. Waiting for the agent.</span></Show>
+            <Show when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">{tr("Answer sent. Waiting for the agent.")}</span></Show>
             <div class="ml-auto flex shrink-0 items-center gap-2">
-              <button type="button" data-lead-deny class="btn-soft h-8! px-3.5! disabled:pointer-events-none disabled:opacity-45" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(false)}>Deny</button>
-              <button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(true)}>{orch.cardBusy ? "Sending…" : "Allow once"}</button>
+              <button type="button" data-lead-deny class="btn-soft h-8! px-3.5! disabled:pointer-events-none disabled:opacity-45" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(false)}>{tr("Deny")}</button>
+              <button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(true)}>{orch.cardBusy ? tr("Sending…") : tr("Allow once")}</button>
             </div>
           </div>
           <Note />
@@ -429,20 +430,20 @@ function LeadCard(props) {
       </Match>
       <Match when={count() > 0 || Boolean(c())}>
         <article data-lead-card="question" data-request={request()} data-live={live() ? "true" : undefined} class="card animate-in fade-in-0 duration-200">
-          {kick("Needs input", count() > 1 ? "Question " + (at() + 1) + " of " + count() + (c()?.unread > 0 ? " · " + c().unread + " more" : "") : null)}
+          {kick(tr("Needs input"), count() > 1 ? tr("Question ") + (at() + 1) + " of " + count() + (c()?.unread > 0 ? " · " + c().unread + " more" : "") : null)}
           <Show when={count() > 1}>
             <div class="absolute top-[18px] right-5 flex items-center gap-1.5">
               <For each={qs()}>{(_x, i) => (
-                <button type="button" data-lead-dot={i()} aria-label={"Question " + (i() + 1)} aria-current={i() === at() ? "step" : undefined} onClick={() => setStep(i())}
+                <button type="button" data-lead-dot={i()} aria-label={tr("Question ") + (i() + 1)} aria-current={i() === at() ? "step" : undefined} onClick={() => setStep(i())}
                   class={cn("size-[7px] cursor-pointer rounded-full transition-colors after:absolute after:-inset-1", i() === at() ? "bg-ink" : answeredAt(picks(), others(), i()) ? "bg-ink-3" : "bg-ink-4/60")} />
               )}</For>
             </div>
           </Show>
-          <Show when={qs()[at()]} fallback={<h3 class="card-title">{c() ? "The agent waits in the terminal" : "The agent asks"}</h3>}>{(qq) => (
+          <Show when={qs()[at()]} fallback={<h3 class="card-title">{c() ? tr("The agent waits in the terminal") : tr("The agent asks")}</h3>}>{(qq) => (
             <>
               <Show when={qq().header}><div class="mt-0.5 text-[12px] font-[560] text-ink-3">{qq().header}</div></Show>
-              <h3 data-lead-question class="card-title">{qq().text || "(no question text)"}</h3>
-              <div data-lead-options role={qq().multi ? "group" : "radiogroup"} aria-label="Options" class="opts mt-2!">
+              <h3 data-lead-question class="card-title">{qq().text || tr("(no question text)")}</h3>
+              <div data-lead-options role={qq().multi ? "group" : "radiogroup"} aria-label={tr("Options")} class="opts mt-2!">
                 <For each={qq().options ?? []}>{(o, oi) => {
                   const on = () => (picks()[at()] ?? []).includes(oi()) && (Boolean(qq().multi) || q().agent !== "claude" || !String(others()[at()] ?? "").trim());
                   return (
@@ -450,7 +451,7 @@ function LeadCard(props) {
                       onClick={() => pick(at(), oi())} class="opt">
                       <span class={qq().multi ? MULTI_BOX : "radio"} aria-hidden="true" />
                       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span class="opt-text"><span class="opt-lbl">{o.label || "Option " + (oi() + 1)}</span><Show when={o.recommended}><span class="opt-tag">Recommended</span></Show></span>
+                        <span class="opt-text"><span class="opt-lbl">{o.label || tr("Option ") + (oi() + 1)}</span><Show when={o.recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
                         <Show when={o.detail}><span class="text-[12px] leading-[1.5] text-ink-3">{o.detail}</span></Show>
                       </span>
                     </button>
@@ -459,7 +460,7 @@ function LeadCard(props) {
               </div>
               <Show when={live() && !sent()}>
                 <div class="reply mt-1!">
-                  <input data-lead-other value={others()[at()] ?? ""} placeholder="Or type your own answer" aria-label="Your own answer" enterkeyhint={last() ? "send" : "next"} disabled={off()}
+                  <input data-lead-other value={others()[at()] ?? ""} placeholder={tr("Or type your own answer")} aria-label={tr("Your own answer")} enterkeyhint={last() ? "send" : "next"} disabled={off()}
                     onInput={(e) => setOthers((o) => ({ ...o, [at()]: e.currentTarget.value }))} onKeyDown={enter} />
                 </div>
               </Show>
@@ -469,17 +470,17 @@ function LeadCard(props) {
             <div data-lead-blocked class="mt-2 min-w-0 text-[12.5px] leading-[1.55] break-words text-ink-2">{c().blocked}</div>
           </Show>
           <div class="mt-2.5 mb-1 flex min-h-8 min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <Switch fallback={<span class="min-w-0 text-[12.5px] text-ink-3">{orch.cardRead || orch.cardError ? "Answer in the agent's terminal." : "Reading the picker…"}</span>}>
-              <Match when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">Answer sent. Waiting for the agent.</span></Match>
+            <Switch fallback={<span class="min-w-0 text-[12.5px] text-ink-3">{orch.cardRead || orch.cardError ? tr("Answer in the agent's terminal.") : tr("Reading the picker…")}</span>}>
+              <Match when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">{tr("Answer sent. Waiting for the agent.")}</span></Match>
               <Match when={live() && c().unread > 0}>
-                <span class="min-w-0 text-[12.5px] text-ink-3">{c().unread} more question{c().unread === 1 ? " follows" : "s follow"}. Read them all, then answer here.</span>
-                <button type="button" data-lead-all class="confirm" disabled={orch.cardBusy} onClick={() => orch.showAll()}>{orch.cardBusy ? "Reading…" : "Show all " + (count() + c().unread)}</button>
+                <span class="min-w-0 text-[12.5px] text-ink-3">{c().unread}{" "}{tr("more question")}{c().unread === 1 ? " follows" : "s follow"}{tr(". Read them all, then answer here.")}</span>
+                <button type="button" data-lead-all class="confirm" disabled={orch.cardBusy} onClick={() => orch.showAll()}>{orch.cardBusy ? tr("Reading…") : tr("Show all ") + (count() + c().unread)}</button>
               </Match>
               <Match when={live()}>
                 <div class="ml-auto flex shrink-0 items-center gap-2">
-                  <Show when={at() > 0}><button type="button" data-lead-back class="btn-soft h-8! px-3.5!" onClick={() => setStep(at() - 1)}>Back</button></Show>
-                  <Show when={last()} fallback={<button type="button" data-lead-next class="confirm ml-0!" disabled={!answeredAt(picks(), others(), at())} onClick={() => setStep(at() + 1)}>Next</button>}>
-                    <button type="button" data-lead-send class="confirm ml-0!" disabled={!ready() || orch.cardBusy} onClick={submit}>{orch.cardBusy ? "Sending…" : "Send answer"}</button>
+                  <Show when={at() > 0}><button type="button" data-lead-back class="btn-soft h-8! px-3.5!" onClick={() => setStep(at() - 1)}>{tr("Back")}</button></Show>
+                  <Show when={last()} fallback={<button type="button" data-lead-next class="confirm ml-0!" disabled={!answeredAt(picks(), others(), at())} onClick={() => setStep(at() + 1)}>{tr("Next")}</button>}>
+                    <button type="button" data-lead-send class="confirm ml-0!" disabled={!ready() || orch.cardBusy} onClick={submit}>{orch.cardBusy ? tr("Sending…") : tr("Send answer")}</button>
                   </Show>
                 </div>
               </Match>
@@ -489,7 +490,7 @@ function LeadCard(props) {
         </article>
       </Match>
       <Match when={note()}>
-        <article data-lead-card="note" class="card">{kick("Needs input")}<h3 class="card-title">The agent waits in the terminal</h3><Note /></article>
+        <article data-lead-card="note" class="card">{kick(tr("Needs input"))}<h3 class="card-title">{tr("The agent waits in the terminal")}</h3><Note /></article>
       </Match>
     </Switch>
   );
@@ -505,7 +506,7 @@ function CardRow(props) {
       </Match>
       <Match when={pending()}>
         <div data-row={r().k} data-state={sent() ? "sent" : "pending"} class="flex min-w-0 items-center gap-2 text-[12.5px] text-ink-3">
-          <span class={cn("dot", !sent() && [LED_COLOR.working, "pulse"])} /><span class="min-w-0 truncate">{sent() ? "Answer sent · waiting for the agent" : "Running · " + permLine(r()).title}</span>
+          <span class={cn("dot", !sent() && [LED_COLOR.working, "pulse"])} /><span class="min-w-0 truncate">{sent() ? tr("Answer sent · waiting for the agent") : tr("Running · ") + permLine(r()).title}</span>
         </div>
       </Match>
       <Match when={r().k === "question"}>
@@ -580,7 +581,7 @@ export function Chat(props) {
   const off = () => !chat.repo || mode() === "loading", send = (...a) => (herdr() ? orch.send(...a) : chat.send(...a));
   const usePrompt = (p) => { if (!p.autoSend) return composer?.insert(p.text); scroller.toBottom(); send(p.text.trim()); };
   const orchName = createMemo(() => orchNames(orch.list));
-  const kind = createMemo(() => (herdr() ? sharedKind(orch.list) : "Lead"));
+  const kind = createMemo(() => (herdr() ? sharedKind(orch.list) : tr("Lead")));
   const plain = () => herdr() && Boolean(orch.live) && !orch.live.orch, title = () => orchName()[orch.terminal] ?? orchKind(orch.live);
   const scroller = createScroller(() => "chat:" + (chat.repo || "") + ":" + (herdr() ? orch.terminal : mode()), { bottom: true });
   const cite = (q) => { if (!q) return; setAnchor(q); setPill(null); composer?.focus(); };
@@ -604,12 +605,12 @@ export function Chat(props) {
     if (stale()) return ORCH_STALE;
     const st = leadState({ mode: mode(), status: orch.status, waiting: chat.waiting, link: chat.link }), working = st.tone === "working";
     const at = mode() === "loading" ? "connecting" : chat.link, joining = !herdr() && !working && at === "connecting";
-    return [cn(LED_COLOR[st.tone], (working || joining) && "pulse"), herdr() ? st.label : working ? "Thinking" : LINK_WORD[at] ?? LINK_WORD.idle];
+    return [cn(LED_COLOR[st.tone], (working || joining) && "pulse"), herdr() ? st.label : working ? tr("Thinking") : LINK_WORD[at] ?? LINK_WORD.idle];
   });
   const note = () => (herdr() ? orchNote(orch, rows().length) : mode() === "local" ? chat.note : "");
   const canAttach = () => herdr() && Boolean(chat.repo);
   const openPics = (pics, i) => setBox({ pics, i, at: Date.now() });
-  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes(tr("Files"));
   const onDragOver = (e) => { if (!canAttach() || !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!drag()) setDrag(true); };
   const onDragLeave = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); };
   const onDrop = (e) => { if (!canAttach() || !hasFiles(e)) return; e.preventDefault(); setDrag(false); composer?.addFiles(e.dataTransfer.files); };
@@ -618,14 +619,14 @@ export function Chat(props) {
   const faceOf = (t) => bareName(orchName()[t] ?? "", kind());
 
   return (
-    <section ref={(el) => (section = el)} aria-label="Lead chat" data-chat-mode={mode()} data-orch={herdr() ? orch.terminal : undefined}
+    <section ref={(el) => (section = el)} aria-label={tr("Lead chat")} data-chat-mode={mode()} data-orch={herdr() ? orch.terminal : undefined}
       onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
-      <Show when={drag()}><div data-dropzone class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl bg-sheet/85 text-[13px] text-ink-2 shadow-[inset_0_0_0_1.25px_var(--hair-2)] backdrop-blur-[1px]"><ImagePlus class="mr-2 size-4" />Drop images to attach</div></Show>
+      <Show when={drag()}><div data-dropzone class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-2xl bg-sheet/85 text-[13px] text-ink-2 shadow-[inset_0_0_0_1.25px_var(--hair-2)] backdrop-blur-[1px]"><ImagePlus class="mr-2 size-4" />{tr("Drop images to attach")}</div></Show>
       <Show when={bar()}>
         <div data-chat-bar class="flex h-13 min-w-0 shrink-0 items-center gap-1 overflow-x-hidden px-3 lg:px-4">
           {props.lead}
           <Show when={props.picker}>
-            <Select label="Project" value={chat.repo} onChange={(v) => chat.pick(v)} placeholder="Pick a project" options={names().map((n) => ({ value: n, label: props.label?.(n) ?? n }))}
+            <Select label={tr("Project")} value={chat.repo} onChange={(v) => chat.pick(v)} placeholder={tr("Pick a project")} options={names().map((n) => ({ value: n, label: props.label?.(n) ?? n }))}
               class="h-8 max-w-[40%] min-w-0 shrink bg-transparent px-2 text-[13.5px] font-[560] text-ink hover:bg-soft" />
             <span aria-hidden="true" class="shrink-0 text-ink-4">/</span>
           </Show>
@@ -634,7 +635,7 @@ export function Chat(props) {
             <Switch>
               <Match when={herdr()}>
                 <div data-orch-lane class={cn("no-scrollbar flex min-w-0 flex-1 overflow-x-auto overscroll-x-contain", !lost() && "max-sm:-mr-3 max-sm:pr-3")}>
-                  <div role="radiogroup" aria-label="Live agents" class="seg mr-auto shrink-0 whitespace-nowrap">
+                  <div role="radiogroup" aria-label={tr("Live agents")} class="seg mr-auto shrink-0 whitespace-nowrap">
                     <For each={orch.list} keyed={(o) => o.terminal}>{(o) => (
                       <button type="button" role="radio" aria-checked={orch.terminal === o().terminal ? "true" : "false"} data-orch-pick={o().terminal}
                         title={(o().custom_name ? o().custom_name + " · " + orchAgent(o().agent) + " · " + o().terminal : o().name || o().terminal) + (o().cwd ? " · " + o().cwd : "") + (o().guarded ? " · guarded" : "")}
@@ -644,10 +645,10 @@ export function Chat(props) {
                 </div>
               </Match>
               <Match when={mode() === "local"}>
-                <div role="radiogroup" aria-label="Lead agent" class="seg mr-auto shrink-0">
+                <div role="radiogroup" aria-label={tr("Lead agent")} class="seg mr-auto shrink-0">
                   <For each={AGENTS}>{(a) => (
                     <button type="button" role="radio" aria-checked={chat.agent === a ? "true" : "false"} disabled={!chat.repo}
-                      onClick={() => a !== chat.agent && setAsk({ title: "Switch to " + a + "?", description: "Clears the current " + chat.repo + " chat and starts a new " + a + " session.", run: () => chat.reset(a) })}
+                      onClick={() => a !== chat.agent && setAsk({ title: tr("Switch to ") + a + "?", description: tr("Clears the current ") + chat.repo + tr(" chat and starts a new ") + a + tr(" session."), run: () => chat.reset(a) })}
                       class="seg-btn disabled:cursor-not-allowed">{a}</button>
                   )}</For>
                 </div>
@@ -659,15 +660,15 @@ export function Chat(props) {
             </span>
             <Show when={!props.phone && herdr() && props.onToggleFocus}>
               <button type="button" data-chat-focus-toggle aria-pressed={props.focus ? "true" : "false"}
-                aria-label={props.focus ? "Focus on \u00b7 show all" : "Focus: hide background updates"}
-                title={props.focus ? "Focus on \u00b7 show all" : "Focus: hide background updates"}
+                aria-label={props.focus ? tr("Focus on · show all") : tr("Focus: hide background updates")}
+                title={props.focus ? tr("Focus on · show all") : tr("Focus: hide background updates")}
                 onClick={() => props.onToggleFocus()}
                 class={cn(
                   "hidden h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12px] font-[560] whitespace-nowrap outline-none transition-[background-color,color,opacity] focus-visible:ring-2 focus-visible:ring-ring/40 lg:inline-flex",
                   props.focus ? "bg-ink text-sheet hover:opacity-88" : "bg-soft text-ink-2 hover:bg-soft-2 hover:text-ink"
                 )}>
                 <FocusRingIcon active={props.focus} class="size-3.5 shrink-0" />
-                <span>Focus</span>
+                <span>{tr("Focus")}</span>
                 <Show when={props.focus && hiddenCount() > 0}>
                   <span data-focus-hidden class="font-mono text-[11px] leading-none font-[600] tabular-nums">{hiddenCount()}</span>
                 </Show>
@@ -675,8 +676,8 @@ export function Chat(props) {
             </Show>
             <Show when={mode() === "local"}>
               <Button variant="ghost" size="xs" disabled={!chat.repo} class="h-7.5 shrink-0 rounded-lg px-2.5 whitespace-nowrap max-lg:h-9"
-                onClick={() => setAsk({ title: "New session?", description: "Clears the " + chat.repo + " chat and starts a new session.", run: () => chat.reset() })}>
-                <SquarePen class="size-3.5" /><span class="max-sm:sr-only">New</span>
+                onClick={() => setAsk({ title: tr("New session?"), description: tr("Clears the ") + chat.repo + tr(" chat and starts a new session."), run: () => chat.reset() })}>
+                <SquarePen class="size-3.5" /><span class="max-sm:sr-only">{tr("New")}</span>
               </Button>
             </Show>
           </div>
@@ -689,7 +690,7 @@ export function Chat(props) {
             <Switch fallback={
               <>
                 <Show when={!chat.msgs.length && !chat.draft && !chat.waiting}>
-                  <Hello title={chat.repo ? <>Lead · <span class={(props.label?.(chat.repo) ?? chat.repo) === chat.repo ? "font-mono" : undefined}>{props.label?.(chat.repo) ?? chat.repo}</span></> : "Pick a project to start"} hint="Just you and the Lead here. Worker evidence reaches it in the background." />
+                  <Hello title={chat.repo ? <>{tr("Lead ·")}{" "}<span class={(props.label?.(chat.repo) ?? chat.repo) === chat.repo ? "font-mono" : undefined}>{props.label?.(chat.repo) ?? chat.repo}</span></> : tr("Pick a project to start")} hint={tr("Just you and the Lead here. Worker evidence reaches it in the background.")} />
                 </Show>
                 <For each={chat.msgs}>{(m, i) => (
                   <Show when={m.role === "human"} fallback={<div data-row="assistant"><Assistant qid={"m" + i()} onQuote={() => cite(messageQuote(m.text, m.ts))}><Markdown text={m.text} /></Assistant></div>}>
@@ -710,27 +711,27 @@ export function Chat(props) {
             }>
               <Match when={herdr()}>
                 <Show when={!rows().length && (orch.fed || orch.error)}>
-                  <Hello title={<>{orchKind(orch.live)} <Show when={orch.live?.custom_name} fallback={<>· <span class="font-mono">{orchAgent(orch.live?.agent)}</span></>}>{(n) => n()}</Show></>} hint={(plain() ? "A session" : "The Lead") + " live in Herdr. Same conversation as on the desk; what you send goes straight to it."} />
+                  <Hello title={<>{orchKind(orch.live)} <Show when={orch.live?.custom_name} fallback={<>· <span class="font-mono">{orchAgent(orch.live?.agent)}</span></>}>{(n) => n()}</Show></>} hint={(plain() ? tr("A session") : tr("The Lead")) + tr(" live in Herdr. Same conversation as on the desk; what you send goes straight to it.")} />
                 </Show>
-                <Show when={!rows().length && !orch.fed && !orch.error}><div class="flex h-24 items-center justify-center text-xs text-dim">Reading {orchKind(orch.live)}…</div></Show>
+                <Show when={!rows().length && !orch.fed && !orch.error}><div class="flex h-24 items-center justify-center text-xs text-dim">{tr("Reading")}{" "}{orchKind(orch.live)}…</div></Show>
                 <Show when={rows().length > 0 && visibleRows().length === 0}>
                   <div data-focus-empty class="flex items-center justify-center gap-2 py-12 text-[12.5px] whitespace-nowrap text-ink-3">
-                    <span>Only background updates here</span>
+                    <span>{tr("Only background updates here")}</span>
                     <button type="button" data-focus-show-all onClick={() => props.onShowAll?.()}
-                      class="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full bg-soft px-2.5 text-[12px] font-[560] text-ink transition-colors hover:bg-soft-2 max-lg:h-8">Show all</button>
+                      class="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full bg-soft px-2.5 text-[12px] font-[560] text-ink transition-colors hover:bg-soft-2 max-lg:h-8">{tr("Show all")}</button>
                   </div>
                 </Show>
                 <For each={visibleRows()} keyed={(r) => r.id}>{(r) => <OrchRow r={r()} orch={orch} card={cardRow() === r().id ? orch.card : null} onOpen={openPics} onQuote={cite} onRetry={(id) => { scroller.toBottom(); orch.retry(id); }} onDiscard={(id) => orch.discard(id)} />}</For>
                 <Show when={!cardHost() && (orch.card || orch.cardNote)}><div data-lead-standalone class="min-w-0"><LeadCard orch={orch} card={orch.card} /></div></Show>
               </Match>
-              <Match when={mode() === "loading"}><div class="flex h-24 items-center justify-center text-xs text-dim">Looking for a live lead…</div></Match>
+              <Match when={mode() === "loading"}><div class="flex h-24 items-center justify-center text-xs text-dim">{tr("Looking for a live lead…")}</div></Match>
             </Switch>
             <Show when={note()}><div class="mx-auto max-w-full rounded-full bg-fill px-3 py-1 text-[12px] break-words text-ink-3">{note()}</div></Show>
             <Show when={chat.repo} keyed>{(_) => <ChatPending threads={props.threads} act={props.act} />}</Show>
           </div>
         </ScrollArea>
         <Show when={scroller.away()}>
-          <button type="button" data-jump-bottom aria-label="Jump to latest" title="Jump to latest" onClick={() => scroller.toBottom(true)}
+          <button type="button" data-jump-bottom aria-label={tr("Jump to latest")} title={tr("Jump to latest")} onClick={() => scroller.toBottom(true)}
             class="absolute right-4 bottom-3 z-20 flex size-9 cursor-pointer items-center justify-center rounded-full bg-sheet text-ink shadow-[var(--shadow-pop),0_0_0_1px_var(--hair)] transition-colors animate-in fade-in-0 zoom-in-90 duration-150 hover:bg-fill lg:right-8">
             <ArrowDown class="size-4" />
           </button>
@@ -742,14 +743,14 @@ export function Chat(props) {
         <Composer bind={(h) => (composer = h)} slashRepo={chat.repo} prompts={prompts.list} onPrompts={() => setLibrary(true)} attach={canAttach()} disabled={off()} onSend={send}
           working={herdr() && leadState({ mode: mode(), status: orch.status }).tone === "working"} onStop={() => orch.interrupt()}
           onSent={() => scroller.toBottom()} quote={props.quote} onQuoted={props.onQuoted} anchor={anchor()} onAnchor={setAnchor}
-          label={plain() ? "Message " + title() : undefined} placeholder={!chat.repo ? "Pick a project first" : mode() === "loading" ? "Connecting to Lead…" : herdr() ? "Message " + title() + "…" : "Ask Lead…"} />
+          label={plain() ? tr("Message ") + title() : undefined} placeholder={!chat.repo ? tr("Pick a project first") : mode() === "loading" ? tr("Connecting to Lead…") : herdr() ? tr("Message ") + title() + "…" : tr("Ask Lead…")} />
       </div>
 
       <Show when={pill()}>{(p) => (
-        <button type="button" data-quote-pill aria-label="Quote selection" title="Quote the selected text" style={{ left: p().left + "px", top: p().top + "px" }}
+        <button type="button" data-quote-pill aria-label={tr("Quote selection")} title={tr("Quote the selected text")} style={{ left: p().left + "px", top: p().top + "px" }}
           onMouseDown={(e) => e.preventDefault()} onClick={() => { const q = selectionQuote(p().text); document.getSelection()?.removeAllRanges(); cite(q); }}
           class="absolute z-30 inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-sheet px-2.5 text-[12px] font-[560] text-ink shadow-[var(--shadow-pop),0_0_0_1px_var(--hair)] transition-colors animate-in fade-in-0 zoom-in-95 hover:bg-fill">
-          <Quote class="size-3.5 shrink-0" />Quote
+          <Quote class="size-3.5 shrink-0" />{tr("Quote")}
         </button>
       )}</Show>
 
@@ -759,8 +760,8 @@ export function Chat(props) {
 
       <Dialog open={Boolean(ask())} onClose={() => setAsk(null)} title={ask()?.title} description={ask()?.description}>
         <div class="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => setAsk(null)}>Cancel</Button>
-          <Button size="sm" onClick={() => { ask()?.run(); setAsk(null); }}>Confirm</Button>
+          <Button variant="outline" size="sm" onClick={() => setAsk(null)}>{tr("Cancel")}</Button>
+          <Button size="sm" onClick={() => { ask()?.run(); setAsk(null); }}>{tr("Confirm")}</Button>
         </div>
       </Dialog>
     </section>

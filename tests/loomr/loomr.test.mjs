@@ -321,7 +321,7 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
-  assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
+  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
   const setEl = new SettingsView(fakeCx()).render(fakeCx());
   assert.match(textOf(setEl), /^Loomr Settings .*Quiet Lead chat/);
   assert.doesNotMatch(textOf(setEl), /Lead mode/, "that name is the sidebar's filter");

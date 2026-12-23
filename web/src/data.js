@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { isSettled, lru, nextSnoozeExpiry, withLive } from "../../core/view.js";
 import { SNOOZE_KEY, snoozeStore } from "./snooze.js";
@@ -41,8 +42,8 @@ export function uploadImage(file, { onProgress, signal } = {}) {
       let j = null; try { j = JSON.parse(x.responseText); } catch {}
       if (x.status === 200 && j?.ok) resolve(j); else reject(new Error(j?.error || "HTTP " + x.status));
     };
-    x.onerror = () => reject(new Error("Upload failed"));
-    x.onabort = () => reject(Object.assign(new Error("Upload cancelled"), { aborted: true }));
+    x.onerror = () => reject(new Error(tr("Upload failed")));
+    x.onabort = () => reject(Object.assign(new Error(tr("Upload cancelled")), { aborted: true }));
     signal?.addEventListener("abort", () => x.abort(), { once: true });
     x.send(file);
   });
@@ -305,7 +306,7 @@ export function createChat() {
       if (repo !== cur) return;
       const last = j.messages.at(-1)?.ts ?? "";
       patch((o) => ({ msgs: [...j.messages, ...o.msgs.filter((m) => m.ts > last)], agent: j.agent, waiting: j.busy, draft: j.draft || "" }));
-    } catch (err) { patch({ note: "Read failed · " + err.message }); }
+    } catch (err) { patch({ note: tr("Read failed · ") + err.message }); }
   };
   const open = (repo) => {
     es?.close(); cur = repo;
@@ -319,8 +320,8 @@ export function createChat() {
       if (m.type === "delta") patch((o) => ({ draft: o.draft + m.text }));
       else if (m.type === "human") patch((o) => ({ msgs: [...o.msgs, m], waiting: true, note: "" }));
       else if (m.type === "assistant") patch((o) => ({ msgs: [...o.msgs, m], draft: "", waiting: false }));
-      else if (m.type === "error") patch({ draft: "", waiting: false, note: "Lead error · " + m.text });
-      else if (m.type === "reset") patch({ msgs: [], draft: "", waiting: false, note: "New session started" });
+      else if (m.type === "error") patch({ draft: "", waiting: false, note: tr("Lead error · ") + m.text });
+      else if (m.type === "reset") patch({ msgs: [], draft: "", waiting: false, note: tr("New session started") });
     };
   };
   onSettled(() => () => es?.close());
@@ -554,16 +555,16 @@ export function createOrch(repo, terms) {
     setCard(t, { busy: true, note: "" });
     let out = null, note = "";
     try { out = await run(c0.card, t); note = doneNote(out); }
-    catch (err) { note = (label ?? "The answer") + " did not go out · " + err.message; }
+    catch (err) { note = (label ?? tr("The answer")) + tr(" did not go out · ") + err.message; }
     setCard(t, (o) => ({ busy: false, ...(out?.sent ? { card: null, kept: null, draft: null, sent: { ...o.sent, [c0.card.request]: Date.now() } } : {}) }));
     if (out) { etags.delete(t); pull(t, true); setTimeout(() => pull(t, true), 900); }
     await readCard(t, true);
-    if (out?.result === "changed" && !out.message && !untrack(card).card) note = "The screen changed. Answer in the terminal.";
+    if (out?.result === "changed" && !out.message && !untrack(card).card) note = tr("The screen changed. Answer in the terminal.");
     setCard(t, { note });
     return out;
   };
-  const answerCard = (answers) => act((c, t) => api("/api/orch/answer", { terminal: t, request: c.request, answers }), "The answer");
-  const approveCard = (allow) => act((c, t) => api("/api/orch/approve", { terminal: t, request: c.request, allow }), allow ? "Allow" : "Deny");
+  const answerCard = (answers) => act((c, t) => api("/api/orch/answer", { terminal: t, request: c.request, answers }), tr("The answer"));
+  const approveCard = (allow) => act((c, t) => api("/api/orch/approve", { terminal: t, request: c.request, allow }), allow ? tr("Allow") : tr("Deny"));
   const showAll = async () => {
     const t = terminal(), c0 = untrack(card);
     if (!t || c0.busy || !(c0.card?.unread > 0)) return;
@@ -573,8 +574,8 @@ export function createOrch(repo, terms) {
     try {
       const j = await api("/api/orch/card", { terminal: t, all: true });
       if (j.card?.kind === "question" && j.card.request === c0.card.request && !j.card.unread) setCard(t, { card: j.card, kept: j.card });
-      else note = "Could not read the other questions. Answer them in the agent's terminal.";
-    } catch (err) { note = "Could not read the other questions · " + err.message; }
+      else note = tr("Could not read the other questions. Answer them in the agent's terminal.");
+    } catch (err) { note = tr("Could not read the other questions · ") + err.message; }
     setCard(t, { busy: false, note });
   };
   const setDraft = (request, answers) => {
@@ -606,7 +607,7 @@ export function createTerminal(id) {
     setS((o) => ({ ...o, loading: true }));
     try {
       const j = await api("/api/terminal?id=" + encodeURIComponent(t));
-      if (my === turn && untrack(id) === t) setS({ text: j.text || "(empty screen)", error: null, loading: false });
+      if (my === turn && untrack(id) === t) setS({ text: j.text || tr("(empty screen)"), error: null, loading: false });
     } catch (err) { if (my === turn && untrack(id) === t) setS((o) => ({ ...o, error: err.message, loading: false })); }
   };
   const sendKeys = async (keys) => {
@@ -660,7 +661,7 @@ function outlineStore(repo) {
   };
   const refresh = () => {
     if (loading) { again = true; return loading; }
-    loading = load().catch((err) => { readFailed = true; setError("Outline read failed · " + err.message); }).finally(() => { loading = null; if (again) { again = false; refresh(); } });
+    loading = load().catch((err) => { readFailed = true; setError(tr("Outline read failed · ") + err.message); }).finally(() => { loading = null; if (again) { again = false; refresh(); } });
     return loading;
   };
 
@@ -672,7 +673,7 @@ function outlineStore(repo) {
     dirty = false; saves++; setState("saving");
     const p = (async () => {
       try { adopt((await api("/api/outline/save", { repo, nodes: toSave(live.nodes ?? []) }, { keepalive })).nodes); return true; }
-      catch (err) { dirty = true; setError("Not saved · " + err.message); timer = setTimeout(save, OUTLINE_RETRY_MS); return false; }
+      catch (err) { dirty = true; setError(tr("Not saved · ") + err.message); timer = setTimeout(save, OUTLINE_RETRY_MS); return false; }
     })();
     inflight = p;
     const ok = await p;
@@ -698,10 +699,10 @@ function outlineStore(repo) {
   };
 
   const promote = async (id, { repo: to = repo, includeAncestors = true, mode = "now" } = {}) => {
-    if (!(live.nodes ?? []).some((n) => n.id === id)) return { ok: false, error: "That item is gone" };
+    if (!(live.nodes ?? []).some((n) => n.id === id)) return { ok: false, error: tr("That item is gone") };
     try {
       dirty = true;
-      if (!(await save())) throw new Error(error() || "Not saved");
+      if (!(await save())) throw new Error(error() || tr("Not saved"));
       const j = await api("/api/outline/promote", { repo, nodeId: id, targetRepo: to, includeAncestors, mode });
       adopt(j.nodes);
       return { ok: true, ...j };
@@ -745,7 +746,7 @@ export function createOutline(repo) {
     refresh: on((s) => s.refresh(), Promise.resolve()),
     apply: on((s, r, o) => s.apply(r, o), false),
     save: on((s, o) => s.save(o), Promise.resolve(true)),
-    promote: on((s, id, o) => s.promote(id, o), Promise.resolve({ ok: false, error: "No workspace" })),
+    promote: on((s, id, o) => s.promote(id, o), Promise.resolve({ ok: false, error: tr("No workspace") })),
     undo: on((s, f) => s.undo(f), null),
     redo: on((s, f) => s.redo(f), null),
     nodes: () => cur()?.nodes() ?? [],

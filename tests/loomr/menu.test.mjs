@@ -22,7 +22,7 @@ test("a tab's menu: rename, move, terminal, panes, splits, put away, close; ends
   assert.deepEqual(labels(tabItems(list[0], { agent: fake.agents[0], list })),
     ["Rename…", "Move right", "Open terminal", "Show panes", "Split right", "Split down", "Put away", "Close tab"]);
   assert.deepEqual(labels(tabItems(list[1], { list, spaceId: "sp1" })), ["Open", "Rename…", "Move left", "Put away", "Close tab"]);
-  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["New tab here", "Rename…", "Close workspace…"]);
+  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["New tab here", "New Lead here…", "Rename…", "Close workspace…"]);
 });
 
 test("right-click on a sidebar tab opens the menu at the pointer; a menu row runs its command and closes", () => {

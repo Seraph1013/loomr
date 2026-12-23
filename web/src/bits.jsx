@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Show, createRenderEffect, createSignal, omit, untrack } from "solid-js";
 import { compile, parse, postprocess, preprocess } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
@@ -97,8 +98,8 @@ function enhanceMermaid(root) {
     toggle.className = "mermaid-toggle";
     toggle.dataset.mermaidToggle = "";
     toggle.setAttribute("aria-pressed", "false");
-    toggle.title = "Show Mermaid source";
-    toggle.textContent = "Code";
+    toggle.title = tr("Show Mermaid source");
+    toggle.textContent = tr("Code");
 
     acts.append(toggle);
     const copyBtn = box.querySelector(":scope > .copy-btn");
@@ -119,9 +120,9 @@ function enhanceMermaid(root) {
       diagram.hidden = showCode;
       pre.hidden = !showCode;
       box.dataset.mermaidBox = showCode ? "code" : "diagram";
-      toggle.textContent = showCode ? "Diagram" : "Code";
+      toggle.textContent = showCode ? tr("Diagram") : tr("Code");
       toggle.setAttribute("aria-pressed", showCode ? "true" : "false");
-      toggle.title = showCode ? "Show rendered diagram" : "Show Mermaid source";
+      toggle.title = showCode ? tr("Show rendered diagram") : tr("Show Mermaid source");
     });
   }
 }
@@ -137,14 +138,14 @@ export const Mono = (props) => {
 };
 export const Bang = (props) => (
   <Show when={props.n > 0}>
-    <span data-alert={props.n} role="img" aria-label={props.n + " blocked"} title={props.title ?? (props.n > 1 ? props.n + " need you" : "Needs you")} class="bang">{props.n > 1 ? "! " + props.n : "!"}</span>
+    <span data-alert={props.n} role="img" aria-label={props.n + " blocked"} title={props.title ?? (props.n > 1 ? props.n + tr(" need you") : tr("Needs you"))} class="bang">{props.n > 1 ? "! " + props.n : "!"}</span>
   </Show>
 );
 
 const TERM_CLS = "term-link";
 export const TermBadge = (props) => (
   <Show when={TERM_RE.test(props.id ?? "")} fallback={<span class={TERM_CLS}>{props.prefix ?? ""}{props.id}</span>}>
-    <button type="button" title="Peek terminal" onClick={() => props.onPeek(props.id)} class={cn(TERM_CLS, props.class)}>
+    <button type="button" title={tr("Peek terminal")} onClick={() => props.onPeek(props.id)} class={cn(TERM_CLS, props.class)}>
       <SquareTerminal />{props.prefix ?? ""}{props.id}
     </button>
   </Show>
@@ -173,12 +174,12 @@ export function DecisionOptions(props) {
   const tabStop = () => props.choices.find((c) => c.label === props.pick.label())?.label ?? props.choices[0].label;
   return (
     <Show when={props.choices?.length}>
-      <div data-decision-options role="radiogroup" aria-label="Options" onKeyDown={moveRadio} class={cn("opts", props.class)}>
+      <div data-decision-options role="radiogroup" aria-label={tr("Options")} onKeyDown={moveRadio} class={cn("opts", props.class)}>
         <For each={props.choices} keyed={(c) => c.label}>{(c) => (
           <button type="button" role="radio" aria-checked={props.pick.label() === c().label ? "true" : "false"} tabindex={tabStop() === c().label ? 0 : -1}
             data-decision-option data-recommended={c().recommended ? "true" : undefined} disabled={props.disabled} onClick={() => props.pick.pick(c().label)} class="opt">
             <span class="radio" aria-hidden="true" />
-            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">Recommended</span></Show></span>
+            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
           </button>
         )}</For>
       </div>
@@ -186,12 +187,12 @@ export function DecisionOptions(props) {
   );
 }
 export const ConfirmPick = (props) => (
-  <button type="button" data-decision-confirm class="confirm" disabled={props.disabled || props.pick.label() == null} onClick={() => props.pick.confirm()}>Confirm</button>
+  <button type="button" data-decision-confirm class="confirm" disabled={props.disabled || props.pick.label() == null} onClick={() => props.pick.confirm()}>{tr("Confirm")}</button>
 );
 
 export const ExpandToggle = (props) => (
   <button type="button" onClick={() => props.onToggle()} class="more-link w-fit gap-1 max-lg:min-h-9">
-    <Show when={props.open} fallback={<>{props.label ?? "Show more"}{props.bytes ? " · " + props.bytes + "B" : ""}<ChevronDown class="size-3.5 shrink-0" /></>}>Show less<ChevronUp class="size-3.5 shrink-0" /></Show>
+    <Show when={props.open} fallback={<>{props.label ?? tr("Show more")}{props.bytes ? " · " + props.bytes + "B" : ""}<ChevronDown class="size-3.5 shrink-0" /></>}>{tr("Show less")}<ChevronUp class="size-3.5 shrink-0" /></Show>
   </button>
 );
 
@@ -228,8 +229,8 @@ export function ReplyBox(props) {
   const enter = (ev) => { if (ev.key === "Enter" && composing(ev)) ev.preventDefault(); };
   return (
     <form class={cn("reply", props.class)} onSubmit={submit}>
-      <input name="text" value={text()} onInput={(ev) => change(ev.currentTarget.value)} onKeyDown={enter} placeholder={props.placeholder ?? "Custom reply · Enter to send"} enterkeyhint="send" aria-label={"Reply to " + props.thread} autofocus={props.autofocus} />
-      <button type="submit" disabled={props.act.sending(props.thread) || !text().trim()}><CornerDownLeft class="size-3.5" />Send</button>
+      <input name="text" value={text()} onInput={(ev) => change(ev.currentTarget.value)} onKeyDown={enter} placeholder={props.placeholder ?? tr("Custom reply · Enter to send")} enterkeyhint="send" aria-label={tr("Reply to ") + props.thread} autofocus={props.autofocus} />
+      <button type="submit" disabled={props.act.sending(props.thread) || !text().trim()}><CornerDownLeft class="size-3.5" />{tr("Send")}</button>
     </form>
   );
 }

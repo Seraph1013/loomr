@@ -5,7 +5,7 @@ import { LIGHT, DARK, BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, 
 export const KEY_CUSTOM = "loomr.custom";
 export const userDir = () => `${appHome()}/loomr-user`;
 export const userFile = () => `${userDir()}/custom.json`;
-const POLL_MS = 2500;
+const POLL_MS = 2500, WATCHED_MS = 15_000, PLACE_MS = 60_000;
 const PLAIN = resolve(null);
 
 let memo = { rev: null, cfg: PLAIN };
@@ -42,13 +42,16 @@ export async function loadCustom() {
 export const errorLine = (e) => tr("{0}: {1}. {2}", e.where, e.got, e.allow);
 export const errorShort = (e) => errorLine(e.allow.length > 60 ? { ...e, allow: `${e.allow.slice(0, 40).replace(/[、,][^、,]*$/, "")}${tr("… the whole list is in Loomr settings")}` } : e);
 
+let placed = { key: null, at: 0 };
 export async function placeLayout(cfg) {
   const shown = shared("layout");
   if (shown !== "loomr" && shown !== MINE) return;
   const bar = window()?.buttons === true;
   if (!cfg.ownLayout && !bar) { if (shown === MINE) run("layout.switch", { name: "loomr" }); return; }
+  const text = await read(`${appHome()}/layouts/loomr.json`), key = `${memo.rev}|${bar}|${shown}|${text?.length}|${themes().length}`;
+  if (placed.key === key && Date.now() - placed.at < PLACE_MS) return;
   let base = null;
-  try { base = JSON.parse(await read(`${appHome()}/layouts/loomr.json`)); } catch { }
+  try { base = JSON.parse(text); } catch { }
   const tree = base && layoutFor(base, cfg, { bar });
   if (!tree) return;
   const all = themes(), from = (name) => all.find((x) => x.name === name)?.colors;
@@ -57,6 +60,7 @@ export async function placeLayout(cfg) {
     await put(`${appHome()}/themes/${MINE_THEMES[mode]}.json`, JSON.stringify(themeFor(colors, cfg.colors[mode], fallback), null, 2) + "\n");
   }
   await put(`${appHome()}/layouts/${MINE}.json`, JSON.stringify(tree, null, 2) + "\n");
+  placed = { key, at: Date.now() };
   if (shown === "loomr") run("layout.switch", { name: MINE });
 }
 
@@ -64,8 +68,9 @@ const quietly = (fn) => async (cx) => { try { await fn(); } catch { } cx?.notify
 export function startCustom(cx) {
   if (checking()) return;
   cx?.spawn?.(quietly(loadCustom));
-  cx?.timer?.every?.(POLL_MS, (cx) => cx.spawn(quietly(loadCustom)));
+  cx?.timer?.every?.(window()?.platform === "windows" ? WATCHED_MS : POLL_MS, (cx) => cx.spawn(quietly(loadCustom)));
   cx?.spawn?.(async (cx) => {
+    if (window()?.platform === "windows") await ensureDir().catch(() => {});
     for (;;) {
       let ch = null;
       try { ch = await watchFolder(userDir()); } catch { return; }

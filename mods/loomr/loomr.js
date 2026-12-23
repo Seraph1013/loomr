@@ -1,13 +1,15 @@
 import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
 import { shared, setShared, spaces, openOverlay, exec, checking, run } from "herdr";
-import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, hint } from "./state.js";
+import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, hint } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
 import { openNewTab, round, spec, iconPath, extras, KEY_FILL } from "./buttons.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
+import { gateAt, isMarked, onWindows, KEY_GUARDED } from "./desk.js";
+import { GATE_SHORT, KEY_WORK } from "./core/gate.js";
 import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldIcon, foldStatus, mergeQuoteText, LEAD, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
 
@@ -35,7 +37,9 @@ export function sideRows(space = activeSpace(), agentsOnly = false) {
   const skip = (a, term) => agentsOnly && shellLike(a, term);
   for (const tab of (space?.tabs ?? []).filter((x) => !x.settled)) {
     const list = tabAgents(tab.id), lead = leadOf(tab, list), home = lead ? bare(lead.address) : `tab:${tab.id}`;
-    if (!skip(lead, termOf(lead?.address))) nodes.push({ key: home, parent: parentOf(lead), orch: isOrch(lead), tab, agent: lead, lead: true });
+    const lone = lead ? null : tabTerminal(tab), marked = lone && isMarked(lone);
+    if (marked) nodes.push({ key: bare(lone), parent: null, orch: true, tab, agent: null, term: termOf(lone), lead: true, waits: true });
+    else if (!skip(lead, termOf(lead?.address))) nodes.push({ key: home, parent: parentOf(lead), orch: isOrch(lead), tab, agent: lead, lead: true });
     for (const a of list) if (a !== lead && !skip(a, termOf(a.address))) nodes.push({ key: bare(a.address), parent: parentOf(a), home, tab, agent: a, lead: false });
   }
   const settled = new Set((space?.tabs ?? []).filter((x) => x.settled).map((x) => x.id));
@@ -52,6 +56,8 @@ export function sideRows(space = activeSpace(), agentsOnly = false) {
   return treeRows(nodes);
 }
 
+const markedAgent = (id) => shared(KEY_GUARDED)?.agents?.[id] ?? null;
+const waitingName = (id, term) => frame().names[id] ?? agentTitle(null, term, { orchestrator: true, cwd: frame().cwds[id] ?? null });
 export const KEY_ORCH_MODE = "loomr.side.orchMode";
 export const orchMode = () => shared(KEY_ORCH_MODE) === true;
 export const toggleOrchMode = () => setShared(KEY_ORCH_MODE, !orchMode());
@@ -70,11 +76,12 @@ const spacesKey = () => (orchMode() ? KEY_LEAD_SPACES : KEY_SPACES);
 export const isSpaceOpen = (space) => spaceOpen(shared(spacesKey()), space);
 export const setSpaceOpen = (space, open) => setShared(spacesKey(), pickSpace(shared(spacesKey()), space, open, spaces()));
 
-const rowBlocked = (r) => (r.agent?.status ?? r.term?.status) === "blocked"
+const workOf = (key) => shared(KEY_WORK)?.[key] ?? null;
+const rowBlocked = (r) => Boolean(gateAt(r.key)) || workOf(r.key)?.asks === true || (r.agent?.status ?? r.term?.status) === "blocked"
   || (r.lead && r.tab.status === "blocked" && !tabAgents(r.tab.id).some((a) => a.status === "blocked"));
 export const blockedKeys = (rows) => new Set(rows.filter(rowBlocked).map((r) => r.key));
 
-const rowStatus = (r) => (r.lead ? r.tab.status : r.agent?.status ?? r.term?.status) ?? null;
+const rowStatus = (r) => (gateAt(r.key) || workOf(r.key)?.asks ? "blocked" : r.lead ? r.tab.status : r.agent?.status ?? r.term?.status) ?? null;
 export const spaceStatus = (rows) => foldStatus(rows.flatMap((r) => [rowStatus(r), r.agent?.status]));
 
 export const KEY_FOLDED = "loomr.side.folded";
@@ -116,13 +123,13 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
   const row = (r, g) => {
     const { tab, agent: a, lead, ext } = r;
     const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
-    const alert = alertMark(id, (rowBlocked(r) ? 1 : 0) + (r.collapsed ? under.get(r.key) : 0), t);
+    const gate = gateAt(r.key), alert = alertMark(id, (rowBlocked(r) ? 1 : 0) + (r.collapsed ? under.get(r.key) : 0), t, ...(gate && !r.collapsed ? [tr(GATE_SHORT[gate.kind])] : []));
     const on = here && !ext && tab.active && (lead ? !kidOn : cur?.address === a.address);
-    const orch = isOrch(a);
-    const label = lead && !orch && !r.depth ? sessionTitle(tab, a, termOf(a?.address)) : lead ? tabBase(tab, a) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: space?.name ?? "" }) : agentBase(a);
-    const engine = orch ? engineOf(a, termOf(a.address)) : null, tag = leadTag(a), writing = orch && names?.id === r.key;
+    const orch = isOrch(a) || r.waits === true;
+    const label = !orch && workOf(r.key) && !a?.pane_name ? workOf(r.key).title : r.waits ? waitingName(r.key, r.term) : lead && !orch && !r.depth ? sessionTitle(tab, a, termOf(a?.address)) : lead ? tabBase(tab, a) : !a ? agentTitle(null, r.term) : ext ? agentTitle(a, r.term, { space: space?.name ?? "" }) : agentBase(a);
+    const engine = r.waits ? markedAgent(r.key) : orch ? engineOf(a, termOf(a.address)) : null, tag = leadTag(a), writing = orch && names?.id === r.key;
     const rename = (cx) => names?.open(r.key, leadById(r.key), cx);
-    const open = lead ? () => { enter(); showTab(tab, kids ? a.address : null); } : ext ? () => openLinked(r) : () => { enter(); showAgent(a.address, here ? tab : { ...tab, active: false }); };
+    const open = lead ? () => { enter(); showTab(tab, kids ? a?.address : null); } : ext ? () => openLinked(r) : () => { enter(); showAgent(a.address, here ? tab : { ...tab, active: false }); };
     const address = a?.address ?? r.term?.address;
     const menu = lead ? () => tabItems(tab, { lead: orch && names ? r.key : null, agent: tabAgents(tab.id)[0] ?? null, spaceId: here ? null : space.id, list: tabs }) : () => [orch && names ? renameItem(r.key) : null, { label: tr("Open terminal"), act: "terminal", args: { address } }];
     return h_flex().id(id).relative().flex_none().h(g.h).pl(g.pl).pr(12).gap(9).items_center().rounded(Math.floor(g.h / 2)).text_size(g.font)
@@ -189,7 +196,8 @@ export function watchComposerQuote(composer, cx) {
   composer.quoteAt = q?.at && Date.now() - q.at >= 15_000 ? q.at : null;
   composer.quoteSwitchAt = null;
   composer.fillAt = shared(KEY_FILL)?.at ?? null;
-  if (!checking() && cx?.timer?.every) cx.timer.every(80, (c) => { applyComposerQuote(composer, c); applyFill(composer, c); });
+  composer.asks = (c) => { applyComposerQuote(composer, c); applyFill(composer, c); };
+  if (!checking() && cx?.timer?.every) cx.timer.every(onWindows() ? 1000 : 80, composer.asks);
 }
 
 export async function skillList(cwd) {

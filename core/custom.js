@@ -3,11 +3,11 @@ import { tr } from "./i18n.js";
 
 export const LIGHT = Object.freeze({
   background: "#ffffff", canvas: "#ffffff", chrome: "#ffffff", raised: "#f5f5f5", hover: "#f0f0f0", selected: "#ebebeb", border: "#e6e6e6",
-  foreground: "#1a1a1a", muted: "#646464", dim: "#8a8a8a", accent: "#1a1a1a", working: "#646464", done: "#16865a", blocked: "#d6334a",
+  foreground: "#1a1a1a", muted: "#646464", dim: "#6e6e6e", accent: "#1a1a1a", working: "#646464", done: "#16865a", blocked: "#d6334a",
 });
 export const DARK = Object.freeze({
   background: "#202020", canvas: "#202020", chrome: "#1c1c1c", raised: "#272727", hover: "#2c2c2c", selected: "#363636", border: "#323232",
-  foreground: "#ececec", muted: "#a2a2a2", dim: "#757575", accent: "#ececec", working: "#a2a2a2", done: "#3fb37f", blocked: "#ec5e70",
+  foreground: "#ececec", muted: "#a2a2a2", dim: "#949494", accent: "#ececec", working: "#a2a2a2", done: "#3fb37f", blocked: "#ec5e70",
 });
 export const CODE_FONT = "JetBrains Mono";
 export const ACCENTS = [["默认", null], ["墨绿", "#2f6f5e"], ["蓝", "#2f6fdb"], ["紫", "#7a5af0"], ["橙", "#c2571a"], ["红", "#c8324a"]];

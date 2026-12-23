@@ -1,8 +1,8 @@
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, skin, custom } from "./ui.js";
+import { div, v_flex, h_flex, skin, custom, passOn, winHost, agentStates } from "./ui.js";
 import { buttonOf } from "./core/custom.js";
-import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
+import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, shared, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { INK, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove, txt, flexCenter, softFill } from "./kit/tokens.js";
 import {
   feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
@@ -10,15 +10,18 @@ import {
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, terminalAlert,
   blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt,
-  openTarget, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
+  openTarget, stuckOf, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
 } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
-import { tr, trn, live, langNow } from "./core/i18n.js";
+import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
+import { tr, trn, live, langNow, relabel } from "./core/i18n.js";
 
+const starts = () => shared("loomr.lead.starts");
+const isPendingNow = (t) => String(t.status).startsWith("BLOCKED");
 const receiptNow = (ok, text) => receiptOf(ok, text, Date.now());
 
-const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
+const TICK_MS = 1000, REFRESH_MS = 5000, QUIET_MS = 10_000, OWN_TOUCH_MS = 700, ROW_CHARS = 280, GROUP_STEP = 25;
 const BAR_H = 56;
 const TERM_ALERT = "#e5484d";
 const LIVE_GREEN = "#16865a", LIVE_GREEN_DARK = "#3fb37f";
@@ -38,7 +41,7 @@ export default class Spec01Panel extends View {
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
     this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Set();
     this.loaded = false; this.loading = false; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
-    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map();
+    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map(); this.sentPicks = new Map();
     live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
     if (checking()) return;
@@ -59,7 +62,7 @@ export default class Spec01Panel extends View {
         const touched = stateChange(ch);
         if (touched.snooze) this.loadSnooze(cx);
         if (touched.outline) { this.outliner.refresh(cx); this.watchOutlines(cx); }
-        if (touched.feed) { this.dirty = true; this.tick(cx); }
+        if (touched.feed && !(winHost() && (this.loading || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
       }
     });
     this.watchOutlines(cx);
@@ -90,10 +93,11 @@ export default class Spec01Panel extends View {
     this.search.set_value("");
     this.streamKey = this.repo + "|";
     const now = Date.now(), groups = deliverableGroups(inScope(this.threads, this.repo), this.events, { now, snoozed: this.snoozed, query: "" });
-    const key = ["needsYou", "live", "unverified", "verified", "snoozed"].find((k) => groups[k].some((c) => c.thread.thread === threadId));
+    const key = ["needsYou", "live", "failed", "unverified", "verified", "snoozed"].find((k) => groups[k].some((c) => c.thread.thread === threadId));
     if (key === "needsYou") { this.tab = "pending"; cx.notify(); return; }
     const at = groups[key]?.findIndex((c) => c.thread.thread === threadId) ?? -1;
-    if (key === "unverified") { if (at >= freshCount(groups.unverified, now)) this.groupLimits.set(key, true); }
+    if (key === "failed") this.groupLimits.set(key, at + 1);
+    else if (key === "unverified") { if (at >= freshCount(groups.unverified, now)) this.groupLimits.set(key, true); }
     else if (key === "verified" || key === "snoozed") { this.openSections.add(key); if (at >= this.groupLimitOf(key)) this.groupLimits.set(key, at + 1); }
     if (key !== "live") this.unfolded.add(threadId);
     if (!this.expanded.has(threadId)) this.toggleExpand(threadId, cx);
@@ -180,6 +184,7 @@ export default class Spec01Panel extends View {
 
   tick(cx) {
     const now = Date.now();
+    if (this.inputLang !== langNow()) { this.inputLang = langNow(); relabel(); for (const [k, i] of [...this.inputs]) if (!i.value()) { i.release(); this.inputs.delete(k); } this.syncInputs(); cx.notify(); }
     if (this.nextWake && now >= this.nextWake) {
       this.snoozed = pruneSnooze(this.snoozed, now);
       this.nextWake = nextSnoozeExpiry(this.snoozed, now);
@@ -190,15 +195,19 @@ export default class Spec01Panel extends View {
     if (this.receipt && !liveReceipt(this.receipt, now)) { this.receipt = null; cx.notify(); }
     if (this.outliner.follow(cx)) cx.notify();
     if (this.tab === "outline" && this.outliner.stale(now) && window()?.visible !== false) this.outliner.refresh(cx);
-    if (now - this.lastLoad > REFRESH_MS) this.dirty = true;
+    const states = winHost() ? agentStates() : null, moved = states !== this.states;
+    this.states = states;
+    if ((winHost() && moved) || now - this.lastLoad > (winHost() && !this.hurry(now) ? QUIET_MS : REFRESH_MS)) this.dirty = true;
     if (!this.dirty || this.loading || window()?.visible === false) return;
     this.dirty = false; this.loading = true;
     cx.spawn(async (cx) => {
-      try { const { threads, events } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded]); this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
+      try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; this.loading = false; this.lastLoad = Date.now(); cx.notify();
     });
   }
+
+  hurry(now) { return Object.keys(this.desk?.gates ?? {}).length > 0 || (starts() ?? []).some((s) => !s.up && now - s.at < 90_000); }
 
   syncInputs() {
     const now = Date.now();
@@ -209,7 +218,6 @@ export default class Spec01Panel extends View {
     for (const id of want) this.input(id);
   }
   input(id) {
-    if (this.inputLang !== langNow()) { this.inputLang = langNow(); for (const [k, i] of this.inputs) if (!i.value()) { i.release(); this.inputs.delete(k); } }
     if (!this.inputs.has(id)) {
       const i = InputState.new({ placeholder: tr("Reply · Enter to send") });
       i.on("change", (_e, cx) => cx.notify()); i.on("submit", (_e, cx) => this.send(id, cx));
@@ -256,7 +264,7 @@ export default class Spec01Panel extends View {
     input?.set_value(""); this.receipt = receiptNow(true, tr("Sending → {0}", thread.terminal ?? thread.thread)); cx.notify();
     cx.spawn(async (cx) => {
       const r = await deliverReply((a) => this.feed(a), thread, text).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
-      if (!r?.ok) input?.set_value(text); else if (this.reply === id) { this.reply = null; this.syncInputs(); }
+      if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
       this.receipt = r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
       this.dirty = true; cx.notify();
     });
@@ -314,11 +322,12 @@ export default class Spec01Panel extends View {
     const p = this.picks.get(t.thread);
     return p && p.at === t.blocked_at && choicesOf(t).some((c) => c.label === p.label) ? p.label : null;
   }
-  pick(t, label, cx) { this.picks.set(t.thread, { at: t.blocked_at, label }); cx.notify(); }
+  sentPick(t) { const s = this.sentPicks.get(t.thread); return Boolean(s) && s.at === t.blocked_at; }
+  pick(t, label, cx) { if (this.sentPick(t)) return; this.picks.set(t.thread, { at: t.blocked_at, label }); cx.notify(); }
   confirmPick(t, cx) {
     const label = this.pickedOf(t);
-    if (label == null) return;
-    this.picks.delete(t.thread);
+    if (label == null || this.sentPick(t)) return;
+    this.sentPicks.set(t.thread, { at: t.blocked_at, label });
     this.answer(t.thread, label, cx);
   }
 
@@ -348,11 +357,11 @@ export default class Spec01Panel extends View {
   }
 
   confirmKey(t) {
-    const ready = this.pickedOf(t) != null, clean = INK.clean;
+    const sent = this.sentPick(t), ready = !sent && this.pickedOf(t) != null, clean = INK.clean;
     return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label(tr("Confirm"))
       .h(clean ? 30 : 26).px(clean ? 16 : 12).rounded(clean ? 15 : 4).text_size(12.5).font_medium()
       .when(ready, (el) => el.cursor_pointer().bg(clean ? INK.foreground : INK.solid).text_color(clean ? INK.chrome : INK.solidForeground).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.confirmPick(t, cx)))
-      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child(tr("Confirm")));
+      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child(sent ? tr("Answer sent. Waiting for the agent.") : tr("Confirm")));
   }
 
   cleanReplyBox(sendId, threadId, input) {
@@ -366,15 +375,15 @@ export default class Spec01Panel extends View {
   }
 
   pendingCard(t, now, first = false) {
-    const clean = INK.clean, input = this.input(t.thread), choices = choicesOf(t);
+    const clean = INK.clean, input = this.inputs.get(t.thread), choices = choicesOf(t);
     const reason = clean && t.blocked_reason ? this.cleanBodyText("more-" + t.thread, "p:" + t.thread, t.blocked_reason, INK.muted, 12.5) : null;
     const footer = clean
       ? h_flex().items_center().gap(4).w_full()
           .child(h_flex().flex_1().min_w(0).items_center().gap(2).ml(-7)
             .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true))))
           .child(h_flex().flex_none().items_center().gap(2).mr(-7)
-            .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", tr("Snooze 1 day")), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx), INK.dim, true)))
-            .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", tr("Snooze 3 days")), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx), INK.dim, true))))
+            .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", tr("Snooze 1 day")), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx), INK.dim, true).tooltip(tr("Leaves the Inbox and comes back in 1 day"))))
+            .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", tr("Snooze 3 days")), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx), INK.dim, true).tooltip(tr("Leaves the Inbox and comes back in 3 days")))))
       : h_flex().items_center().gap(10).w_full().pt(2)
           .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx))))
           .child(div().flex_1())
@@ -393,6 +402,16 @@ export default class Spec01Panel extends View {
     return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)).child(this.confirmKey(t)))
       .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
       .child(footer);
+  }
+
+  stuck(threads) { return stuckOf(threads, this.desk).filter((x) => !this.repo || x.repo === this.repo); }
+  stuckCard(x, first) {
+    const id = "stuck-" + x.terminal;
+    return v_flex().id(id).gap(8).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
+      .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(tr(GATE_TITLE[x.kind], x.agent ?? "@" + x.terminal)))
+      .child(h_flex().items_center().gap(6).w_full().child(txt(tr(GATE_SHORT[x.kind]), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.dim).child(x.name ?? "@" + x.terminal)))
+      .child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(tr(GATE_SAY[x.kind])))
+      .child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(30).px(14).rounded(15).cursor_pointer().text_size(12.5).font_medium().bg(INK.foreground).text_color(INK.chrome).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.focus(x.terminal, cx)).child(tr("Open terminal"))));
   }
 
   linkPill(idPrefix, url, label = "") {
@@ -432,8 +451,8 @@ export default class Spec01Panel extends View {
   statusBadge(t, custom = null) {
     const hot = INK.alert ?? TERM_ALERT;
     const { tone, terminal, ...said } = custom ?? taskStatus(t), label = tr(said.label), fill = softFill();
-    if (terminal) {
-      const tip = terminalAlert(t);
+    if (terminal || (tone === "blocked" && !isPendingNow(t))) {
+      const tip = terminal ? terminalAlert(t) : label;
       if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(hot).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
       return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(hot, "24")).border(1).border_color(alpha(hot, "66")).tooltip(tip)
         .child(div().size(6).flex_none().rounded_full().bg(hot)).child(div().text_size(11).font_semibold().text_color(hot).child(label));
@@ -480,6 +499,13 @@ export default class Spec01Panel extends View {
       .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(tr("Collapse")).on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
   }
 
+  basisTip(c) { return c.basis === "own" ? "Verified by a command the worker or Lead picked, not by the check this repo agreed on." : c.basis === "contract" ? "Verified by the repo's agreed check." : null; }
+  troubleLine(c) { return c.trouble?.kind === "failed" ? tr("Its command exited {0}.", c.trouble.exit) : c.trouble ? tr("The worker's terminal closed before it delivered. Ask the Lead to dispatch it again.") : null; }
+  bareTag(t) {
+    return div().id("bare-" + t.thread).flex_none().h(20).px(7).flex().items_center().rounded(10).border(1).border_color(INK.unverified).text_size(11).font_medium().text_color(INK.unverified)
+      .tooltip(tr("This worker runs without a sandbox: it can write anywhere you can, and an approval in this repo's ledger may not be yours.")).child(tr("Not isolated"));
+  }
+
   foldedRow(c, now, first = false, group = null) {
     const t = c.thread, r = compactRow(c, group, now), click = (_e, cx) => this.toggleUnfold(t.thread, cx);
     if (!INK.clean) return h_flex().id("row-" + t.thread).w_full().h(30).px(14).gap(8).items_center().border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(click)
@@ -487,9 +513,10 @@ export default class Spec01Panel extends View {
     return h_flex().id("row-" + t.thread).w_full().h(36).px(18).mt(first ? 2 : 0).gap(8).items_center().cursor_pointer().hover((s) => s.bg(alpha(INK.hover, "55"))).on_click(click)
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(INK.foreground).child(r.title))
       .child(h_flex().flex_none().items_center().gap(6)
+        .when(c.unconfined, (el) => el.child(this.bareTag(t)))
         .child(r.mark
-          ? div().id("rowmark-" + t.thread).flex_none().text_size(11.5).text_color(INK.dim).tooltip(tr(r.label)).child(r.mark)
-          : div().id("rowdot-" + t.thread).size(6).flex_none().rounded_full().bg(INK[r.tone] ?? INK.dim).tooltip(tr(r.label)))
+          ? div().id("rowmark-" + t.thread).flex_none().text_size(11.5).text_color(r.own ? INK.unverified : INK.dim).tooltip(tr(this.basisTip(c) ?? r.label)).child(r.own ? "✓ " + tr("own check") : r.mark)
+          : c.trouble ? this.statusBadge(t, cardStatus(c, group, now)) : div().id("rowdot-" + t.thread).size(6).flex_none().rounded_full().bg(INK[r.tone] ?? INK.dim).tooltip(tr(r.label)))
         .child(txt(r.time, 11.5, INK.dim)));
   }
 
@@ -498,7 +525,7 @@ export default class Spec01Panel extends View {
     const grp = group ?? c.group ?? null, compact = isCompactGroup(grp);
     if (compact && !this.unfolded.has(t.thread)) return this.foldedRow(c, now, first, grp);
     const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
-    const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil), withdrawable = grp === "unverified" && this.on("撤回");
+    const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil), withdrawable = (grp === "unverified" || grp === "failed") && this.on("撤回");
     const badgeOverride = cardStatus(c, grp, now);
     const prefix = e ? [postByline(e), tr(ACTION[e.kind] ?? e.kind)].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
@@ -521,9 +548,11 @@ export default class Spec01Panel extends View {
       .hover((s) => s.bg(alpha(INK.hover, "55"))).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
       .child(h_flex().items_start().gap(8).w_full()
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
-        .child(h_flex().flex_none().items_center().gap(6).mt(1).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
+        .child(h_flex().flex_none().items_center().gap(6).mt(1).when(c.unconfined, (el) => el.child(this.bareTag(t))).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
       .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(8).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
         .child(txt(tr("Matched history · {0}", age(e.ts, now)), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
+      .when(Boolean(this.troubleLine(c)), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(tinted() ? INK.blocked : INK.foreground).child(this.troubleLine(c))))
+      .when(c.basis === "own", (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height("18px").text_color(INK.muted).child(tr(this.basisTip(c)))))
       .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.meta(fold)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
@@ -638,29 +667,32 @@ export default class Spec01Panel extends View {
     if (this.tab === "outline") return this.outliner.body();
     if (this.tab === "pending") {
       const groups = this.groupsFor(threads, now, "");
-      const pending = groups.needsYou.map((c) => c.thread);
+      const pending = groups.needsYou.map((c) => c.thread), stuck = this.stuck(threads);
       return v_flex().id("pending-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(clean, (el) => el.bg(INK.chrome))
-        .when(pending.length === 0, (el) => el.child(v_flex().px(18).items_center().gap(10)
+        .when(pending.length === 0 && !stuck.length, (el) => el.child(v_flex().px(18).items_center().gap(10)
           .child(this.empty(tr("No pending decisions")))
           .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(tr("{0} snoozed · View", groups.snoozed.length))))))
-        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f)) : pending.map((t) => this.pendingCard(t, now)));
+        .children(stuck.map((x, i) => this.stuckCard(x, i === 0)))
+        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f && !stuck.length)) : pending.map((t) => this.pendingCard(t, now)));
     }
     const query = this.search.value(), skey = `${this.repo}|${query}`;
     if (skey !== this.streamKey) { this.streamKey = skey; this.streamLimit = 25; this.showDormant = false; this.groupLimits.clear(); this.confirmWithdraw = null; }
     const groups = this.groupsFor(threads, now, query), searching = Boolean(query.trim());
     const sections = [];
     if (searching) {
-      for (const [k, label] of [["needsYou", tr("Inbox")], ["live", tr("Live")], ["unverified", tr("Unverified")], ["verified", tr("Verified")], ["snoozed", tr("Snoozed")]]) {
+      for (const [k, label] of [["needsYou", tr("Inbox")], ["live", tr("Live")], ["failed", tr("Failed or stopped")], ["unverified", tr("Unverified")], ["verified", tr("Verified")], ["snoozed", tr("Snoozed")]]) {
         const el = this.deliverableSection(k, label, groups[k], now, { folded: false, searching: true, first: sections.length === 0 });
         if (el) sections.push(el);
       }
     } else {
       const live = this.deliverableSection("live", tr("Live"), groups.live, now, { first: true });
-      const unverified = this.deliverableSection("unverified", tr("Unverified"), groups.unverified, now, { first: !live, fresh: freshCount(groups.unverified, now) });
+      const unverified = this.deliverableSection("unverified", tr("Unverified"), groups.unverified, now, { first: !live && !groups.failed.length, fresh: freshCount(groups.unverified, now) });
+      const failed = this.deliverableSection("failed", tr("Failed or stopped"), groups.failed, now, { first: !live });
       const foldedOrder = [["verified", tr("Verified")], ["snoozed", tr("Snoozed")]];
       const foldedEls = foldedOrder.map(([k, label]) => this.deliverableSection(k, label, groups[k], now, { folded: true })).filter(Boolean);
       if (live) sections.push(live);
-      else if (unverified || foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(tr("Nothing live")));
+      else if (failed || unverified || foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(tr("Nothing live")));
+      if (failed) sections.push(failed);
       if (unverified) sections.push(unverified);
       if (foldedEls.length) sections.push(v_flex().w_full().pt(sections.length ? 8 : 0).children(foldedEls));
     }
@@ -690,7 +722,7 @@ export default class Spec01Panel extends View {
         const snz = this.threads.filter((t) => (!c.repo || t.repo === c.repo) && t.status.startsWith("BLOCKED") && this.snoozed[t.thread] > now).length;
         return snz ? { ...c, blocked: Math.max(0, c.blocked - snz) } : c;
       });
-      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length;
+      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length + this.stuck(threads).length;
       this.viewCache = { key: vkey, chips, threads, pending };
     }
     const { chips, threads, pending } = this.viewCache, notice = this.error ? { ok: false, text: tr("Feed read failed · {0}", this.error) } : liveReceipt(this.receipt, now);

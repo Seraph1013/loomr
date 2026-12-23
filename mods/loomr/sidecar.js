@@ -1,4 +1,4 @@
-import { exec, hc, home, appHome, window, readTextFile, writeTextFile } from "herdr";
+import { exec, hc, home, appHome, window, shared, setShared, readTextFile, writeTextFile } from "herdr";
 import { agyLost, findAgyLog, recoverAgyLog } from "./core/agylog.js";
 import { bare } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
@@ -23,7 +23,7 @@ export function parseAnswer(stdout) {
 export async function call(cmd, args = []) {
   const argv = [cmd, ...args, "--home", appHome()];
   let r;
-  try { r = await exec(sidecarPath(), argv); }
+  try { r = await exec(sidecarPath(), argv, { timeout: 20_000 }); }
   catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: tr("The Flockbook sidecar could not start ({0}).", e) } }; }
   const a = parseAnswer(r && r.stdout);
   if (!a.header || !a.end) {
@@ -37,11 +37,20 @@ export async function call(cmd, args = []) {
   return a;
 }
 
-let known = null;
+const KEY_COMMANDS = "loomr.helper.commands";
+let known = null, asking = null;
+async function askCommands() {
+  const r = await call("version");
+  if (r.error) return;
+  known = new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
+  if (window()?.platform === "windows" && JSON.stringify(shared(KEY_COMMANDS) ?? null) !== JSON.stringify([...known])) setShared(KEY_COMMANDS, [...known]);
+}
 export async function hasCommand(name) {
   if (!known) {
-    const r = await call("version");
-    if (!r.error) known = new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
+    const kept = window()?.platform === "windows" ? shared(KEY_COMMANDS) : null;
+    asking ??= askCommands().finally(() => { asking = null; });
+    if (Array.isArray(kept) && kept.length) return kept.includes(name);
+    await asking;
   }
   return Boolean(known?.has(name));
 }

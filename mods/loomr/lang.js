@@ -13,9 +13,10 @@ const LOOKS = {
 export const localeIn = (text) => /(?:^|[\s"(])([a-z]{2,3})(?:[-_][A-Za-z]{2,4})*(?=[\s".,;)]|$)/m.exec(String(text ?? "").replace(/^.*REG_\w+\s+/m, ""))?.[0].trim().replace(/^["(]+/, "") ?? null;
 let looked = false;
 export async function findLocale() {
-  if (looked || checking()) return;
+  const platform = window()?.platform;
+  if (looked || !platform || checking()) return;
   looked = true;
-  for (const [cmd, args] of LOOKS[window()?.platform] ?? []) {
+  for (const [cmd, args] of LOOKS[platform] ?? []) {
     let r = null;
     try { r = await exec(cmd, args, { timeout: 4000 }); } catch { }
     const found = r?.code === 0 ? localeIn(r.stdout) : null;

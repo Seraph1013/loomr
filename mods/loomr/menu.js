@@ -76,8 +76,8 @@ export function tabItems(tab, { lead = null, agent = null, spaceId = null, list 
   return menuItems("标签菜单", [
     ["打开", spaceId && !tab.active ? { label: tr("Open"), act: "open-tab", args: { space: spaceId, tab: tab.id } } : null],
     ["重命名", lead ? renameItem(lead) : { label: tr("Rename…"), cmd: "tab.rename", args: { id: tab.id } }],
-    ["左移", i > 0 ? { label: tr("Move up"), cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null],
-    ["右移", i >= 0 && i < list.length - 1 ? { label: tr("Move down"), cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null],
+    ["左移", i > 0 ? { label: tr("Move left"), cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null],
+    ["右移", i >= 0 && i < list.length - 1 ? { label: tr("Move right"), cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null],
     ["打开终端", agent ? { label: tr("Open terminal"), act: "terminal", args: { address: agent.address }, sep: true } : null],
     ["对话或窗格", shown && agent && !screensSplit() ? (shownScreen() === "tab" ? { label: tr("Show chat"), act: "chat" } : { label: tr("Show panes"), act: "panes" }) : null],
     ["向右分屏", shown ? { label: tr("Split right"), cmd: "pane.split", args: { direction: "right" } } : null],

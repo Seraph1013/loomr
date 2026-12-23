@@ -12,7 +12,7 @@ export const KEY_FILL = "loomr.composer.fill";
 export function openNewLead(space = spaces().find((s) => s.active) ?? null) {
   return openOverlay({ mod: "loomr", props: { view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, kind: "dialog", modal: true, width: 560, height: 0.86 });
 }
-export const openNewTab = () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 });
+export const openNewTab = (at = "pointer") => openOverlay({ mod: "new-menu", kind: "popup", at, width: 250, height: 512 });
 
 export const listed = (place, name) => custom().buttons[place].includes(name);
 export const spec = (name) => buttonOf(custom(), name);
@@ -37,9 +37,9 @@ export const terminalArgv = (line, platform) => (platform === "windows"
   ? ["powershell.exe", "-NoLogo", "-NoExit", "-Command", line]
   : ["/bin/sh", "-c", `${line}\nexec "\${SHELL:-/bin/sh}"`]);
 
-export async function press(name) {
+export async function press(name, at = null) {
   const b = spec(name);
-  if (b.act) return act(b.act);
+  if (b.act) return b.act.loomr === "new-tab" && at ? openNewTab(at) : act(b.act);
   if (b.fill) { showScreen("chat"); return setShared(KEY_FILL, { text: b.fill, at: Date.now() }); }
   if (!b.command) return null;
   const now = await freshConfig(), line = now?.mine[name]?.["运行命令"] ?? null;

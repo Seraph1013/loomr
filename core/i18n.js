@@ -21,19 +21,22 @@ export function keyHint(chord, platform) {
   return parts.map((p) => ({ mod: "Ctrl", ctrl: "Ctrl", alt: "Alt", shift: "Shift" })[p] ?? (p.length === 1 ? p.toUpperCase() : p)).join("+");
 }
 
+const lives = new Set();
 export function live(owner, key, make, wire = () => {}) {
-  let at = lang, input = make();
-  Object.defineProperty(owner, key, { configurable: true, set(v) { input = v; }, get() {
-    if (at !== lang) {
-      at = lang;
-      const was = input.value();
-      input.release?.();
-      input = make(); wire(input);
-      if (was) input.set_value(was);
-    }
-    return input;
-  } });
-  wire(input);
+  owner[key] = make(); wire(owner[key]);
+  lives.add({ owner, key, make, wire, at: lang });
+}
+export function relabel() {
+  let n = 0;
+  for (const l of lives) {
+    if (l.at === lang) continue;
+    l.at = lang; n++;
+    const old = l.owner[l.key], was = old.value(), next = l.owner[l.key] = l.make();
+    l.wire(next);
+    if (was) next.set_value(was);
+    old.release?.();
+  }
+  return n > 0;
 }
 
 const DAYS = { Sun: "周日", Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六" };
