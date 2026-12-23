@@ -482,7 +482,7 @@ function replaceFile(path, text, next, dryRun) {
 }
 const writeHooks = (path, { text, json }, dryRun = false) => replaceFile(path, text, JSON.stringify(json, null, 2) + (text === null || text.endsWith("\n") ? "\n" : ""), dryRun);
 
-const OURS = /\bloomr(?:\.exe)?'? guard( stop| brief| --agent (agy|codex)| stop --agent agy)?$/i;
+const OURS = /\bloomr(?:\.exe)?["']? guard( stop| brief| --agent (agy|codex)| stop --agent agy)?$/i;
 const PACKED = /^powershell(?:\.exe)? .*-EncodedCommand ([A-Za-z0-9+/=]+)$/i;
 const readable = (command) => { const c = String(command ?? "").trim(), m = PACKED.exec(c); return m ? Buffer.from(m[1], "base64").toString("utf16le").replace(/; exit \$LASTEXITCODE$/, "") : c; };
 export const isOurs = (h) => OURS.test(readable(h?.command));
@@ -512,12 +512,22 @@ export function uninstall(settingsPath, { dryRun = false, key = "hooks", drop = 
   return removed;
 }
 
-export const homeBin = (bin, home) => (home && bin.startsWith(home + "/") ? "$HOME" + bin.slice(home.length) : bin);
+const slashed = (path) => (WIN ? path.replaceAll("\\", "/") : path);
+export const homeBin = (bin, home) => (home && slashed(bin).startsWith(slashed(home) + "/") ? "$HOME" + slashed(bin).slice(home.length) : bin);
+export const BIN_RECORD = ".loomr-bin-manifest.json";
+export function loomrExe(home, self = process.execPath) {
+  const dir = dirname(self);
+  return /[\\/](?:loomr|loom|feed)\.exe$/i.test(self) && existsSync(join(dir, BIN_RECORD)) ? dir.replaceAll("\\", "/") + "/loomr.exe" : home.replaceAll("\\", "/") + "/.local/bin/loomr.exe";
+}
 const BARE = /^(?:[A-Za-z]:)?\/[\p{L}\p{N}_.~+/-]+$/u;
+function plainPath(long) {
+  const [root, ...parts] = long.split("/");
+  return parts.reduce((at, part) => { const next = at + "/" + part; return /^[\p{L}\p{N}_.~+-]*$/u.test(part) ? next : shortPath(next)?.replaceAll("\\", "/") ?? next; }, root);
+}
 export function hookCommand(bin, args) {
   if (!WIN) return bin + " " + args;
-  const long = bin.replaceAll("\\", "/"), path = [long, () => shortPath(long)?.replaceAll("\\", "/")].map((p) => (typeof p === "function" ? p() : p)).find((p) => p && BARE.test(p));
-  if (path) return path + " " + args;
+  const long = bin.replaceAll("\\", "/"), path = plainPath(long);
+  if (BARE.test(path)) return path + " " + args;
   const line = "& '" + long.replace(/['\u2018-\u201b]/g, "$&$&") + "' " + args + "; exit $LASTEXITCODE";
   return "powershell.exe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + Buffer.from(line, "utf16le").toString("base64");
 }
@@ -526,7 +536,7 @@ export function install(settingsPath, bin, { dryRun = false } = {}) {
   const doc = readHooks(settingsPath), settings = doc.json;
   settings.hooks ??= {};
   for (const [event, sub, extra, timeout] of [["PreToolUse", "guard", { matcher: HOOK_MATCHER }, 5], ["Stop", "guard stop", {}, 5], ["SessionStart", "guard brief", { matcher: BRIEF_MATCHER }, 10]]) {
-    const ours = new RegExp("\\bloomr(?:\\.exe)?'? " + sub + "$", "i");
+    const ours = new RegExp("\\bloomr(?:\\.exe)?[\"']? " + sub + "$", "i");
     const kept = (settings.hooks[event] ?? []).map((e) => ({ ...e, hooks: (e.hooks ?? []).filter((h) => !ours.test(readable(h.command))) })).filter((e) => e.hooks.length);
     kept.push({ ...extra, hooks: [{ type: "command", command: hookCommand(bin, sub), timeout }] });
     settings.hooks[event] = kept;

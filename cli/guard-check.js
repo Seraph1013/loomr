@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeOf } from "./db.js";
-import { AGENT_HOOKS, HOOK_MATCHER, agentHookFiles, isOurs, piExtension } from "./guard.js";
+import { AGENT_HOOKS, HOOK_MATCHER, agentHookFiles, homeBin, isOurs, loomrExe, piExtension } from "./guard.js";
 
 const AGAIN = ". Run loomr guard install, then start the lead again", PROBE = "loomr observe ok GUARD-CHECK", LIMIT_MS = 15_000;
 const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
@@ -36,10 +36,10 @@ const FINDERS = {
     return set?.enabled === false ? { why: "the loomr guard hook in " + path + " is disabled" } : registered(set, AGENT_HOOKS.agy.matcher, path);
   },
   pi({ env, home }) {
-    const path = agentHookFiles(home, env).find((f) => f.agent === "pi")?.path ?? join(home, ".pi/agent/extensions/loomr-guard.ts"), exe = home.replaceAll("\\", "/") + "/.local/bin/loomr.exe";
+    const path = agentHookFiles(home, env).find((f) => f.agent === "pi")?.path ?? join(home, ".pi/agent/extensions/loomr-guard.ts"), exe = loomrExe(home);
     let text = "";
     try { text = readFileSync(path, "utf8"); } catch {}
-    if (text !== piExtension("$HOME/.local/bin/loomr.exe")) return { why: "no current loomr guard extension at " + path + AGAIN };
+    if (text !== piExtension(homeBin(exe, home))) return { why: "no current loomr guard extension at " + path + AGAIN };
     return existsSync(exe) ? { argv: [exe, "guard", "--agent", "pi"], hook: { timeout: 5 } } : { why: exe + " is missing" };
   },
 };

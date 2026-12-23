@@ -194,7 +194,7 @@ async function runGuard(rest, { env, stdin, now, exec }) {
     return { code: 0, out: out ? out + "\n" : "" };
   }
   if (sub === "install" || sub === "uninstall") {
-    const settings = v.settings ?? (await import("node:path")).join(home, ".claude/settings.json"), abs = home + "/.local/bin/loomr", bin = process.platform === "win32" ? abs + ".exe" : guardMod.homeBin(abs, home), dry = Boolean(v["dry-run"]), bad = [];
+    const settings = v.settings ?? (await import("node:path")).join(home, ".claude/settings.json"), abs = home + "/.local/bin/loomr", bin = process.platform === "win32" ? guardMod.loomrExe(home) : guardMod.homeBin(abs, home), dry = Boolean(v["dry-run"]), bad = [];
     let out = "";
     const did = (fresh, what, path) => (fresh ? (dry ? "would  install " : "installed ") : "ok     ") + what + " loomr guard in " + path + "\n";
     for (const { agent, path } of [{ agent: "claude", path: settings }, ...(v.settings ? [] : guardMod.agentHookFiles(home, env))]) {

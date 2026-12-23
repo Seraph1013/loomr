@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { Exit } from "./ledger.js";
-import { hookCommand, HOOK_MATCHER, setRole } from "./guard.js";
+import { hookCommand, HOOK_MATCHER, loomrExe, setRole } from "./guard.js";
 import { isOrchestrator, nameTerminal, terminalMarkers } from "./registry.js";
 import { effortArgs } from "./config.js";
 import { homeOf } from "./db.js";
@@ -12,7 +12,7 @@ export const ORCH_ROLE = (repo, guarded = true) => `You are the Loomr lead, ${gu
 const continued = (resume, byId = "--resume") => (resume === true ? ["--continue"] : resume ? [byId, resume] : []);
 const WIN = process.platform === "win32";
 export const LEAD_FLAG = "LOOMR_LEAD_GUARD", HELD_S = 86_400;
-export const leadSettings = (home) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: HOOK_MATCHER, hooks: [{ type: "command", command: "cmd.exe", args: ["/d", "/s", "/c", hookCommand(home.replaceAll("\\", "/") + "/.local/bin/loomr.exe", "guard") + " || exit 2"], timeout: HELD_S }] }] } });
+export const leadSettings = (home) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: HOOK_MATCHER, hooks: [{ type: "command", command: "cmd.exe", args: ["/d", "/s", "/c", hookCommand(loomrExe(home), "guard") + " || exit 2"], timeout: HELD_S }] }] } });
 export const residualRisk = (agent) => (agent === "codex" || agent === "agy" ? "note: the guard was checked just now and works. If loomr.exe is removed, hangs or crashes while this lead runs, " + agent + " lets its edits through and says nothing; loomr cannot close that here.\n" : "");
 export const ORCH_AGENTS = {
   claude: ({ model, effort, prompt, session, resume, held }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...effortArgs("claude", effort), ...(session ? ["--session-id", session] : []), ...continued(resume), ...(held ? ["--settings", held] : []), "--append-system-prompt", prompt],
