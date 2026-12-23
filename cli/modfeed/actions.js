@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve as pathResolve, sep } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 import {
-  DOC_EXTS, IS_WIN, atomicReplace, homeDir, isShellAgent, normPath, quotedPath, resolveWinSpawn, tryWithFileLock, validateOpenCheckPath, whichBin,
+  DOC_EXTS, atomicReplace, homeDir, normPath, quotedPath, resolveWinSpawn, tryWithFileLock, validateOpenCheckPath, whichBin,
 } from "./win.js";
 import { AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
 import { hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
-import { REMOTE_OFF, loadConfig, locate, parseTerminalArg, placed } from "./locate.js";
+import { locate, parseTerminalArg, } from "./locate.js";
 import { spawnSync } from "node:child_process";
 import {
   TEXT_CAP, cutText, decodeBase64, fingerprintBase64, fnv1a, foundInLine, headerFromBytes,

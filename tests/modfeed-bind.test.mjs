@@ -19,19 +19,21 @@ process.stdin.setEncoding("utf8").on("data", (part) => {
     if (what === "lock") { const free = lockFile(path, 0); if (free) held.set(path, free); else said = "busy"; }
     if (what === "open") openSync(path, "r");
     if (what === "free") { held.get(path)?.(); held.delete(path); }
-    if (what === "child") { const p = Bun.spawn([process.execPath, import.meta.path], { stdin: "pipe", stdout: "ignore" }); held.set("child", () => p.kill()); p.stdin.write(JSON.stringify(["lock", path]) + "\\n"); p.stdin.flush(); }
+    if (what === "child") { const p = Bun.spawn([process.execPath, import.meta.path], { stdin: "pipe", stdout: "ignore" }); held.set("child", p); p.stdin.write(JSON.stringify(["lock", path]) + "\\n"); p.stdin.flush(); }
     console.log(said);
   }
-}).on("end", () => process.exit());
+});
+const parent = process.ppid;
+setInterval(() => { try { process.kill(parent, 0); } catch { process.exit(); } }, 500);
 console.log("up");
 `);
 afterAll(() => { for (const a of live) a.proc.kill(); try { rmSync(ROOT, { recursive: true, force: true }); } catch {} });
 
 async function agent() {
-  const proc = Bun.spawn([process.execPath, HOLD], { stdin: "pipe", stdout: "pipe", stderr: "inherit" }), out = proc.stdout.getReader();
+  const proc = Bun.spawn([process.execPath, HOLD], { stdin: "pipe", stdout: "pipe", stderr: "inherit" }), out = proc.stdout.getReader(), stdin = proc.stdin;
   const word = async () => new TextDecoder().decode((await out.read()).value).trim();
   await word();
-  const a = { proc, pid: proc.pid, last: null, cache: {}, screen: "", argv: [], turn: 0, tell: async (...what) => { proc.stdin.write(JSON.stringify(what) + "\n"); proc.stdin.flush(); return word(); }, stop: async () => { proc.kill(); await proc.exited; live.delete(a); } };
+  const a = { proc, stdin, pid: proc.pid, last: null, cache: {}, screen: "", argv: [], turn: 0, tell: async (...what) => { stdin.write(JSON.stringify(what) + "\n"); stdin.flush(); return word(); }, stop: async () => { proc.kill(); await proc.exited; live.delete(a); } };
   live.add(a);
   return a;
 }
@@ -96,7 +98,10 @@ for (const [kind, begin] of Object.entries(ENGINES)) describe.skipIf(process.pla
       const own = new Map();
       for (const i of order) {
         own.set(i, await begin(agents[i]));
-        for (let j = 0; j < count; j++) expect([j, (await where(kind, agents[j])).path]).toEqual([j, own.get(j) ?? null]);
+        for (let j = 0; j < count; j++) {
+          const found = await where(kind, agents[j]);
+          expect({ j, order, path: found.path, why: found.why, agentExit: agents[j].proc.exitCode }).toEqual({ j, order, path: own.get(j) ?? null, why: undefined, agentExit: null });
+        }
       }
       home = base;
     }

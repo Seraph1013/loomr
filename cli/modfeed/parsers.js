@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import {
-  closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync,
+  closeSync, openSync, readFileSync, readSync, realpathSync, statSync,
 } from "node:fs";
-import { basename, dirname, extname, isAbsolute as nodeIsAbs, join as nodeJoin, resolve as nodeResolve } from "node:path";
+import { basename, dirname, extname, join as nodeJoin, } from "node:path";
 import { MfError } from "./error.js";
-import { DOC_EXTS, normPath } from "./win.js";
+import { DOC_EXTS, } from "./win.js";
 import { feedDroid, isDroidLine, readDroidSessionMeta } from "./droid.js";
 
 export const TEXT_CAP = 20000;
@@ -1652,7 +1652,7 @@ function readLast(path, parse) {
   let parsed = parse(range);
   let items = parsed.items;
   if (items.length || range.start === 0) return { range, ...parsed };
-  let start = range.start;
+  let _start = range.start;
   while (range.start > 0 && range.size - range.start < SEARCH_MAX) {
     const more = readBefore(path, range.start, Math.min(BYTES, SEARCH_MAX - (range.size - range.start)));
     if (more.start >= range.start) break;
@@ -1999,7 +1999,7 @@ function readWholeLines(path) {
 const CJK_PUNCT = "。，、；：！？「」『』（）《》【】…—“”‘’";
 const DOC_EXT = ["md", "html", "htm", "pdf", "png", "svg"];
 
-function isDocExt(ext) {
+function _isDocExt(ext) {
   return DOC_EXT.includes(ext.toLowerCase());
 }
 
@@ -2373,7 +2373,7 @@ function extractCommands(text) {
       const bodyLines = [];
       let j = i + 1;
       let lineOffset = offset + Buffer.byteLength(line, "utf8") + 1;
-      const bodyStartOffset = lineOffset;
+      const _bodyStartOffset = lineOffset;
       let closed = false;
       while (j < lines.length) {
         const l2 = lines[j];
