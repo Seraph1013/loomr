@@ -1,13 +1,14 @@
 import { div, v_flex, h_flex } from "./ui.js";
-import { props, run, openOverlay, closeOverlay, agents, shared, setShared } from "herdr";
+import { props, run, openOverlay, closeOverlay, agents, spaces, shared, setShared } from "herdr";
 import { theme } from "./paper.js";
-import { press, menuItems } from "./buttons.js";
+import { press, menuItems, openNewLead } from "./buttons.js";
 import { tall } from "./custom.js";
 import { showScreen, shownScreen, screensSplit, showAgent, openTab, showSettings, KEY_REMOVE, machineOf } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { setting } from "./config.js";
 import { openPicture } from "./sidecar.js";
 import { notify } from "herdr";
+import { tr } from "./core/i18n.js";
 
 const ROW = 28, PAD = 6, WIDTH = 220;
 
@@ -24,6 +25,7 @@ export function act(item) {
   const a = item.args ?? {};
   switch (item.act) {
     case "press": return press(a.name);
+    case "new-lead": return openNewLead(spaces().find((s) => s.id === a.id) ?? null);
     case "terminal": return openTerminal(agents().find((x) => x.address === a.address) ?? null);
     case "panes": return showScreen("tab");
     case "chat": return showScreen("chat");
@@ -45,7 +47,7 @@ export function takeOpenPicture(seen, open = openPicture) {
   if (!o?.at || o.at === seen) return null;
   setShared(KEY_OPEN_PIC, null);
   if (Date.now() - o.at < 10000) {
-    Promise.resolve(open(o.log, o.pic)).then((r) => { if (r?.why) notify({ title: "Could not open the picture", body: r.why, level: "info", timeout: 4000 }); });
+    Promise.resolve(open(o.log, o.pic)).then((r) => { if (r?.why) notify({ title: tr("Could not open the picture"), body: r.why, level: "info", timeout: 4000 }); });
   }
   return o.at;
 }
@@ -59,7 +61,7 @@ export function takeChatQuote() {
 }
 
 export const KEY_LEAD_RENAME = "loomr.lead.rename";
-export const renameItem = (id) => ({ label: "Rename Lead…", act: "rename-lead", args: { id } });
+export const renameItem = (id) => ({ label: tr("Rename Lead…"), act: "rename-lead", args: { id } });
 export function takeLeadRename() {
   const q = shared(KEY_LEAD_RENAME);
   if (!q?.at) return null;
@@ -72,27 +74,28 @@ export function tabItems(tab, { lead = null, agent = null, spaceId = null, list 
   const machine = machineOf(agent?.address);
   const shown = tab.active && !spaceId;
   return menuItems("标签菜单", [
-    ["打开", spaceId && !tab.active ? { label: "Open", act: "open-tab", args: { space: spaceId, tab: tab.id } } : null],
-    ["重命名", lead ? renameItem(lead) : { label: "Rename…", cmd: "tab.rename", args: { id: tab.id } }],
-    ["左移", i > 0 ? { label: "Move left", cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null],
-    ["右移", i >= 0 && i < list.length - 1 ? { label: "Move right", cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null],
-    ["打开终端", agent ? { label: "Open terminal", act: "terminal", args: { address: agent.address }, sep: true } : null],
-    ["对话或窗格", shown && agent && !screensSplit() ? (shownScreen() === "tab" ? { label: "Show chat", act: "chat" } : { label: "Show panes", act: "panes" }) : null],
-    ["向右分屏", shown ? { label: "Split right", cmd: "pane.split", args: { direction: "right" } } : null],
-    ["向下分屏", shown ? { label: "Split down", cmd: "pane.split", args: { direction: "down" } } : null],
+    ["打开", spaceId && !tab.active ? { label: tr("Open"), act: "open-tab", args: { space: spaceId, tab: tab.id } } : null],
+    ["重命名", lead ? renameItem(lead) : { label: tr("Rename…"), cmd: "tab.rename", args: { id: tab.id } }],
+    ["左移", i > 0 ? { label: tr("Move up"), cmd: "tab.move", args: { id: tab.id, index: list[i - 1].index } } : null],
+    ["右移", i >= 0 && i < list.length - 1 ? { label: tr("Move down"), cmd: "tab.move", args: { id: tab.id, index: list[i + 1].index } } : null],
+    ["打开终端", agent ? { label: tr("Open terminal"), act: "terminal", args: { address: agent.address }, sep: true } : null],
+    ["对话或窗格", shown && agent && !screensSplit() ? (shownScreen() === "tab" ? { label: tr("Show chat"), act: "chat" } : { label: tr("Show panes"), act: "panes" }) : null],
+    ["向右分屏", shown ? { label: tr("Split right"), cmd: "pane.split", args: { direction: "right" } } : null],
+    ["向下分屏", shown ? { label: tr("Split down"), cmd: "pane.split", args: { direction: "down" } } : null],
     ["远程助手", machine ? (setting("remote_helper") !== "never"
-      ? { label: `Remove helper from ${machine}…`, act: "remove-helper", args: { machine }, sep: true }
-      : { label: "Remove helper: choose Ask in Flockbook settings first…", act: "settings", sep: true }) : null],
-    ["收起标签", { label: "Put away", cmd: "tab.settle", args: { id: tab.id }, sep: true }],
-    ["关闭标签", { label: "Close tab", cmd: "tab.close", args: { id: tab.id }, danger: true }],
+      ? { label: tr("Remove helper from {0}…", machine), act: "remove-helper", args: { machine }, sep: true }
+      : { label: tr("Remove helper: choose Ask in Flockbook settings first…"), act: "settings", sep: true }) : null],
+    ["收起标签", { label: tr("Put away"), cmd: "tab.settle", args: { id: tab.id }, sep: true }],
+    ["关闭标签", { label: tr("Close tab"), cmd: "tab.close", args: { id: tab.id }, danger: true }],
   ]);
 }
 
 export function spaceItems(space) {
   return menuItems("工作区菜单", [
-    ["在此新建标签", { label: "New tab here", cmd: "tab.new", args: { space: space.id } }],
-    ["重命名", { label: "Rename…", cmd: "space.rename", args: { id: space.id } }],
-    ["关闭工作区", { label: "Close workspace…", cmd: "space.close", args: { id: space.id }, danger: true, sep: true }],
+    ["在此新建标签", { label: tr("New tab here"), cmd: "tab.new", args: { space: space.id } }],
+    ["在此新建 Lead", space.machine ? null : { label: tr("New Lead here…"), act: "new-lead", args: { id: space.id } }],
+    ["重命名", { label: tr("Rename…"), cmd: "space.rename", args: { id: space.id } }],
+    ["关闭工作区", { label: tr("Close workspace…"), cmd: "space.close", args: { id: space.id }, danger: true, sep: true }],
   ]);
 }
 

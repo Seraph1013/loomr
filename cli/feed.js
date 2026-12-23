@@ -97,8 +97,10 @@ export const USAGE = [
   "loomr ls [--repo <r>] [--filter current|open|ready|stale|blocked|live|all] [--ready|--stale|--all] [--limit N] [--json]",
   "loomr show <thread> [--since <id>] [--kind <k>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--after <seq>] [--json]",
-  "loomr view [--repo <r>] [--filter ...|--ready|--stale|--all] [--threads <a,b>] [--json]   one read for a whole panel: {threads, events}. threads is what ls prints for the same flags; events maps each thread the panel streams (the newest non-retired ones) and each one --threads names to the events show prints for it",
+  "loomr view [--repo <r>] [--filter ...|--ready|--stale|--all] [--threads <a,b>] [--desk] [--json]   one read for a whole panel: {threads, events}. threads is what ls prints for the same flags; events maps each thread the panel streams (the newest non-retired ones) and each one --threads names to the events show prints for it",
   "loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>] [--effort <e>] [--unguarded] [--resume [<session-id>]]   start the repo's lead here (agent and model: see loomr config; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude, agy and pi also deny file edits, codex by its hook; refused while the repo has another live lead, unless --force. --resume: continue the agent's most recent session, or that one, with no new brief or prompt",
+  "loomr lead models [--json]   the engines on PATH and the models each one lists on this computer; a source that starts with fallback: means the engine told us nothing",
+  "loomr lead --check [--dir <path>] [--agent <a>] [--model <m>] [--json]   say whether a lead would start, and start nothing: engine on PATH, model of another vendor, folder, guard, another live lead",
   "loomr lead rename <terminal> --name <label>   name a live lead, --name \"\" for its default again",
   "loomr bot add <id> --repos <r1,r2> [--host <url>] [--json] | bot ls [--json] | bot revoke <id> [--json] | bot webhook set <id> --url <https url> (--secret <s> | --secret-stdin) [--auth hmac-sha256|bearer|stripe] [--window <seconds>] | bot webhook clear|test <id> [--json]   the external chat bots that may call loomr serve's /v1 contract. add issues a bearer token, shown once (the config file keeps its sha256 only), with the remote MCP config to paste into the client (--host: the base URL it reaches serve at, default http://127.0.0.1:4200). webhook set: serve POSTs to the bot's URL (https, or http to localhost) when something new waits on its human, after a merge window (--window, default 10s), signed with the secret (--auth: hmac-sha256 X-Hub-Signature-256 by default, bearer, or stripe-style X-Loomr-Signature); the URL and secret go to a 0600 file of their own, and only the host is ever shown. test sends one signed loomr.test event. revoke and clear drop the webhook",
   "loomr config [--json] | config --schema [--json] | config apply [--file <path>] [--json] | config set lead.agent|lead.model|lead.effort|worker.agent|worker.model|worker.effort|decision.provider|decision.light_model|decision.heavy_model <value>   show which agent and model the lead and the workers get and where each comes from, or save one (\"\" clears it). Order: --agent/--model, env, config file, first agent CLI on PATH (lead: agy, claude, codex, pi; worker: claude, codex, agy, pi); another vendor's model is refused, except on pi. Optional decision model (off by default, needs its API key): with both tiers set, post|dispatch --launch without --model asks it light or heavy and takes that tier's model; any failure keeps the usual model. --schema: every section, field and rule the file takes, with live models, an example and the current values, written from the checks themselves. apply: a JSON object on stdin (or --file) with any of lead, worker, workers, auto, decision, each section whole; all of it holds or nothing is written (exit 2 names the refusal)",
@@ -121,7 +123,7 @@ export const USAGE = [
   "env: FEED_FILE, FEED_AUTHOR, FEED_TERMINAL, FEED_LIVE, LOOMR_OUTBOX (a confined worker's outbox dir: reply writes a draft there, posted within 2s by serve or by the next auto tick), LOOMR_NO_SANDBOX=1 (run --launch workers unconfined), REX_BIN, LOOM_NO_NOTIFY=1, LOOMR_LEAD_AGENT, LOOMR_LEAD_MODEL, LOOMR_WORKER_AGENT, LOOMR_WORKER_MODEL, LOOMR_CONFIG (config file, ~/.config/loomr/config.json), LOOMR_DECISION_PROVIDER (gemini-decision-2|off), GEMINI_API_KEY, GEMINI_BASE_URL",
 ].join("\n");
 
-const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "print-cmd", "queue", "auto", "schema", "secret-stdin", "to-bot", "sandbox", "no-sandbox", "allow-skip-bad", "unguarded"]);
+const FLAGS = new Set(["json", "force", "help", "full", "all", "launch", "dry-run", "retire", "ready", "stale", "raw", "print-cmd", "queue", "auto", "schema", "secret-stdin", "to-bot", "desk", "check", "sandbox", "no-sandbox", "allow-skip-bad", "unguarded"]);
 const VALUES = new Set(["repo", "filter", "since", "after", "title", "thread", "parent", "needs", "role", "idempotency-key", "body", "worker", "terminal", "accept", "runtime", "kind", "blocked-kind", "cmd", "exit", "head", "summary", "file", "by", "repo-dir", "agent", "model", "limit", "option", "recommend", "dead-end", "session", "settings", "host", "port", "url", "message", "pre", "older-than", "cwd", "dir", "name", "files", "threads", "tier", "owns", "reason", "for-event", "for-head", "effort", "rethink", "repos", "secret", "auth", "window", "setpoint", "observe-window", "witness", "from", "to", "rollback"]);
 export function parseArgv(args, short = {}) {
   const values = {}, positionals = [];
@@ -484,7 +486,8 @@ export async function run(argv, deps = {}) {
     if (positionals.length) usage("view takes no positional arguments: --threads <a,b> names threads");
     const { seq, threads: snapshots } = await liveThreads({ file, env, exec }), threads = selectThreads(snapshots, { filter: lsFilter(), repo: v.repo ?? null });
     const named = (v.threads ?? "").split(",").map((t) => t.trim()).filter(Boolean), own = look(file, (feed) => new Map(viewedThreads(threads, named).map((t) => [t.thread, feed.timeline(t.thread, 0, seq)])));
-    return emit({ threads, events: Object.fromEntries(own) }, formatLs(threads, now, 0) + `events of ${own.size} threads: --json prints them\n`);
+    const desk = v.desk ? await (await import("./desk.js")).deskView({ file, env, exec, threads: snapshots }) : {};
+    return emit({ threads, events: Object.fromEntries(own), ...desk }, formatLs(threads, now, 0) + `events of ${own.size} threads: --json prints them\n`);
   }
   if (command === "show") {
     const id = positionals[0] || usage("show needs <thread>");
@@ -506,6 +509,16 @@ export async function run(argv, deps = {}) {
       const { renameOrch } = await import("./orch-bridge.js"), r = await renameOrch({ terminal: positionals[1], name: v.name, file, env, exec });
       if (!r.ok) throw new Exit(r.code === 400 ? 2 : 1, r.error);
       return emit(r, `named ${r.terminal} ${r.name ?? "(default)"}\n`);
+    }
+    if (positionals[0] === "models") {
+      const { discoverModels, onPath } = await import("./config.js"), found = await discoverModels({ env });
+      return emit({ ...found, installed: onPath(env) }, Object.entries(found.models).map(([a, m]) => a + " (" + found.sources[a] + "): " + (m.join(", ") || "none") + "\n").join(""));
+    }
+    if (v.check) {
+      const [{ leadCheck }, { resolve }] = await Promise.all([import("./lead-check.js"), import("node:path")]);
+      const isLive = async (list) => { const up = await liveTerminals(list.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec); return up instanceof Map ? up.keys() : up; };
+      const r = await leadCheck({ flags: v, cwd: resolve(v.dir ?? process.cwd()), env, file, isLive, guardCheck: process.platform === "win32" && !v.unguarded ? (await import("./guard-check.js")).leadGuardProblem : null });
+      return emit(r, (r.ok ? "ready" : "not ready") + r.problems.map((p) => "\n  " + JSON.stringify(p)).join("") + "\n");
     }
     const [{ ORCH_AGENTS, orchPlan, codexInstructions, guardKey, leadSettings, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }, { resolveAgent, checkModel, effortProblem }] = await Promise.all([import("./orch.js"), import("./registry.js"), import("node:path"), import("./config.js")]);
     const picked = resolveAgent("lead", { flags: v, env }), { agent, model, effort } = picked, cwd = resolve(v.dir ?? process.cwd());

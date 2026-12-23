@@ -8,6 +8,7 @@ import { openWindow, closeWindow, liveRows } from "./feedstate.js";
 import { icon, shownScreen, KEY_FIND } from "./state.js";
 import { findColumn, KEY_FIND_ON, FIND_PILL_H } from "./resources.js";
 import { BAR_H } from "./top.js";
+import { tr, live } from "./core/i18n.js";
 
 export const FIND_CONTEXT = "FlockbookFind";
 export const FIND_CLOSE = "flockbook_find_close";
@@ -32,10 +33,11 @@ export class FindBar {
     this.can = null;
     this.reading = null;
     this.seenKey = shared(KEY_FIND)?.at ?? null;
-    this.input = InputState.new({ placeholder: "Find in chat" });
     bindClose(cx);
-    this.input.on("change", (_e, cx) => { this.dirty = true; this.typedAt = Date.now(); this.s = null; cx.notify(); });
-    this.input.on("submit", (e, cx) => this.go(e?.shift ? -1 : 1, cx));
+    live(this, "input", () => InputState.new({ placeholder: tr("Find in chat") }), (input) => {
+      input.on("change", (_e, cx) => { this.dirty = true; this.typedAt = Date.now(); this.s = null; cx.notify(); });
+      input.on("submit", (e, cx) => this.go(e?.shift ? -1 : 1, cx));
+    });
   }
 
   keys(cx) {
@@ -137,7 +139,7 @@ export class FindBar {
       } finally { if (this.reading === s) this.reading = null; cx.notify(); }
       if (this.s !== s) return;
       if (current(s) !== m) this.show(cx);
-      else if (!ok) notify({ title: "Could not show the match", body: "This part of the conversation could not be read.", level: "info", timeout: 4000 });
+      else if (!ok) notify({ title: tr("Could not show the match"), body: tr("This part of the conversation could not be read."), level: "info", timeout: 4000 });
     });
   }
 
@@ -146,7 +148,7 @@ export class FindBar {
   view(t, stop) {
     if (!this.on) return null;
     const s = this.s, l = s ? label(s) : { count: "", searching: "" };
-    const count = this.can === false ? "Update the Flockbook helper to search" : l.count;
+    const count = this.can === false ? tr("Update the Flockbook helper to search") : l.count;
     const button = (id, child, act) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(12)
       .text_size(13).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => act(cx)).child(child);

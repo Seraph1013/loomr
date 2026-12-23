@@ -3,14 +3,19 @@ import { div, v_flex, h_flex } from "./ui.js";
 import { props, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
 import { setting, setSetting, loadConfig, configBad, configPath } from "./config.js";
-import { icon, settingsClosed } from "./state.js";
+import { icon, hint, settingsClosed } from "./state.js";
+import { useLang } from "./lang.js";
+import { loadCustom } from "./custom.js";
 import { CustomPart } from "./customize.js";
+import { tr } from "./core/i18n.js";
 
 export const SETTINGS = [
+  { key: "language", title: "Language", choices: [["auto", "Follow the system", "auto"], ["zh", "中文", "zh"], ["en", "English", "en"]],
+    about: "Language of Loomr's own text. Commands, paths and what you or an agent wrote stay as they are." },
   { key: "orchestrator_mode", title: "Quiet Lead chat", choices: [[true, "On", "on"], [false, "Off", "off"]],
     about: "A Lead's chat folds background work (worker notes and tool calls) into one chip; click it to expand in place. A worker's chat always shows in full." },
   { key: "text_size", title: "Text size", choices: [["small", "Small", "small"], ["default", "Default", "default"], ["large", "Large", "large"]],
-    about: "The size of the messages, code and tables in the chat. ⌥⌘- and ⌥⌘= step it, ⌥⌘0 resets it; Herdr's zoom (⌘- and ⌘=) scales the whole window." },
+    about: "The size of the messages, code and tables in the chat. {0} and {1} step it, {2} resets it; Herdr's zoom ({3} and {4}) scales the whole window.", keys: ["alt+mod+-", "alt+mod+=", "alt+mod+0", "mod+-", "mod+="] },
   { key: "status_row", title: "Status row", choices: [["show", "Show", "show"], ["hide", "Hide", "hide"]],
     about: "The model, effort and context above the reply box." },
   { key: "remote_helper", title: "Helper on other machines", choices: [["ask", "Ask", "ask"], ["never", "Never", "never"]],
@@ -18,7 +23,7 @@ export const SETTINGS = [
 ];
 
 export const SECTIONS = [
-  { id: "general", parts: [["CHAT", ["orchestrator_mode", "text_size", "status_row"]], ["OTHER MACHINES", ["remote_helper"]]] },
+  { id: "general", parts: [["INTERFACE", ["language"]], ["CHAT", ["orchestrator_mode", "text_size", "status_row"]], ["OTHER MACHINES", ["remote_helper"]]] },
 ];
 
 const picks = (e) => e?.key === "enter" || e?.key === "space" || e?.key === " ";
@@ -33,7 +38,7 @@ export class SettingsView {
   close(_cx) { settingsClosed(this.overlay); }
 
   choose(key, value, cx) {
-    cx.spawn(async (cx) => { await setSetting(key, value); cx.notify(); });
+    cx.spawn(async (cx) => { await setSetting(key, value); if (key === "language") { useLang(); await loadCustom(); } cx.notify(); });
   }
 
   render(cx) {
@@ -44,11 +49,11 @@ export class SettingsView {
       .child(svg(icon("close")).size(14));
     return v_flex().id("settings-screen").size_full()
       .child(h_flex().id("settings-head").w_full().flex_none().pl(24).pr(14).pt(14).pb(2).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child("Loomr Settings"))
+        .child(div().flex_1().min_w(0).truncate().text_size(16).font_semibold().text_color(t.foreground).child(tr("Loomr Settings")))
         .child(close))
       .child(div().flex_1().min_h(0).w_full().child(this.content(t, cx)))
       .child(div().id("settings-foot").w_full().flex_none().px(24).pt(10).pb(16).truncate().text_size(this.custom.note ? 12.5 : 11).text_color(this.custom.note ? t.foreground : t.dim)
-        .child(this.custom.note ?? `Saved in ${configPath()}. Changes apply at once.`));
+        .child(this.custom.note ?? tr("Saved in {0}. Changes apply at once.", configPath())));
   }
 
   content(t, _cx) {
@@ -64,21 +69,21 @@ export class SettingsView {
           .focus((x) => x.border(1).border_color(t.accent))
           .on_click((_e, cx) => { if (!off) pick(value, cx); })
           .on_key_down((e, cx) => { if (picks(e) && !off) { cx.stop_propagation?.(); pick(value, cx); } })
-          .child(label);
+          .child(tr(label));
       }));
     const heading = (text) => div().pt(18).pb(2).text_size(11.5).text_color(t.muted).child(text);
     const about = (title, line) => v_flex().flex_1().min_w(0).gap(3)
-      .child(div().text_size(13.5).text_color(t.foreground).child(title))
+      .child(div().text_size(13.5).text_color(t.foreground).child(tr(title)))
       .children(String(line ?? "").split("\n").map((l, i) => div().when(i > 0, (el) => el.pt(3)).text_size(12).text_color(t.muted).child(l)));
     const row = (s) => h_flex().id(`set-${s.key}`).w_full().py(14).gap(24).items_center()
-      .child(about(s.title, s.about))
+      .child(about(s.title, tr(s.about, ...(s.keys ?? []).map(hint))))
       .child(seg(s.key, s.choices, (v, cx) => this.choose(s.key, v, cx)));
     const body = v_flex().w_full().gap(0);
     if (bad) body.child(div().id("set-bad").mt(12).p(10).rounded(8).bg(t.raised)
       .text_size(12.5).text_color(t.foreground)
-      .child("config.json could not be read (it is not valid JSON), so the defaults apply. Fix the file or remove it to change these here."));
+      .child(tr("config.json could not be read (it is not valid JSON), so the defaults apply. Fix the file or remove it to change these here.")));
     for (const [h, keys] of SECTIONS.flatMap((s) => s.parts)) {
-      body.child(heading(h));
+      body.child(heading(tr(h)));
       for (const k of keys) body.child(row(SETTINGS.find((x) => x.key === k)));
     }
     body.child(this.custom.view(t));

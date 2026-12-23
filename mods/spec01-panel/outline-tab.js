@@ -5,6 +5,7 @@ import { INK, alpha, txt, flexCenter, softFill } from "./kit/tokens.js";
 import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
 import * as C from "./core/outline.js";
+import { tr, live } from "./core/i18n.js";
 
 const EDIT = "Spec01OutlineEdit", EMPTY = "Spec01OutlineEmpty";
 export const OUTLINE_ACTIONS = {
@@ -52,10 +53,11 @@ export class OutlineTab {
     this.host = host;
     this.sheets = new Map(); this.sheet = new Sheet(null);
     this.hover = null; this.editing = null; this.editAt = 0; this.send = null;
-    this.editInput = InputState.new({ placeholder: "Write a note…" });
-    this.editInput.on("change", (_e, cx) => this.typed(cx));
-    this.editInput.on("submit", (_e, cx) => this.enter(cx));
-    this.editInput.on("blur", (_e, cx) => this.blurred(cx));
+    live(this, "editInput", () => InputState.new({ placeholder: tr("Write a note…") }), (input) => {
+      input.on("change", (_e, cx) => this.typed(cx));
+      input.on("submit", (_e, cx) => this.enter(cx));
+      input.on("blur", (_e, cx) => this.blurred(cx));
+    });
     bindKeys(cx);
     this.keys = [
       [OUTLINE_ACTIONS.indent, (cx) => this.keyEdit((nodes, id) => C.indent(nodes, id), cx)],
@@ -109,7 +111,7 @@ export class OutlineTab {
       try {
         const r = await O.readOutlineVia(exec, this.host.bin(), sh.repo);
         if (sh.busy !== mine) return;
-        if (!r.ok) { sh.error = "Outline read failed · " + r.error; cx.notify(); return; }
+        if (!r.ok) { sh.error = tr("Outline read failed · {0}", r.error); cx.notify(); return; }
         const local = sh.nodes, quiet = !sh.pending() && (fresh ? !local : before === sh.mark());
         sh.nodes = !local || quiet ? r.nodes : C.adoptMarks(local, r.nodes);
         sh.via = r.via; sh.error = null;
@@ -136,7 +138,7 @@ export class OutlineTab {
     cx.spawn(async (cx) => {
       const r = await this.flush(sh);
       if (r.ok) { if (!sh.pending()) sh.saveError = null; }
-      else { sh.saveError = "Not saved · " + r.error; this.retry(cx, sh); }
+      else { sh.saveError = tr("Not saved · {0}", r.error); this.retry(cx, sh); }
       cx.notify();
     });
   }
@@ -301,11 +303,11 @@ export class OutlineTab {
         this.adopt(r.nodes, sh);
         if (this.send?.id === id) this.send = null;
         const to = repo + (r.delivered?.terminal ? " · " + r.delivered.terminal : "");
-        this.host.toast(true, mode === "now" ? (r.alreadyPromoted ? "Already sent · " : "Sent to Lead → ") + to
-          : mode === "queue" ? "Queued for idle → " + repo : unmark ? "Unmarked · " + clip(n.text, 24) : "Queue cancelled · " + clip(n.text, 24));
+        this.host.toast(true, mode === "now" ? tr(r.alreadyPromoted ? "Already sent · {0}" : "Sent to Lead → {0}", to)
+          : mode === "queue" ? tr("Queued for idle → {0}", repo) : tr(unmark ? "Unmarked · {0}" : "Queue cancelled · {0}", clip(n.text, 24)));
         if (mode === "now" && sh === this.sheet) this.refresh(cx);
       } else {
-        const msg = saved.ok ? C.promoteError(r.error, repo) : "Not saved · " + r.error;
+        const msg = saved.ok ? C.promoteError(r.error, repo) : tr("Not saved · {0}", r.error);
         if (this.send?.id === id) { this.send.busy = null; this.send.error = msg; }
         this.host.toast(false, msg);
       }
@@ -328,17 +330,17 @@ export class OutlineTab {
   refChip(c) {
     const color = this.host.toneColor(c.tone), on = c.tone !== "missing";
     return h_flex().id("oref-" + c.thread).flex_none().h(18).px(6).gap(4).items_center().rounded(INK.clean ? 9 : 3)
-      .bg(alpha(INK.well, "ff")).tooltip(on ? "Open in Threads" : "Not in the feed")
+      .bg(alpha(INK.well, "ff")).tooltip(on ? tr("Open in Threads") : tr("Not in the feed"))
       .when(on, (el) => el.cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.host.openThread(c.thread, cx))))
       .child(div().size(6).flex_none().rounded_full().bg(color))
       .child(div().text_size(10.5).text_color(INK.muted).child(c.thread))
-      .child(div().text_size(10.5).font_medium().text_color(color).child(c.label));
+      .child(div().text_size(10.5).font_medium().text_color(color).child(tr(c.label)));
   }
 
   repoBar() {
     const clean = INK.clean;
     return h_flex().id("outline-repo").flex_none().px(clean ? 18 : 14).pt(clean ? 2 : 0).pb(clean ? 8 : 0).gap(5).items_center()
-      .child(txt("Outline ·", 11.5, INK.dim))
+      .child(txt(tr("Outline ·"), 11.5, INK.dim))
       .child(div().min_w(0).truncate().text_size(11.5).font_medium().text_color(INK.foreground).child(this.repo));
   }
 
@@ -357,11 +359,11 @@ export class OutlineTab {
 
   statusLine() {
     const clean = INK.clean, ro = this.readOnly(), bad = this.saveError ?? this.error;
-    const text = bad ?? "Read-only · start loomr serve to edit and send";
+    const text = bad ?? tr("Read-only · start loomr serve to edit and send");
     return h_flex().id("outline-status").flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26)
       .rounded(clean ? 10 : 4).bg(clean ? softFill() : INK.well)
       .child(div().size(5).flex_none().rounded_full().bg(bad ? INK.blocked : INK.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(bad ? INK.blocked : INK.muted).child(ro && bad ? bad + " · read-only" : text));
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(bad ? INK.blocked : INK.muted).child(ro && bad ? tr("{0} · read-only", bad) : text));
   }
 
   sendDrawer(n, nodes, pad) {
@@ -376,10 +378,10 @@ export class OutlineTab {
     return v_flex().id("osend-" + n.id).ml(pad).mr(clean ? 14 : 10).mt(2).mb(8).p(12).gap(10).rounded(clean ? 12 : 4)
       .bg(clean ? softFill() : INK.well).when(!clean, (el) => el.border(1).border_color(INK.edge)).on_click(stopOnly)
       .child(h_flex().items_center().gap(8)
-        .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(INK.foreground).child("Send to Lead"))
+        .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(INK.foreground).child(tr("Send to Lead")))
         .child(txt(O.contextCount(nodes, n.id), 11, INK.dim)))
       .child(h_flex().items_start().gap(8)
-        .child(txt("Workspace", 11.5, INK.dim).mt(3))
+        .child(txt(tr("Workspace"), 11.5, INK.dim).mt(3))
         .child(repos.length
           ? h_flex().flex_1().min_w(0).flex_wrap().gap(4).children(repos.map((r) => {
             const on = s.repo === r;
@@ -388,17 +390,17 @@ export class OutlineTab {
               .when(!on, (el) => el.hover((x) => x.bg(INK.hover).text_color(INK.foreground)))
               .on_click(stop((cx) => this.pickRepo(r, cx))).child(r);
           }))
-          : txt("No workspace yet", 11.5, INK.dim)))
+          : txt(tr("No workspace yet"), 11.5, INK.dim)))
       .when(n.depth > 0, (el) => el.child(h_flex().id("osend-parents").self_start().items_center().gap(7).cursor_pointer().text_size(11.5)
         .text_color(s.withParents ? INK.foreground : INK.muted).on_click(stop((cx) => this.toggleParents(cx)))
-        .child(sw(s.withParents)).child("Include parent context")))
+        .child(sw(s.withParents)).child(tr("Include parent context"))))
       .when(Boolean(s.error), (el) => el.child(h_flex().id("osend-error").items_start().gap(6)
         .child(div().size(5).mt(6).flex_none().rounded_full().bg(INK.blocked))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(11.5).line_height("17px").text_color(INK.blocked).child(s.error))))
       .child(h_flex().items_center().justify_end().gap(6)
-        .child(button("osend-cancel", "Cancel", false, !s.busy, (cx) => { this.send = null; cx.notify(); }))
-        .child(button("osend-queue", s.busy === "queue" ? "Queuing…" : "Queue for idle", false, ready, (cx) => this.promote(n.id, "queue", cx)))
-        .child(button("osend-now", s.busy === "now" ? "Sending…" : "Send now", true, ready, (cx) => this.promote(n.id, "now", cx))));
+        .child(button("osend-cancel", tr("Cancel"), false, !s.busy, (cx) => { this.send = null; cx.notify(); }))
+        .child(button("osend-queue", s.busy === "queue" ? tr("Queuing…") : tr("Queue for idle"), false, ready, (cx) => this.promote(n.id, "queue", cx)))
+        .child(button("osend-now", s.busy === "now" ? tr("Sending…") : tr("Send now"), true, ready, (cx) => this.promote(n.id, "now", cx))));
   }
 
   row(r, nodes, threads, floor) {
@@ -406,11 +408,11 @@ export class OutlineTab {
     const hot = this.hover === id || this.send?.id === id, base = clean ? 12 : 8, pad = base + r.depth * INDENT;
     const chips = O.refChips(n.text, threads);
     const fold = r.kids
-      ? flexCenter().id("ofold-" + id).size(16).mt(2).rounded(4).cursor_pointer().text_size(9.5).text_color(INK.dim).tooltip(n.collapsed ? "Expand" : "Collapse")
+      ? flexCenter().id("ofold-" + id).size(16).mt(2).rounded(4).cursor_pointer().text_size(9.5).text_color(INK.dim).tooltip(n.collapsed ? tr("Expand") : tr("Collapse"))
         .hover((s) => s.bg(INK.well).text_color(INK.foreground)).on_click(stop((cx) => this.toggle(id, cx))).child(n.collapsed ? "▸" : "▾")
       : div().size(16).flex_none();
     const folded = r.kids && n.collapsed;
-    const bullet = flexCenter().id("obullet-" + id).size(16).mt(2).rounded_full().cursor_pointer().tooltip("Focus this item")
+    const bullet = flexCenter().id("obullet-" + id).size(16).mt(2).rounded_full().cursor_pointer().tooltip(tr("Focus this item"))
       .when(folded, (el) => el.bg(INK.well)).hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.hoist(id, cx)))
       .child(div().size(6).flex_none().rounded_full().bg(sent ? INK.dim : INK.muted));
     const text = editing
@@ -422,24 +424,24 @@ export class OutlineTab {
         .when(!ro, (el) => el.cursor_text().on_click(stop((cx) => (sent ? this.insertAfter(id, cx) : this.startEdit(id, cx)))))
         .child(n.text);
     const marks = [
-      ...(sent ? [this.pill("osent-" + id, "Sent · " + n.promoted.repo, INK.dim,
-        ro ? null : flexCenter().id("ounsent-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip("Unmark sent · write on it again")
+      ...(sent ? [this.pill("osent-" + id, tr("Sent · {0}", n.promoted.repo), INK.dim,
+        ro ? null : flexCenter().id("ounsent-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip(tr("Unmark sent · write on it again"))
           .hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.promote(id, "unpromote", cx))).child("×"))] : []),
-      ...(n.queued && !sent ? [this.pill("oqueued-" + id, "Queued · " + n.queued.repo, INK.muted,
-        ro ? null : flexCenter().id("ocancel-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip("Cancel queue")
+      ...(n.queued && !sent ? [this.pill("oqueued-" + id, tr("Queued · {0}", n.queued.repo), INK.muted,
+        ro ? null : flexCenter().id("ocancel-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip(tr("Cancel queue"))
           .hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.promote(id, "cancel_queue", cx))).child("×"))] : []),
       ...chips.map((c) => this.refChip(c)),
     ];
     const i = r.index, keys = ro || editing ? [] : sent
       ? [
-        this.key("oadd-" + id, "+", "Add line below", true, (cx) => this.insertAfter(id, cx)),
-        this.key("odel-" + id, "×", "Delete", true, (cx) => this.remove(id, cx)),
+        this.key("oadd-" + id, "+", tr("Add line below"), true, (cx) => this.insertAfter(id, cx)),
+        this.key("odel-" + id, "×", tr("Delete"), true, (cx) => this.remove(id, cx)),
       ]
       : [
-        this.key("oout-" + id, "⇤", "Outdent", n.depth > floor, (cx) => this.outdent(id, cx)),
-        this.key("oin-" + id, "⇥", "Indent", C.prevSibling(nodes, i) >= 0, (cx) => this.indent(id, cx)),
-        this.key("odel-" + id, "×", "Delete", true, (cx) => this.remove(id, cx)),
-        this.key("osendkey-" + id, "Send", "Send to Lead", Boolean(n.text.trim()), (cx) => this.openSend(id, cx)),
+        this.key("oout-" + id, "⇤", tr("Outdent"), n.depth > floor, (cx) => this.outdent(id, cx)),
+        this.key("oin-" + id, "⇥", tr("Indent"), C.prevSibling(nodes, i) >= 0, (cx) => this.indent(id, cx)),
+        this.key("odel-" + id, "×", tr("Delete"), true, (cx) => this.remove(id, cx)),
+        this.key("osendkey-" + id, tr("Send"), tr("Send to Lead"), Boolean(n.text.trim()), (cx) => this.openSend(id, cx)),
       ];
     return v_flex().id("orow-" + id).w_full()
       .child(h_flex().id("oline-" + id).w_full().min_h(clean ? 32 : 28).pl(pad).pr(clean ? 12 : 8).py(4).gap(3).items_start()
@@ -456,7 +458,7 @@ export class OutlineTab {
     return h_flex().id("outline-new").w_full().min_h(clean ? 32 : 28).pl((clean ? 12 : 8) + 16).pr(clean ? 12 : 8).py(4).gap(3).items_start().cursor_text()
       .on_click(stop((cx) => this.append(cx)))
       .child(flexCenter().size(16).mt(2).child(div().size(6).flex_none().rounded_full().bg(INK.dim)))
-      .child(div().flex_1().min_w(0).pl(3).pt(1).text_size(13).line_height("20px").text_color(INK.dim).child("Write a note…"));
+      .child(div().flex_1().min_w(0).pl(3).pt(1).text_size(13).line_height("20px").text_color(INK.dim).child(tr("Write a note…")));
   }
 
   body() {
@@ -464,8 +466,8 @@ export class OutlineTab {
     const rows = C.visibleRows(nodes, root), crumbs = O.breadcrumbs(nodes, root), floor = C.floorOf(nodes, root);
     const ro = this.readOnly(), status = ro || Boolean(this.saveError) || Boolean(this.error);
     const writable = !ro && this.nodes !== null;
-    const empty = !this.repo ? "No workspace yet · pick a project to open its outline" : this.nodes === null ? (this.error ? "Outline unavailable" : "Loading outline…")
-      : root ? "Nothing under this item yet" : "No ideas yet";
+    const empty = !this.repo ? tr("No workspace yet · pick a project to open its outline") : this.nodes === null ? (this.error ? tr("Outline unavailable") : tr("Loading outline…"))
+      : root ? tr("Nothing under this item yet") : tr("No ideas yet");
     return v_flex().id("outline-pane").flex_1().min_h(0).gap(clean ? 0 : 8).when(clean, (el) => el.bg(INK.chrome))
       .when(Boolean(this.repo), (el) => el.child(this.repoBar()))
       .when(crumbs.length > 0, (el) => el.child(this.crumbBar(crumbs)))

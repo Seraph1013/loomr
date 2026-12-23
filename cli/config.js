@@ -6,6 +6,7 @@ import { isObj } from "../core/view.js";
 import { BOT_ID_RE, REPO_RE as BOT_REPO_RE } from "../core/bot-contract.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { homeOf } from "./db.js";
+import { VENDORS, modelOwner } from "../core/models.js";
 
 export const ROLES = {
   lead: { order: ["agy", "claude", "codex", "pi"], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },
@@ -154,15 +155,9 @@ export function resolveAgent(role, { flags = {}, env, config = null }) {
   return { agent: top.agent, agentFrom: top.agentFrom, model: model?.model || null, modelFrom: model?.model ? model.modelFrom : null, effort, effortFrom: effort ? (flags.effort !== undefined ? "--effort" : path) : null };
 }
 
-const VENDORS = {
-  claude: { re: /^(claude[-_]|(opus|sonnet|haiku)\b)/i, pick: "a Claude model" },
-  agy: { re: /^gemini[-_]/i, also: /^claude[-_]/i, pick: "a Gemini or claude-* model" },
-  codex: { re: /^(gpt-|o1|o3|o4|codex)/i, pick: "an OpenAI model" },
-};
 export function modelMismatch(agent, model) {
-  if (!model || !VENDORS[agent] || VENDORS[agent].also?.test(model)) return null;
-  const owner = Object.keys(VENDORS).find((a) => VENDORS[a].re.test(model));
-  return owner && owner !== agent ? `model "${model}" belongs to ${owner}, not ${agent} — pass --agent ${owner} or pick ${VENDORS[agent].pick}` : null;
+  const owner = modelOwner(agent, model);
+  return owner ? `model "${model}" belongs to ${owner}, not ${agent} — pass --agent ${owner} or pick ${VENDORS[agent].pick}` : null;
 }
 export function checkModel({ agent, model, modelFrom }) {
   const no = modelMismatch(agent, model);

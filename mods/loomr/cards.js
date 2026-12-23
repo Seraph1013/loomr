@@ -5,6 +5,7 @@ import { shared, setShared } from "herdr";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { AGENT_CHANGED } from "./core/herd.js";
+import { tr, trn } from "./core/i18n.js";
 
 export const CARD_MS = 1500;
 const KEY_FULL = "flockbook.card.full";
@@ -58,7 +59,7 @@ export class Cards {
     this.byAgent = new Map();
     this.address = null;
     this.others = Array.from({ length: MAX_QUESTIONS }, (_v, qi) => {
-      const input = TextareaState.new({ placeholder: "Or type your own answer", rows: 1 });
+      const input = TextareaState.new({ placeholder: tr("Or type your own answer"), rows: 1 });
       input.on("change", (_e, cx) => {
         const e = this.byAgent.get(this.address); if (!e) return;
         const was = Boolean((e.others.get(qi) ?? "").trim());
@@ -117,7 +118,7 @@ export class Cards {
       const r = await sidecar.card(address, true);
       const line = r.error ? null : r.lines.find((l) => l.type === "card");
       if (line?.kind === "question" && line.request === e.card.request && !line.unread) { e.card = line; setShared(KEY_FULL, { address, card: line }); }
-      else e.note = r.error?.message || "Could not read the other questions. Answer them in the agent's terminal.";
+      else e.note = r.error?.message || tr("Could not read the other questions. Answer them in the agent's terminal.");
     } finally { e.sending = false; cx.notify(); }
   }
 
@@ -170,12 +171,12 @@ export class Cards {
       const done = r.lines.find((l) => l.type === "done");
       if (r.error) note = r.error.message;
       else if (done?.result === "sent") e.card = null;
-      else if (sidecar.agentChanged(done)) note = sidecar.keysMayBeIn(done) ? done.message : AGENT_CHANGED;
-      else if (done?.result === "changed") { changedNoMsg = !done?.message; note = done?.message || "It changed on screen. Here is what it shows now."; }
-      else note = done?.message || "The keys did not go out.";
+      else if (sidecar.agentChanged(done)) note = sidecar.keysMayBeIn(done) ? done.message : tr(AGENT_CHANGED);
+      else if (done?.result === "changed") { changedNoMsg = !done?.message; note = done?.message || tr("It changed on screen. Here is what it shows now."); }
+      else note = done?.message || tr("The keys did not go out.");
     } finally { e.sending = false; }
     await this.poll(cx, address, true, true);
-    if (changedNoMsg && !e.card) note = "The screen changed. Answer in the terminal.";
+    if (changedNoMsg && !e.card) note = tr("The screen changed. Answer in the terminal.");
     e.note = note;
     cx.notify();
   }
@@ -212,22 +213,22 @@ export class Cards {
 
     if (!c) {
       return box
-        .child(head("The agent waits in the terminal"))
+        .child(head(tr("The agent waits in the terminal")))
         .child(tail())
         .child(h_flex().gap(10).items_center()
           .child(div().flex_1())
-          .child(button("terminal", "Answer in terminal", false, toTerminal)));
+          .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     }
 
     if (c.kind === "approval") {
-      box.child(head(c.title || (c.tool ? `${c.tool} wants to run` : "Approval needed")));
+      box.child(head(c.title || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
       if (c.command) box.child(div().id(`${id}-command`).max_h(140).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
         .text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(c.command));
       const off = e.sending || c.answered === true;
       box.child(h_flex().gap(8).items_center()
-        .child(button("allow", e.sending ? "Sending…" : "1  Allow once", true, (cx) => this.approve(cx, address, true), off))
-        .child(button("deny", "2  Deny", false, (cx) => this.approve(cx, address, false), off))
-        .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child("Answer sent. Waiting for the agent."))));
+        .child(button("allow", e.sending ? tr("Sending…") : tr("1  Allow once"), true, (cx) => this.approve(cx, address, true), off))
+        .child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), off))
+        .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))));
       const n = tail(); if (n) box.child(n);
       return box;
     }
@@ -235,7 +236,7 @@ export class Cards {
     const q = c.question ?? { questions: [] };
     const count = q.questions.length, step = Math.min(e.step ?? 0, Math.max(0, count - 1));
     box.child(h_flex().gap(10).items_center()
-      .child(head(count > 1 ? `The agent asks · question ${step + 1} of ${count}` : "The agent asks"))
+      .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : tr("The agent asks")))
       .when(count > 1, (el) => el.child(div().flex_1()).child(h_flex().gap(5).children(q.questions.map((_x, i) =>
         div().id(`${id}-dot-${i}`).size(7).rounded(4).bg(i === step ? t.accent : answered(e, i) ? t.muted : t.border)
           .on_click((_ev, cx) => { e.step = i; cx.notify(); }))))));
@@ -255,7 +256,7 @@ export class Cards {
           .child(div().size(14).flex_none().rounded(qq.multi ? 3 : 7).border(1).border_color(on ? t.accent : t.muted).bg(on ? t.accent : t.background))
           .child(v_flex().flex_1().min_w(0)
             .child(h_flex().gap(6).child(div().text_size(13).text_color(t.foreground).child(o.label || ""))
-              .when(Boolean(o.recommended), (el) => el.child(div().text_size(11).text_color(t.accent).child("Recommended"))))
+              .when(Boolean(o.recommended), (el) => el.child(div().text_size(11).text_color(t.accent).child(tr("Recommended")))))
             .when(Boolean(o.detail), (el) => el.child(div().text_size(12).text_color(t.muted).child(o.detail))))
           .when(oi < 9, (el) => el.child(hint(oi + 1))));
       });
@@ -272,23 +273,23 @@ export class Cards {
     });
     if (c.blocked && !(c.unread > 0)) box.child(h_flex().id(`${id}-blocked`).gap(10).items_center()
       .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.blocked))
-      .child(button("terminal", "Answer in terminal", false, toTerminal)));
+      .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     if (c.unread > 0) {
       const total = q.questions.length + c.unread;
       box.child(h_flex().gap(10).items_center()
-        .child(button("all", e.sending ? "Reading…" : `Show all ${total} questions`, true, (cx) => this.loadAll(cx, address), e.sending))
+        .child(button("all", e.sending ? tr("Reading…") : tr("Show all {0} questions", total), true, (cx) => this.loadAll(cx, address), e.sending))
         .child(div().text_size(12.5).text_color(t.muted)
-          .child(`${c.unread} more question${c.unread === 1 ? " follows" : "s follow"}. Answer them all here, then send.`)));
+          .child(trn(c.unread, "{0} more question follows. Answer them all here, then send.", "{0} more questions follow. Answer them all here, then send."))));
     } else {
       const ready = !c.blocked && Boolean(answersFor(q, e.picks, e.others));
       const last = step >= count - 1;
       box.child(h_flex().gap(10).items_center()
-        .child(div().text_size(12).text_color(t.dim).child(count ? `1-9 picks · Enter ${last ? "sends" : "goes on"}` : ""))
+        .child(div().text_size(12).text_color(t.dim).child(count ? tr(last ? "1-9 picks · Enter sends" : "1-9 picks · Enter goes on") : ""))
         .child(div().flex_1())
-        .when(step > 0, (el) => el.child(button("back", "Back", false, async (cx) => { e.step = step - 1; cx.notify(); })))
+        .when(step > 0, (el) => el.child(button("back", tr("Back"), false, async (cx) => { e.step = step - 1; cx.notify(); })))
         .child(last
-          ? button("answer", e.sending ? "Sending…" : "Send answer", true, (cx) => this.answer(cx, address), !ready || e.sending)
-          : button("next", "Next", true, async (cx) => { e.step = step + 1; cx.notify(); }, !answered(e, step))));
+          ? button("answer", e.sending ? tr("Sending…") : tr("Send answer"), true, (cx) => this.answer(cx, address), !ready || e.sending)
+          : button("next", tr("Next"), true, async (cx) => { e.step = step + 1; cx.notify(); }, !answered(e, step))));
     }
     const n = tail(); if (n) box.child(n);
     return box;

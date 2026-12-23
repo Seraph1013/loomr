@@ -2,6 +2,7 @@ import { shared, setShared, terminals, agents, spaces, exec, checking } from "he
 import { tabAgents } from "./state.js";
 import { setting } from "./config.js";
 import { pureFor, orchestrators, readMarkers, repeatTags, bare, agentTitle, tabTitle, engineOf } from "./core/herd.js";
+import { tr } from "./core/i18n.js";
 
 const KEY_GUARDED = "loomr.guarded";
 const GUARD_SH = 'd="${FEED_FILE:+$(dirname "$FEED_FILE")}"; awk \'FNR == 1 { f = FILENAME; sub(/.*\\//, "", f) } { print f "\\t" $0 }\' "${d:-$HOME/loomr/.state}"/orchestrators/* 2>/dev/null; true';
@@ -27,7 +28,7 @@ export async function renameLead(id, name) {
   let r;
   try { r = await exec("loomr", ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
-  if (r?.code !== 0) return String(r?.stderr || r?.stdout || "loomr did not answer").trim().split("\n")[0];
+  if (r?.code !== 0) return String(r?.stderr || r?.stdout || tr("loomr did not answer")).trim().split("\n")[0];
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};
   await readGuard({ ...g, names: name ? { ...names, [id]: name } : names });
   return null;

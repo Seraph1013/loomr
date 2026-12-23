@@ -1,3 +1,5 @@
+import { tr, trn } from "./i18n.js";
+
 export const FOLD = "__loomr_fold_";
 export const isFoldId = (id) => typeof id === "string" && id.startsWith(FOLD);
 const isNote = (r) => r?.k === "user" && r.from != null;
@@ -27,7 +29,7 @@ export function visibleRows(rows, { pure = false, expandedFolds = new Set() } = 
   return out;
 }
 
-const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const count = (n, one) => trn(n, `{0} ${one}`, `{0} ${one}s`);
 export const foldLabel = (fold, open = false) =>
   `${[fold.notes && count(fold.notes, "quiet worker note"), fold.tools && count(fold.tools, fold.notes ? "tool call" : "quiet tool call")].filter(Boolean).join(" · ")} ${open ? "▴" : "▾"}`;
 
@@ -97,7 +99,7 @@ export function agentTitle(a, k, { orchestrator = false, space = null, cwd = nul
   const prog = [a?.program?.name, a?.app, k?.agent];
   return [termName(k), a?.pane_name, a?.tab_name].map((x) => realName(x, prog)).find(Boolean)
     ?? realName(String(workDir(k, orchestrator, cwd) ?? "").split(/[\\/]/).filter(Boolean).pop(), [...prog, space ?? a?.space_name])
-    ?? (orchestrator ? LEAD : a?.program?.name ?? a?.app ?? "Agent");
+    ?? (orchestrator ? LEAD : a?.program?.name ?? a?.app ?? tr("Agent"));
 }
 
 export const tabTitle = (tab, lead, k, opts) =>
@@ -167,7 +169,7 @@ export function sessionTitle(tab, lead, k) {
   const prog = [lead?.program?.name, lead?.app, k?.agent];
   const named = (tab?.named && realName(tab.name, prog)) || [k?.name, lead?.pane_name, lead?.tab_name].map((x) => realName(x, prog)).find(Boolean);
   if (named) return named;
-  if (!lead) return realName(tab?.name) ?? `shell · tab ${tab?.index ?? "?"}`;
+  if (!lead) return realName(tab?.name) ?? tr("shell · tab {0}", tab?.index ?? "?");
   const engine = engineOf(lead, k) ?? (String(lead.program?.name ?? "").toLowerCase() || "shell");
   const addr = shortAddr(lead.address);
   return addr ? `${engine} · ${addr}` : engine;
@@ -260,7 +262,7 @@ export function reconcileReceipts(receipts, rows, skew = RECEIPT_SKEW_MS) {
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|tiff?|bmp)$/i;
 export function filesLabel(files) {
   const n = (files ?? []).length, img = (files ?? []).filter((p) => IMAGE_EXT.test(String(p))).length, other = n - img;
-  const say = (k, w) => (k ? `${k} ${w}${k === 1 ? "" : "s"}` : "");
+  const say = (k, w) => (k ? trn(k, `1 ${w}`, `{0} ${w}s`) : "");
   return [say(img, "image"), say(other, "file")].filter(Boolean).join(" · ");
 }
 export function receiptPreview(text, lines = 6, max = 400) {

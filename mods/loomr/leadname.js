@@ -4,6 +4,7 @@ import { checking, notify } from "herdr";
 import { LEAD } from "./core/herd.js";
 import { renameLead, leadById } from "./leads.js";
 import { takeLeadRename } from "./menu.js";
+import { tr } from "./core/i18n.js";
 
 const CONTEXT = "LoomrLeadName", CLOSE = "loomr_lead_name_close";
 const SETTLE_MS = 500;
@@ -35,7 +36,7 @@ export class LeadNames {
   }
 
   open(id, { name = "", engine = null } = {}, cx, text = name, error = null) {
-    Object.assign(this, { id, was: name, engine, hint: engine ? `Default (${engine})` : "Default", error, at: Date.now() });
+    Object.assign(this, { id, was: name, engine, hint: engine ? tr("Default ({0})", engine) : tr("Default"), error, at: Date.now() });
     this.input.set_value(text);
     this.input.focus();
     try { this.input.set_selected_range({ start: 0, end: text.length }); } catch { }
@@ -51,7 +52,7 @@ export class LeadNames {
     if (!save || name === was) return;
     const why = await renameLead(id, name);
     if (!why) return;
-    notify({ title: "Lead name not saved", body: why, level: "info", timeout: 4000 });
+    notify({ title: tr("Lead name not saved"), body: why, level: "info", timeout: 4000 });
     if (!this.id) this.open(id, { name: was, engine }, cx, name, why);
   }
 

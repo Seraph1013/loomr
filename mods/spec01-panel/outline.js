@@ -1,3 +1,4 @@
+import { tr, trn } from "./core/i18n.js";
 import { stateDir, firstLine, taskStatus } from "./core/view.js";
 import { addChild, ancestors, blank, hasChildren, indexOf, nextSibling, outdent, put, shift, subtreeEnd, threadRefs, toSave, visibleRows } from "./core/outline.js";
 
@@ -9,10 +10,10 @@ export const outlinesDir = (h) => stateDir(h) + "/outlines";
 export function stateChange(paths) {
   const out = { outline: false, snooze: false, feed: false };
   for (const p of paths ?? []) {
-    const s = String(p), name = s.split("/").pop();
+    const s = String(p).replaceAll("\\", "/"), name = s.split("/").pop();
     if (/(^|\/)outlines(\/|$)/.test(s)) out.outline = true;
     else if (name === "snooze.json") out.snooze = true;
-    else out.feed = true;
+    else if (!name.endsWith("-shm")) out.feed = true;
   }
   return out;
 }
@@ -22,8 +23,8 @@ export const liveRoot = (nodes, rootId) => (rootId !== null && indexOf(nodes ?? 
 export function breadcrumbs(nodes, rootId, { max = 28 } = {}) {
   const i = rootId === null ? -1 : indexOf(nodes, rootId);
   if (i < 0) return [];
-  const label = (n) => { const t = firstLine(n.text) || "Untitled"; return t.length > max ? t.slice(0, max - 1) + "…" : t; };
-  return [{ id: null, label: "Outline" }, ...[...ancestors(nodes, i), i].map((k) => ({ id: nodes[k].id, label: label(nodes[k]) }))];
+  const label = (n) => { const t = firstLine(n.text) || tr("(untitled)"); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
+  return [{ id: null, label: tr("Outline") }, ...[...ancestors(nodes, i), i].map((k) => ({ id: nodes[k].id, label: label(nodes[k]) }))];
 }
 
 export function setText(nodes, id, text) {
@@ -94,7 +95,7 @@ export function remove(nodes, id, { rootId = null } = {}) {
 export const queuedCount = (nodes) => (nodes ?? []).filter((n) => n.queued && !n.promoted).length;
 export function refChip(id, threads) {
   const t = (threads ?? []).find((x) => x.thread === id);
-  const { tone, label } = t ? taskStatus(t) : { tone: "missing", label: "Not found" };
+  const { tone, label } = t ? taskStatus(t) : { tone: "missing", label: tr("Not found") };
   return { thread: id, tone, label, repo: t?.repo ?? null };
 }
 export const refChips = (text, threads) => threadRefs(text).map((id) => refChip(id, threads));
@@ -103,7 +104,7 @@ export function contextCount(nodes, id) {
   const i = indexOf(nodes, id);
   if (i < 0) return "";
   const sub = nodes.slice(i + 1, subtreeEnd(nodes, i)).filter((n) => n.text.trim()).length;
-  return "1 node" + (sub ? " + " + sub + " sub-item" + (sub === 1 ? "" : "s") : "");
+  return tr("1 node") + (sub ? " + " + trn(sub, "{0} sub-item", "{0} sub-items") : "");
 }
 
 export const outlineRepo = ({ scope = null, workspace = null, repos = [] } = {}) => scope || workspace || repos[0] || null;

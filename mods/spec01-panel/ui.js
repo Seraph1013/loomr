@@ -2,12 +2,13 @@ import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import { shared, theme } from "herdr";
 import { resolve, dress, LIGHT, DARK } from "./core/custom.js";
+import { setLang, pickLang } from "./core/i18n.js";
 import { skin as paint, wear } from "./kit/tokens.js";
 
-export const CLOSE_TIP = "收起右栏";
 const PLAIN = resolve(null);
 let memo = { rev: null, cfg: PLAIN };
 export function custom() {
+  setLang(pickLang(shared("flockbook.config")?.file?.language, shared("loomr.locale")));
   const s = shared("loomr.custom"), rev = s?.rev ?? null;
   if (memo.rev !== rev) memo = { rev, cfg: s?.good ? resolve(s.good) : PLAIN };
   return memo.cfg;

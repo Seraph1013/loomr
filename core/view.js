@@ -1,3 +1,5 @@
+import { tr } from "./i18n.js";
+
 export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export const STREAM_LIMIT = 40, POST_LIMIT = 120, POST_CHARS = 240, SUMMARY_CHARS = 130, RECEIPT_MS = 3000, HISTORY_PAGE = 10, HISTORY_STEP = 20;
@@ -83,7 +85,7 @@ export const isWorking = (t) => t?.terminal_status === "working";
 export const isVerified = (t) => t?.verified === true && !t.observing;
 export const threadState = (t) => (isWorking(t) ? "live" : isVerified(t) ? "verified" : "unverified");
 export const terminalBlocked = (t) => toneOf(t?.terminal_status) === "blocked";
-export const terminalAlert = (t) => (t.terminal_status === "error" ? "Terminal error: @" + (t.terminal ?? "?") : "Terminal blocked: @" + (t.terminal ?? "?") + " waits on a prompt");
+export const terminalAlert = (t) => (t.terminal_status === "error" ? tr("Terminal error: @{0}", t.terminal ?? "?") : tr("Terminal blocked: @{0} waits on a prompt", t.terminal ?? "?"));
 export function taskStatus(t) {
   if (isPending(t)) return { label: "Blocked", tone: "blocked" };
   if (terminalBlocked(t)) return { label: "Blocked", tone: "blocked", terminal: true };
@@ -139,14 +141,14 @@ export function viewedThreads(threads, extra = []) {
   return want;
 }
 const parsed = (r) => { if (r.code !== 0) throw new Error(firstLine(r.stderr || r.stdout) || "feed exit " + r.code); return JSON.parse(r.stdout); };
-export async function loadFeed(feed, cache = new Map(), extra = []) {
-  const view = parsed(await feed(["view", "--json", ...(extra.length ? ["--threads", extra.join(",")] : [])]));
+export async function loadFeed(feed, cache = new Map(), extra = [], { desk = false } = {}) {
+  const view = parsed(await feed(["view", "--json", ...(desk ? ["--desk"] : []), ...(extra.length ? ["--threads", extra.join(",")] : [])]));
   const byId = new Map(view.threads.map((t) => [t.thread, t]));
   const entries = Object.entries(view.events).map(([id, events]) => {
     const t = byId.get(id), stamp = t.updated + "|" + t.events, hit = cache.get(id);
     return [id, hit?.stamp === stamp ? hit : { stamp, events }];
   });
-  return { threads: view.threads, events: new Map(entries) };
+  return { threads: view.threads, events: new Map(entries), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {} } : {}) };
 }
 
 const MD_HINT = /[`~#>\-*+[_]/;
@@ -208,7 +210,7 @@ export function summaryOf(text, max = SUMMARY_CHARS) {
 export const fullPostText = (e) => (e.kind === "dispatch" ? ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)] : e.kind === "intent" ? [plain(e.title), plain(e.body)] : [plain(e.body)]).filter(Boolean).join(" · ");
 export const postText = (e) => clip(fullPostText(e), POST_CHARS);
 export const handleOf = (e) => e.terminal || String(e.author ?? "?").split(":").at(-1);
-export const postByline = (e) => (e.role === "human" ? "You" : e.role === "system" ? "System" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
+export const postByline = (e) => (e.role === "human" ? tr("You") : e.role === "system" ? tr("System") : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
 
 const THREAD_POSTS_CACHE = new WeakMap();
 export function postsOf(threads, events, limit = POST_LIMIT) {
@@ -244,7 +246,7 @@ export function evidenceUrl(ev) {
   const hit = (ev.summary?.includes("http") && ev.summary.match(EV_LINK)) || (ev.cmd?.includes("http") && ev.cmd.match(EV_LINK));
   return hit ? hit[0].replace(/[.,;:!?]+$/, "") : null;
 }
-export const foldHint = (e) => (e.body_ref ? `⋯ +${e.body_ref.bytes}B · feed body ${e.id}` : null);
+export const foldHint = (e) => (e.body_ref ? "⋯ " + tr("+{0}B · feed body {1}", e.body_ref.bytes, e.id) : null);
 
 export function eventsFor(events, threadId) {
   if (!events) return [];
@@ -255,9 +257,9 @@ export function eventsFor(events, threadId) {
 const isObservation = (e) => e.kind === "observe_ok" || e.kind === "observe_drift";
 export function eventBodyText(e) {
   if (!e) return "";
-  if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && "dead end: " + plain(e.dead_end)].filter(Boolean).join(" · ");
+  if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && tr("dead end: {0}", plain(e.dead_end))].filter(Boolean).join(" · ");
   if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)].filter(Boolean).join(" · ");
-  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? "Moved under " + e.parent_thread : "Detached from parent");
+  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? tr("Moved under {0}", e.parent_thread) : tr("Detached from parent"));
   return plain(e.body);
 }
 export const isNoiseEvent = (e) => !e || (e.role === "system" && e.kind === "progress") || (!plain(e.body) && !e.evidence && !isObservation(e) && e.kind !== "dispatch" && e.kind !== "intent" && e.kind !== "reparent");
@@ -384,13 +386,13 @@ export function nextSnoozeExpiry(map, now) {
 }
 export function snoozeLeft(untilMs, now) {
   const rem = Math.max(0, Number(untilMs) - now);
-  if (rem < 60_000) return "due now";
+  if (rem < 60_000) return tr("due now");
   const mins = Math.ceil(rem / 60_000);
-  if (mins < 60) return `in ${mins}m`;
+  if (mins < 60) return tr("in {0}m", mins);
   const hrs = Math.floor(rem / 3600_000);
-  if (hrs < 24) return `in ${hrs}h`;
+  if (hrs < 24) return tr("in {0}h", hrs);
   const days = Math.floor(hrs / 24), remH = hrs % 24;
-  return remH ? `in ${days}d ${remH}h` : `in ${days}d`;
+  return remH ? tr("in {0}d {1}h", days, remH) : tr("in {0}d", days);
 }
 export function quoteTextFor(t) {
   const title = plain(t?.title) || t?.thread || "";
@@ -483,5 +485,5 @@ export const focusCommand = (terminal, { agents = [], panes = [] } = {}) =>
   panes.some((p) => p.terminal === terminal) ? ["pane.focus", { terminal }] : agents.some((a) => a.address === terminal) ? ["agent.focus", { terminal }] : ["terminal.peek", { terminal }];
 export function age(ts, now) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
-  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
+  return s < 60 ? tr("{0}s", s) : s < 3600 ? tr("{0}m", Math.floor(s / 60)) : s < 86400 ? tr("{0}h", Math.floor(s / 3600)) : tr("{0}d", Math.floor(s / 86400));
 }

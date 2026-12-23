@@ -1,4 +1,5 @@
 import { parseJsonc, setIn } from "./jsonc.js";
+import { tr } from "./i18n.js";
 
 export const LIGHT = Object.freeze({
   background: "#ffffff", canvas: "#ffffff", chrome: "#ffffff", raised: "#f5f5f5", hover: "#f0f0f0", selected: "#ebebeb", border: "#e6e6e6",
@@ -22,6 +23,7 @@ export const ICONS = Object.freeze(["arrow-down", "bell", "branch", "check", "ch
   "folder", "gear", "globe", "grid", "image", "link", "loomr", "message", "phone", "plus", "quote", "refresh", "search", "send", "sidebar", "spinner", "split", "terminal", "tool"]);
 
 export const ACTIONS = Object.freeze({
+  "新建 Lead": { icon: "loomr", loomr: "new-lead" },
   "新标签": { icon: "plus", loomr: "new-tab" },
   "新工作区": { icon: "folder", run: ["space.new"] },
   "新工作树": { icon: "branch", overlay: { mod: "worktree", props: { action: "new" }, kind: "dialog" } },
@@ -55,7 +57,7 @@ export const ACTIONS = Object.freeze({
 
 export const PLACES = Object.freeze({
   "侧栏顶部": { list: ["收起侧栏", "终端", "资源"], must: ["收起侧栏"] },
-  "侧栏上方": { list: ["新标签"] },
+  "侧栏上方": { list: ["新建 Lead", "新标签"] },
   "工作区标题": { list: ["只看 Lead", "新工作区"], own: ["只看 Lead"] },
   "侧栏下方": { list: ["Loomr 设置", "Herdr 设置"], must: ["Loomr 设置"] },
   "对话顶部": { list: ["右栏"], must: ["右栏"] },
@@ -66,7 +68,7 @@ export const PLACES = Object.freeze({
   "消息菜单": { list: ["打开图片", "复制代码", "复制消息", "引用"], own: ["打开图片", "复制代码", "复制消息", "引用"] },
   "标签菜单": { list: ["打开", "重命名", "左移", "右移", "打开终端", "对话或窗格", "向右分屏", "向下分屏", "远程助手", "收起标签", "关闭标签"],
     own: ["打开", "重命名", "左移", "右移", "打开终端", "对话或窗格", "远程助手", "收起标签", "关闭标签"] },
-  "工作区菜单": { list: ["在此新建标签", "重命名", "关闭工作区"], own: ["在此新建标签", "重命名", "关闭工作区"] },
+  "工作区菜单": { list: ["在此新建标签", "在此新建 Lead", "重命名", "关闭工作区"], own: ["在此新建标签", "在此新建 Lead", "重命名", "关闭工作区"] },
 });
 const OWN = [...new Set(Object.values(PLACES).flatMap((p) => p.own ?? []))];
 
@@ -83,18 +85,19 @@ const say = (v) => { const s = typeof v === "string" ? `「${v}」` : JSON.strin
 const near = (key, names) => {
   const score = (n) => [...n].filter((c) => key.includes(c)).length / Math.max(n.length, key.length);
   const best = [...names].sort((a, b) => score(b) - score(a))[0];
-  return best !== undefined && score(best) >= 0.5 ? `，是不是想写「${best}」` : "";
+  return best !== undefined && score(best) >= 0.5 ? tr("; did you mean \"{0}\"?", best) : "";
 };
 
-const flag = { ok: (v) => typeof v === "boolean", allow: "true（显示）或 false（隐藏）" };
-const range = (min, max, unit = "") => ({ ok: (v) => typeof v === "number" && v >= min && v <= max, allow: `${min} 到 ${max} 之间的数字${unit}，不加引号` });
-const oneOf = (names) => ({ ok: (v) => typeof v === "string" && names.includes(v), allow: names.map((n) => `"${n}"`).join("、") });
-const levels = (table, min, max) => ({ ok: (v) => (typeof v === "string" ? Object.hasOwn(table, v) : typeof v === "number" && v >= min && v <= max), allow: `${Object.keys(table).map((n) => `"${n}"`).join("、")}，或 ${min} 到 ${max} 之间的数字` });
-const color = { ok: (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v), allow: "\"#\" 加 6 位数字或 a-f 字母，比如 \"#2f6f5e\"" };
-const text = (max) => ({ ok: (v) => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n]/.test(v), allow: `1 到 ${max} 个字的一行文字` });
-const block = { ok: (v) => typeof v === "string" && v.trim() !== "" && v.length <= 4000, allow: "1 到 4000 个字的文字，换行写成 \\n" };
-const icon = { ok: (v) => typeof v === "string" && (ICONS.includes(v) || /^[\w\u4e00-\u9fff-]+\.svg$/.test(v)), allow: `${ICONS.join("、")}，或你放在 loomr-user/icons/ 里的 .svg 文件名` };
-const fontOf = (fonts) => ({ ok: (v) => typeof v === "string" && v.trim() !== "" && (!fonts?.length || fonts.includes(v)), allow: "本机装了的字体名，要和系统里显示的完全一致，比如 \"Microsoft YaHei UI\"" });
+const quotedList = (names) => names.map((n) => `"${n}"`).join(tr(", "));
+const flag = { ok: (v) => typeof v === "boolean", allow: () => tr("true (shown) or false (hidden)") };
+const range = (min, max, unit = "") => ({ ok: (v) => typeof v === "number" && v >= min && v <= max, allow: () => tr("a number from {0} to {1}, without quotes", min, max) });
+const oneOf = (names) => ({ ok: (v) => typeof v === "string" && names.includes(v), allow: () => quotedList(names) });
+const levels = (table, min, max) => ({ ok: (v) => (typeof v === "string" ? Object.hasOwn(table, v) : typeof v === "number" && v >= min && v <= max), allow: () => tr("{0}, or a number from {1} to {2}", quotedList(Object.keys(table)), min, max) });
+const color = { ok: (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v), allow: () => tr("\"#\" and 6 digits or letters a-f, like \"#2f6f5e\"") };
+const text = (max) => ({ ok: (v) => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n]/.test(v), allow: () => tr("one line of 1 to {0} characters", max) });
+const block = { ok: (v) => typeof v === "string" && v.trim() !== "" && v.length <= 4000, allow: () => tr("1 to 4000 characters, a new line written as \\n") };
+const icon = { ok: (v) => typeof v === "string" && (ICONS.includes(v) || /^[\w\u4e00-\u9fff-]+\.svg$/.test(v)), allow: () => tr("{0}, or the name of an .svg file you put in loomr-user/icons/", ICONS.join(tr(", "))) };
+const fontOf = (fonts) => ({ ok: (v) => typeof v === "string" && v.trim() !== "" && (!fonts?.length || fonts.includes(v)), allow: () => tr("the exact name of a font on this computer, like \"Microsoft YaHei UI\"") });
 
 const shape = (fonts) => {
   const colors = Object.fromEntries(Object.keys(COLORS).map((k) => [k, color])), font = fontOf(fonts);
@@ -110,53 +113,53 @@ const shape = (fonts) => {
 };
 
 export function check(value, { fonts = null } = {}) {
-  const errors = [], bad = (where, got, allow) => { errors.push({ where: where.join(" → ") || "整个文件", got, allow }); };
-  if (!isObject(value)) { bad([], "最外层不是 { }", "最外层是一对 { }，里面写要改的项"); return errors; }
+  const errors = [], bad = (where, got, allow) => { errors.push({ where: where.join(" → ") || tr("The whole file"), got, allow }); };
+  if (!isObject(value)) { bad([], tr("The outermost value is not { }"), tr("The outermost value is one pair of { } holding what you change")); return errors; }
   const mine = isObject(value["我的按钮"]) ? Object.keys(value["我的按钮"]) : [];
   const buttonNames = (place) => [...PLACES[place].list, ...(PLACES[place].closed ? [] : [...Object.keys(ACTIONS), ...mine])];
   const special = {
     order(v, at) {
-      if (!Array.isArray(v) || v.length !== 3 || COLUMNS.some((c) => !v.includes(c))) bad(at, say(v), "三个都要写，从左到右排，比如 [\"侧栏\", \"对话\", \"右栏\"]");
+      if (!Array.isArray(v) || v.length !== 3 || COLUMNS.some((c) => !v.includes(c))) bad(at, say(v), tr("Write all three, from left to right, like {0}", "[\"侧栏\", \"对话\", \"右栏\"]"));
     },
     buttons(v, at) {
       const place = at.at(-1), names = buttonNames(place);
-      if (!Array.isArray(v)) return bad(at, say(v), "一个用 [ ] 括起来的按钮名单");
+      if (!Array.isArray(v)) return bad(at, say(v), tr("a list of buttons inside [ ]"));
       v.forEach((b, i) => {
-        if (!names.includes(b)) bad(at, `不认识 ${say(b)}${near(String(b), names)}`, `可以写：${names.join("、")}`);
-        else if (v.indexOf(b) !== i) bad(at, `「${b}」写了两遍`, "每个按钮只写一次");
+        if (!names.includes(b)) bad(at, tr("unknown: {0}", say(b)) + near(String(b), names), tr("You can write: {0}", names.join(tr(", "))));
+        else if (v.indexOf(b) !== i) bad(at, tr("\"{0}\" is written twice", b), tr("Write each button once"));
       });
-      for (const m of PLACES[place].must ?? []) if (!v.includes(m)) bad(at, `少了「${m}」`, `「${m}」不能隐藏，请写回名单里`);
+      for (const m of PLACES[place].must ?? []) if (!v.includes(m)) bad(at, tr("\"{0}\" is missing", m), tr("\"{0}\" cannot be hidden; put it back in the list", m));
     },
     rename(v, at) {
-      if (!isObject(v)) return bad(at, say(v), "一对 { }，里面是「按钮名: { 名称, 图标 }」");
+      if (!isObject(v)) return bad(at, say(v), tr("a pair of { } holding {0}", "\"按钮名\": { \"名称\", \"图标\" }"));
       const names = [...new Set([...Object.keys(ACTIONS), ...OWN])];
       for (const [k, o] of Object.entries(v)) {
-        if (!names.includes(k)) bad([...at, k], `没有叫「${k}」的按钮${near(k, names)}`, `可以写：${names.join("、")}`);
+        if (!names.includes(k)) bad([...at, k], tr("no button is called \"{0}\"", k) + near(k, names), tr("You can write: {0}", names.join(tr(", "))));
         else walk({ "名称": text(24), "图标": icon }, o, [...at, k]);
       }
     },
     mine(v, at) {
-      if (!isObject(v)) return bad(at, say(v), "一对 { }，里面是「按钮名: { 图标, 动作 }」");
+      if (!isObject(v)) return bad(at, say(v), tr("a pair of { } holding {0}", "\"按钮名\": { \"图标\", \"动作\" }"));
       const does = ["动作", "填入文字", "运行命令"];
       for (const [k, o] of Object.entries(v)) {
         const here = [...at, k];
-        if (!k.trim() || k.length > 24) bad(here, "名字太长或是空的", "1 到 24 个字");
-        if (Object.hasOwn(ACTIONS, k) || OWN.includes(k)) bad(here, `「${k}」和自带按钮重名`, "换一个名字；只想改自带按钮的话写在「改按钮」里");
-        if (!isObject(o)) { bad(here, say(o), "一对 { }，里面写图标和要做的事"); continue; }
+        if (!k.trim() || k.length > 24) bad(here, tr("the name is empty or too long"), tr("1 to 24 characters"));
+        if (Object.hasOwn(ACTIONS, k) || OWN.includes(k)) bad(here, tr("\"{0}\" is a built-in button's name", k), tr("Pick another name; to change a built-in button, use \"改按钮\""));
+        if (!isObject(o)) { bad(here, say(o), tr("a pair of { } with an icon and what it does")); continue; }
         walk({ "图标": icon, "说明": text(80), "动作": oneOf(Object.keys(ACTIONS)), "填入文字": block, "运行命令": text(1000) }, o, here);
         const n = does.filter((d) => d in o);
-        if (n.length !== 1) bad(here, n.length ? `同时写了「${n.join("」和「")}」` : "没有写要做什么", "「动作」「填入文字」「运行命令」三个里只写一个");
-        if (typeof o["运行命令"] === "string" && needsPerson(o["运行命令"])) bad([...here, "运行命令"], say(o["运行命令"]), "批准、合入、推送、代人回复这类要你当面决定的命令不能做成按钮，请在终端里自己敲");
+        if (n.length !== 1) bad(here, n.length ? tr("has more than one of: {0}", n.join(tr(", "))) : tr("does not say what it does"), tr("Write exactly one of \"动作\", \"填入文字\" and \"运行命令\""));
+        if (typeof o["运行命令"] === "string" && needsPerson(o["运行命令"])) bad([...here, "运行命令"], say(o["运行命令"]), tr("A command that approves, merges, pushes or answers for you cannot be a button; type it in a terminal yourself"));
       }
     },
   };
   function walk(spec, v, at) {
     if (typeof spec === "string") return special[spec](v, at);
-    if (typeof spec.ok === "function") { if (!spec.ok(v)) bad(at, say(v), `可以写：${spec.allow}`); return; }
-    if (!isObject(v)) return bad(at, say(v), `一对 { }，里面可以写：${Object.keys(spec).join("、")}`);
+    if (typeof spec.ok === "function") { if (!spec.ok(v)) bad(at, say(v), tr("You can write: {0}", spec.allow())); return; }
+    if (!isObject(v)) return bad(at, say(v), tr("a pair of { }; inside you can write: {0}", Object.keys(spec).join(tr(", "))));
     for (const [k, x] of Object.entries(v)) {
       if (Object.hasOwn(spec, k)) walk(spec[k], x, [...at, k]);
-      else bad([...at, k], `不认识「${k}」${near(k, Object.keys(spec))}`, `可以写：${Object.keys(spec).join("、")}`);
+      else bad([...at, k], tr("unknown: {0}", `「${k}」`) + near(k, Object.keys(spec)), tr("You can write: {0}", Object.keys(spec).join(tr(", "))));
     }
   }
   walk(shape(fonts), value, []);
@@ -166,7 +169,7 @@ export function check(value, { fonts = null } = {}) {
 export function readCustom(source, options) {
   let value;
   try { value = parseJsonc(source).value; }
-  catch (e) { return { value: null, errors: [{ where: e.line ? `第 ${e.line} 行第 ${e.column} 个字` : "整个文件", got: e.message, allow: "改好这一处再保存" }] }; }
+  catch (e) { return { value: null, errors: [{ where: e.line ? tr("Line {0}, character {1}", e.line, e.column) : tr("The whole file"), got: e.message, allow: tr("Fix this spot and save again") }] }; }
   const errors = check(value, options);
   return errors.length ? { value: null, errors } : { value: JSON.parse(JSON.stringify(value)), errors };
 }
@@ -224,11 +227,12 @@ export const ROUNDS = LENGTHS.filter((n) => n.startsWith("rounded"));
 
 const copy = (v) => JSON.parse(JSON.stringify(v));
 export const MINE = "loomr-mine", MINE_THEMES = { light: "loomr-mine-light", dark: "loomr-mine-dark" };
-export function layoutFor(base, cfg) {
+export const TITLE_BAR = 32;
+export function layoutFor(base, cfg, { bar = false } = {}) {
   const root = copy(base), node = (id) => root.children?.find((c) => c.id === id);
   const side = node("sidebar"), work = node("work"), panel = node("panel");
   if (root.type !== "row" || !side || !work || !panel) return null;
-  root.title = "loomr（我的）";
+  root.title = cfg.ownLayout ? "loomr（我的）" : "Loomr";
   if (Object.keys(cfg.colors.light).length || Object.keys(cfg.colors.dark).length) root.theme = { ...MINE_THEMES };
   if (cfg.uiFont) root.ui_font = cfg.uiFont;
   if (cfg.monoSet) root.font = cfg.monoSet;
@@ -246,7 +250,11 @@ export function layoutFor(base, cfg) {
     Object.assign(panel, { size: { px: cfg.panel.height }, min: Math.min(140, cfg.panel.height), max: Math.max(700, cfg.panel.height) });
     root.children[root.children.indexOf(work)] = { id: "middle", type: "column", ...(root.divider ? { divider: root.divider } : {}), children: [work, panel] };
   }
-  return root;
+  if (!bar) return root;
+  const { children, divider, ...top } = root;
+  return { ...top, type: "column", resizable: false, children: [
+    { id: "titlebar", type: "block", size: { px: TITLE_BAR }, window_drag: true, background: "chrome", content: { mod: "loomr", props: { view: "winbar" } } },
+    { id: "columns", type: "row", ...(divider ? { divider } : {}), children }] };
 }
 
 const THEME_KEYS = ["canvas", "chrome", "raised", "hover", "selected", "border", "muted", "dim", "accent", "working", "done", "blocked"];

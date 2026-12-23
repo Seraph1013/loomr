@@ -1,9 +1,10 @@
 import { custom, setItem } from "./custom.js";
 import { appHome, readTextFile, writeTextFile, shared, setShared, notify } from "herdr";
+import { tr } from "./core/i18n.js";
 
 export const KEY_CONFIG = "flockbook.config";
-export const DEFAULTS = { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask" };
-export const CHOICES = { orchestrator_mode: [true, false], text_size: ["small", "default", "large"], status_row: ["show", "hide"], remote_helper: ["ask", "never"] };
+export const DEFAULTS = { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask", language: "auto" };
+export const CHOICES = { orchestrator_mode: [true, false], text_size: ["small", "default", "large"], status_row: ["show", "hide"], remote_helper: ["ask", "never"], language: ["auto", "zh", "en"] };
 const TEXT_PX = { small: 14, default: 16, large: 18 };
 const TEXT_NAME = { small: "Small", default: "Default", large: "Large" };
 export const textScale = () => (custom().chat ?? TEXT_PX[setting("text_size")]) / 16;
@@ -14,7 +15,7 @@ export async function stepTextSize(c) {
   const to = c === "text-default" ? "default" : order[Math.max(0, Math.min(order.length - 1, i + (c === "text-larger" ? 1 : -1)))];
   if (to === order[i]) return false;
   const ok = await setSetting("text_size", to);
-  if (ok) notify({ title: `Chat text: ${TEXT_NAME[to]}`, level: "info", timeout: 1500 });
+  if (ok) notify({ title: tr("Chat text: {0}", tr(TEXT_NAME[to])), level: "info", timeout: 1500 });
   return ok;
 }
 export const configPath = () => `${appHome()}/flockbook/config.json`;

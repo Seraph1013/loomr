@@ -1,4 +1,5 @@
 import { appHome, readTextFile, writeTextFile, watchFolder, shared, setShared, run, themes, fonts, exec, window, notify, checking } from "herdr";
+import { tr, langNow } from "./core/i18n.js";
 import { LIGHT, DARK, BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, layoutFor, themeFor, dress, scaled } from "./core/custom.js";
 
 export const KEY_CUSTOM = "loomr.custom";
@@ -14,7 +15,7 @@ export function custom() {
   if (memo.rev !== rev) memo = { rev, cfg: s?.good ? resolve(s.good) : PLAIN };
   return memo.cfg;
 }
-export const usingNow = () => (shared(KEY_CUSTOM)?.good ? "上一份有效的设置" : "默认设置");
+export const usingNow = () => (shared(KEY_CUSTOM)?.good ? tr("the last good settings") : tr("the default settings"));
 export const customErrors = () => shared(KEY_CUSTOM)?.errors ?? [];
 export const dressed = (el, names) => dress(el, memo.cfg.style, names);
 export const tall = (n) => scaled("h", n, custom().style);
@@ -30,24 +31,25 @@ async function put(path, text) {
 
 export async function loadCustom() {
   const source = await read(userFile()), was = shared(KEY_CUSTOM);
-  if (!was || was.source !== source) {
+  if (!was || was.source !== source || (was.errors?.length && was.lang !== langNow())) {
     const r = source === null ? { value: null, errors: [] } : readCustom(source, { fonts: fontNames() });
     const good = r.errors.length ? was?.good ?? null : r.value;
-    setShared(KEY_CUSTOM, { source, good, errors: r.errors, rev: `${Date.now()}-${source?.length ?? 0}` });
-    if (r.errors.length) notify({ title: `定制文件有错，先用${usingNow()}`, body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
+    setShared(KEY_CUSTOM, { source, good, errors: r.errors, lang: langNow(), rev: `${Date.now()}-${source?.length ?? 0}` });
+    if (r.errors.length) notify({ title: tr("Custom file has an error; using {0} for now", usingNow()), body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
   }
   await placeLayout(custom());
 }
-export const errorLine = (e) => `${e.where}：${e.got}。${e.allow}`;
-export const errorShort = (e) => errorLine(e.allow.length > 60 ? { ...e, allow: `${e.allow.slice(0, 40).replace(/、[^、]*$/, "")}……完整清单在 Loomr 设置里` } : e);
+export const errorLine = (e) => tr("{0}: {1}. {2}", e.where, e.got, e.allow);
+export const errorShort = (e) => errorLine(e.allow.length > 60 ? { ...e, allow: `${e.allow.slice(0, 40).replace(/[、,][^、,]*$/, "")}${tr("… the whole list is in Loomr settings")}` } : e);
 
 export async function placeLayout(cfg) {
   const shown = shared("layout");
   if (shown !== "loomr" && shown !== MINE) return;
-  if (!cfg.ownLayout) { if (shown === MINE) run("layout.switch", { name: "loomr" }); return; }
+  const bar = window()?.buttons === true;
+  if (!cfg.ownLayout && !bar) { if (shown === MINE) run("layout.switch", { name: "loomr" }); return; }
   let base = null;
   try { base = JSON.parse(await read(`${appHome()}/layouts/loomr.json`)); } catch { }
-  const tree = base && layoutFor(base, cfg);
+  const tree = base && layoutFor(base, cfg, { bar });
   if (!tree) return;
   const all = themes(), from = (name) => all.find((x) => x.name === name)?.colors;
   for (const [mode, flock, fallback] of [["light", "flockbook-light", LIGHT], ["dark", "flockbook", DARK]]) {

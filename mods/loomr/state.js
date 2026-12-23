@@ -1,5 +1,6 @@
 import { agents, panes, focused, shared, setShared, run, spaces, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
 import { loadConfig } from "./config.js";
+import { keyHint } from "./core/i18n.js";
 
 export const KEY_AGENT = "loomr.agent";
 export const KEY_SCREEN = "loomr.screen";
@@ -34,6 +35,8 @@ export function viewOnScreen(view) {
 }
 export const windowUp = () => window()?.visible !== false;
 export const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
+
+export const hint = (chord) => keyHint(chord, window()?.platform);
 
 const MOD = "mods/loomr";
 export const icon = (name) => `${MOD}/icons/${name}.svg`;

@@ -7,6 +7,7 @@ import { loadConfig, stepTextSize } from "./config.js";
 import { startCustom } from "./custom.js";
 import { toggleResources, pollResources, KEY_ON } from "./resources.js";
 import { hasCommand } from "./sidecar.js";
+import { tr } from "./core/i18n.js";
 
 export const BAR_H = 0;
 const SYNC_MS = 300;
@@ -19,7 +20,7 @@ export function statusMark(status, t) {
   return div().size(12).m(0.5).flex_none().rounded(6).border(1.3).border_color(t.dim);
 }
 
-export function alertMark(id, n, t, tip = n > 1 ? `${n} need you` : "Needs you") {
+export function alertMark(id, n, t, tip = n > 1 ? tr("{0} need you", n) : tr("Needs you")) {
   if (!n) return null;
   return div().id(`alert-${id}`).flex_none().h(16).min_w(16).px(5).flex().items_center().justify_center().rounded(8).bg(t.blocked)
     .text_color(t.background).text_size(11).font_weight(700).tooltip(tip).child(n > 1 ? `! ${n}` : "!");
