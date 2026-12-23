@@ -145,6 +145,27 @@ win("dispatch --launch confines by default, refuses without a sandbox, and marks
   expect(readThread(r.file, "T").unconfined).toBe(true);
 });
 
+win("a worker folder runs one worker at a time: a second start says so, a helper command may still run, and the end frees it", async () => {
+  const r = await rig(), up = join(r.clone, "up.txt"), wait = join(r.clone, "wait.js"), argvOf = (argv, outbox = r.outbox) => confineArgv({ argv, workspace: r.clone, tmp: r.tmp, outbox, env: r.env, sandbox: "winbox" }).argv;
+  writeFileSync(wait, "require('fs').writeFileSync('up.txt', 'x'); setTimeout(() => {}, 60000);");
+  const start = () => Bun.spawn(argvOf([process.execPath, wait]), { cwd: r.clone, env: r.env, stdin: "ignore", stdout: "ignore", stderr: "pipe" }), first = start();
+  for (let i = 0; i < 400 && !existsSync(up); i++) await Bun.sleep(25);
+  const second = r.box(["cmd.exe", "/d", "/c", "echo ran"]);
+  expect([second.code, second.out]).toEqual([126, ""]);
+  expect(second.err).toContain("this worker is already running in " + r.clone);
+  const helper = Bun.spawnSync(argvOf(["cmd.exe", "/d", "/c", "echo helper"], null), { cwd: r.clone, env: r.env, stdin: "ignore" });
+  expect([helper.exitCode, String(helper.stdout).trim()]).toEqual([0, "helper"]);
+  first.kill(); await first.exited;
+  expect(r.box(["cmd.exe", "/d", "/c", "echo ran"]).out.trim()).toBe("ran");
+  rmSync(up);
+  const both = [start(), start()];
+  for (let i = 0; i < 400 && both.every((p) => p.exitCode === null); i++) await Bun.sleep(25);
+  const lost = both.find((p) => p.exitCode !== null), said = await new Response(lost.stderr).text();
+  expect([lost.exitCode, both.filter((p) => p.exitCode === null).length]).toEqual([126, 1]);
+  expect(said).toContain("this worker is already running");
+  for (const p of both) { p.kill(); await p.exited; }
+});
+
 win("when the self-test cannot pass, nothing starts and the ledger is untouched", async () => {
   const r = await rig(), before = readEvents(r.file).length, p = Bun.spawnSync([process.execPath, MAIN, "dispatch", "T", "--launch", "--runtime", "hc", "--repo-dir", r.main, "--cmd", "echo hi"], { env: { ...r.env, TEMP: "Q:\\missing", TMP: "Q:\\missing", TMPDIR: "Q:\\missing" } });
   expect([p.exitCode, String(p.stderr)]).toEqual([1, expect.stringContaining("failed its self-test")]);

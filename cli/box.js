@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import { Exit, DEFAULT_FILE } from "./ledger.js";
 import { isPrivateClone, readOutboxMeta, scrubbedEnv } from "./confine.js";
-import { capOf, markUnconfined, ownDir, ownedBy, selfConfined, selfTest, startProcess } from "./winbox.js";
+import { capOf, claimWorker, markUnconfined, ownDir, ownedBy, selfConfined, selfTest, startProcess } from "./winbox.js";
 import { oneLine } from "../core/view.js";
 
 const refuse = (path, why) => { throw new Error("refusing to change the ACL of " + path + ": " + why); };
@@ -120,6 +120,7 @@ export function runConfined(args, { env = process.env } = {}) {
     if (selfConfined()) return startProcess({ argv: programOf(argv, feed), cwd, env: feed });
     if (!o.ws || !o.tmp) usage("--ws and --tmp are required");
     const cap = capOf(realpathSync.native(o.ws)), box = engineBox(o.engine ?? null, argv, { env: feed, home: o.home, cwd });
+    if (o.outbox && !claimWorker(cap)) throw new Error("this worker is already running in " + realpathSync.native(o.ws) + ". Go to its terminal, or end it before you start it again");
     if (box.home) { mkdirSync(box.home, { recursive: true }); grantable(box.home, feed); seedHome(box.home, box.seed); }
     ownDirs([o.ws, o.tmp, o.outbox, box.home].filter(Boolean), cap, feed);
     selfTest(realpathSync.native(o.tmp), cap);
