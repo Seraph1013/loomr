@@ -1,4 +1,5 @@
-import { appHome, readTextFile, writeTextFile, watchFolder, shared, setShared, run, themes, fonts, exec, window, notify, checking } from "herdr";
+import { appHome, readTextFile, writeTextFile, watchFolder, run, themes, fonts, exec, window, notify, checking } from "herdr";
+import { shared, setShared } from "./snap.js";
 import { tr, langNow } from "./core/i18n.js";
 import { LIGHT, DARK, BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, layoutFor, themeFor, dress, scaled } from "./core/custom.js";
 

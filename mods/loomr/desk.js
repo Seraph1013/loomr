@@ -1,4 +1,5 @@
-import { shared, setShared, terminals, window, checking } from "herdr";
+import { window, checking } from "herdr";
+import { shared, setShared, terminals } from "./snap.js";
 import { bare } from "./core/herd.js";
 import { KEY_GUARDED, KEY_GATES, shareDesk } from "./core/gate.js";
 

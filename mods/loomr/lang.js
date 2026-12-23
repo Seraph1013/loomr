@@ -1,4 +1,5 @@
-import { shared, setShared, exec, window, checking } from "herdr";
+import { exec, window, checking } from "herdr";
+import { shared, setShared } from "./snap.js";
 import { setLang, pickLang } from "./core/i18n.js";
 import { setting } from "./config.js";
 

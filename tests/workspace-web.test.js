@@ -203,8 +203,8 @@ test("the web sidebar has no Dormant section or Sleep wording; + opens Recent, F
   expect(herd).not.toMatch(/dormant|sleep|wake|asleep/i);
   for (const tab of ['value="recent"', 'value="folder"', 'value="new"']) expect(herd).toContain(tab);
   for (const hook of ["data-recent-open", "data-recent-resume", "data-close-space", "data-close-confirm", "data-close-lead", "data-close-all", "data-close-cancel"]) expect(herd).toContain(hook);
-  expect(herd).toContain("Close Lead only (keep {workers(n())})");
-  expect(herd).toContain("Close &amp; stop {workers(n())}");
+  expect(herd).toContain('{tr("Close Lead only (keep")}{" "}{workers(n())})');
+  expect(herd).toContain('{tr("Close & stop")}{" "}{workers(n())}');
   const calls = [...herd.matchAll(/\bclose\((\w+)/g)].map((m) => m[1]);
   expect(calls).toEqual(["asking"]);
   expect(herd).toContain("onClick={() => setAsking(known().get(p.r))}");

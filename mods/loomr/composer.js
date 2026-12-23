@@ -1,7 +1,7 @@
 import { svg } from "gpui-kit";
 import { Textarea, TextareaState } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
-import { agents, panes, exec, hc, window, pickFiles } from "herdr";
+import { agents, panes, exec, hc, run, window, pickFiles } from "herdr";
 import { icon, SPIN_MS } from "./state.js";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
@@ -64,11 +64,13 @@ const base = (p) => p.split(/[\\/]/).pop();
 
 export const PASTE_ACTION = "flockbook_paste";
 export const PASTE_CONTEXT = "FlockbookComposer";
+const SPACE_KEYS = { "ctrl-alt-up": ["loomr_space_prev", "space.prev"], "ctrl-alt-down": ["loomr_space_next", "space.next"] };
 let pasteBound = false;
 function bindPaste(cx) {
   if (pasteBound || typeof cx?.bind_keys !== "function") return;
   try {
-    cx.bind_keys([{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` }]);
+    cx.bind_keys([{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` },
+      ...(onWindows() ? Object.entries(SPACE_KEYS).map(([keystroke, [action]]) => ({ keystroke, action, context: `${PASTE_CONTEXT} > Input` })) : [])]);
     pasteBound = true;
   } catch { }
 }
@@ -377,11 +379,11 @@ export class Composer {
   sendReceipt(a, r, cx, clear = false) {
     r.state = clear ? "clearing" : "sending"; r.note = null; r.code = null;
     cx?.notify?.();
-    const run = (this.lanes.get(a) ?? Promise.resolve()).then(() => this.deliverReceipt(a, r, cx, clear));
-    const tail = run.catch(() => {});
+    const sent = (this.lanes.get(a) ?? Promise.resolve()).then(() => this.deliverReceipt(a, r, cx, clear));
+    const tail = sent.catch(() => {});
     this.lanes.set(a, tail);
     tail.then(() => { if (this.lanes.get(a) === tail) this.lanes.delete(a); });
-    return run;
+    return sent;
   }
 
   async deliverReceipt(a, r, cx, clear = false) {
@@ -532,6 +534,7 @@ export class Composer {
         .on_click((_e, cx) => { this.files = this.files.filter((f) => f !== p); cx.notify(); }).child("×"));
     return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center()
       .key_context(PASTE_CONTEXT)
+      .on_action(SPACE_KEYS["ctrl-alt-up"][0], () => run("space.prev")).on_action(SPACE_KEYS["ctrl-alt-down"][0], () => run("space.next"))
       .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); if (text && onWindows()) return this.putText(text, cx); cx.spawn((cx) => this.paste(cx, text)); })
       .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)

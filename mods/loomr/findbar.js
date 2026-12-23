@@ -12,7 +12,7 @@ import { tr, live } from "./core/i18n.js";
 
 export const FIND_CONTEXT = "FlockbookFind";
 export const FIND_CLOSE = "flockbook_find_close";
-const TYPE_MS = 250;
+const TYPE_MS = 250, SPLIT_MS = [40, 140, 320];
 const setOn = (on) => { if (Boolean(shared(KEY_FIND_ON)) !== on) setShared(KEY_FIND_ON, on); };
 
 let bound = false;
@@ -57,7 +57,7 @@ export class FindBar {
     if (!this.on) {
       this.on = true;
       setOn(true);
-      this.origin = { follow: this.chat.follow, row: this.chat.firstRow(), cut: this.chat.cutOf(this.chat.firstRow()) };
+      this.origin = { follow: this.chat.follow, ...this.chat.place() };
       if (this.input.value().trim()) { this.dirty = true; this.typedAt = 0; }
       if (this.can !== true) cx.spawn(async (cx) => { this.can = await sidecar.hasCommand("search"); cx.notify(); });
     }
@@ -73,7 +73,7 @@ export class FindBar {
     chat.split = null;
     if (f) closeWindow(f);
     const i = o && !o.follow && f ? chat.shownIndex(o.row) : -1;
-    if (i >= 0) { chat.follow = false; if (o.cut > 8) { chat.split = { id: o.row, cut: o.cut }; chat.scroll.scroll_to_item(i + 1, "top"); } else chat.scroll.scroll_to_item(chat.itemAt(i), "top"); }
+    if (i >= 0) { chat.follow = false; if (o.cut > 8) { chat.split = { id: o.row, cut: o.cut }; const mark = chat.split; for (const ms of SPLIT_MS) cx.timer.after(ms, (cx) => { if (chat.split === mark && !this.on && !chat.touched) { chat.scroll.scroll_to_item(chat.splitIndex() + 1, "top"); cx.notify(); } }); chat.touched = false; } else chat.scroll.scroll_to_item(chat.itemAt(i), "top"); }
     else { chat.follow = true; chat.toNewest(); }
     this.input.blur?.();
     cx.notify();

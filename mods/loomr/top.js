@@ -1,6 +1,7 @@
 import { svg } from "gpui-kit";
 import { div } from "./ui.js";
-import { layout, window, settings, run, setAgentOrder, nextCommand, shared, setShared } from "herdr";
+import { layout, window, settings, run, setAgentOrder, nextCommand } from "herdr";
+import { shared, setShared } from "./snap.js";
 import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";

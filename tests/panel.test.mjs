@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { cpSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stageMod } from "./stage-mod.mjs";
 import {
   loadFeed, viewedThreads, pendingOf, streamOf, streamCards, taskStatus, eventBodyText, evidenceUrl, isNoiseEvent, latestEventOf, historySlice, HISTORY_PAGE, HISTORY_STEP,
@@ -172,7 +173,7 @@ test("badge click focuses the pane showing the terminal, else the agent, else pe
 test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/main.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -244,7 +245,7 @@ test("a blocked card's options are its answers, the recommended one marked; a cl
 test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-opt-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/main.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -462,7 +463,7 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
 test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-pick-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
@@ -495,9 +496,10 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
       await cx.settle();
       assert.deepEqual(sent, [], name + ": a pick alone sends nothing");
       click("confirm-T");
-      assert.deepEqual(state(), [false, false, false], "Confirm clears the pick");
+      assert.deepEqual(state(), [true, false, false], "the answer stays in view until the thread moves on");
       await cx.settle();
-      assert.deepEqual(sent, ["A"]);
+      assert.equal(at("confirm-T")._h.on_click, undefined); click("opt-T-1"); await cx.settle();
+      assert.deepEqual([sent, state()], [["A"], [true, false, false]], "it is sent once, and cannot change after that");
       panel.threads = [t];
       click("opt-T-1");
       t.blocked_at = "2";
@@ -513,7 +515,7 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
 
 const herdrApp = Bun.which("herdr-app");
 test("herdr-app check materializes spec01-panel across clean/dark/light/spec01 skins and pending, stream tabs", { skip: !herdrApp && "no herdr-app", timeout: 60_000 }, async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-check-"));
   try {
     const panelDir = join(dir, "spec01-panel");
@@ -916,11 +918,11 @@ test("Threads compact rows: Unverified, Verified and Snoozed fold to one line (t
   for (const g of ["live", "needsYou", null, undefined]) assert.equal(isCompactGroup(g), false, String(g));
   for (const g of COMPACT_GROUPS) assert.equal(isCompactGroup(g), true, g);
   const delivered = { thread: snap("D", "LIVE:t1", { title: "Ship the page", updated: h(3), terminal: "t1", terminal_status: "idle", delivered_at: h(3) }) };
-  assert.deepEqual(compactRow(delivered, "unverified", now), { title: "Ship the page", label: "Unverified", tone: "unverified", time: "3h", mark: null });
+  assert.deepEqual(compactRow(delivered, "unverified", now), { title: "Ship the page", label: "Unverified", tone: "unverified", time: "3h", mark: null, own: false });
   const parked = { thread: snap("S", "BLOCKED:needs_input", { title: null, updated: h(1) }), snoozedUntil: now + 26 * 3600e3 };
-  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "in 1d 2h", tone: "offline", time: "in 1d 2h", mark: null });
-  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "unverified", now), { title: "O title", label: "Unverified", tone: "unverified", time: "1d", mark: null });
-  assert.deepEqual(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "verified", now), { title: "V title", label: "Verified", tone: "done", time: "3d", mark: "✓" });
+  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "in 1d 2h", tone: "offline", time: "in 1d 2h", mark: null, own: false });
+  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "unverified", now), { title: "O title", label: "Unverified", tone: "unverified", time: "1d", mark: null, own: false });
+  assert.deepEqual(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "verified", now), { title: "V title", label: "Verified", tone: "done", time: "3d", mark: "✓", own: false });
 });
 
 test("left == right: a terminal and the thread it runs wear the same LED for every status; a verified one swaps its amber for the ✓", () => {
@@ -974,7 +976,7 @@ test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a clic
 });
 
 test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; Unverified an amber one; blocked keeps its own ink", async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
   try {
     stageMod(root, "spec01-panel", dir);
@@ -1042,7 +1044,7 @@ test("pastWorker: the dead terminal, else the worker's name, never the Lead's or
 test("an unfolded verified card on every skin: the footer names the past worker in plain text, no ✓, and ▴ folds it back", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-fold-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
@@ -1095,7 +1097,7 @@ test("exhaustive truth table from real events: three states, MECE, no Done; only
       ...(retired ? [e(6, "withdraw", { role: "orchestrator", successor: null })] : []),
     ];
     const [t] = withStatus(foldThreads(events), alive ? new Map([["t1", rt]]) : new Map());
-    const g = deliverableGroups([t], new Map(), { now }), where = ["needsYou", "snoozed", "live", "unverified", "verified"].filter((k) => g[k].length);
+    const g = deliverableGroups([t], new Map(), { now }), where = ["needsYou", "snoozed", "live", "failed", "unverified", "verified"].filter((k) => g[k].length);
     const name = JSON.stringify({ alive, rt, evidence, verify, blocked, retired });
     rows++;
     if (retired) { assert.deepEqual(where, [], name + " retired stays hidden"); continue; }
@@ -1181,7 +1183,7 @@ test("Unverified colours: an amber dot on every Herdr skin and the web, set apar
   assert.ok(!/isVerified|startsWith\("VERIFIED"\)/.test(web), "web does not judge verified itself");
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-amber-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));

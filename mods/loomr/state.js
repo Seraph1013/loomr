@@ -1,4 +1,5 @@
-import { agents, panes, focused, shared, setShared, run, spaces, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
+import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
+import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
 import { keyHint } from "./core/i18n.js";
 import { gateAt, startAt, isMarked } from "./desk.js";

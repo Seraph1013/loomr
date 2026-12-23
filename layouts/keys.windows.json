@@ -1,0 +1,38 @@
+{
+  "layout:loomr": {
+    "ctrl-b": "loomr.sidebar",
+    "ctrl-`": "loomr.terminal",
+    "ctrl-shift-r": "loomr.resources",
+    "ctrl-f": "loomr.find",
+    "ctrl-g": "loomr.find-next",
+    "ctrl-shift-g": "loomr.find-prev",
+    "ctrl-alt--": "loomr.text-smaller",
+    "ctrl-alt-=": "loomr.text-larger",
+    "ctrl-alt-0": "loomr.text-default",
+    "ctrl-alt-shift-left": "loomr.move-left",
+    "ctrl-alt-shift-right": "loomr.move-right",
+    "ctrl-shift-,": "loomr.settings",
+    "ctrl-<": "loomr.settings",
+    "ctrl-shift-<": "loomr.settings",
+    "ctrl-alt-up": "space.prev",
+    "ctrl-alt-down": "space.next"
+  },
+  "layout:loomr-mine": {
+    "ctrl-b": "loomr.sidebar",
+    "ctrl-`": "loomr.terminal",
+    "ctrl-shift-r": "loomr.resources",
+    "ctrl-f": "loomr.find",
+    "ctrl-g": "loomr.find-next",
+    "ctrl-shift-g": "loomr.find-prev",
+    "ctrl-alt--": "loomr.text-smaller",
+    "ctrl-alt-=": "loomr.text-larger",
+    "ctrl-alt-0": "loomr.text-default",
+    "ctrl-alt-shift-left": "loomr.move-left",
+    "ctrl-alt-shift-right": "loomr.move-right",
+    "ctrl-shift-,": "loomr.settings",
+    "ctrl-<": "loomr.settings",
+    "ctrl-shift-<": "loomr.settings",
+    "ctrl-alt-up": "space.prev",
+    "ctrl-alt-down": "space.next"
+  }
+}

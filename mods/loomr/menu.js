@@ -1,5 +1,6 @@
 import { div, v_flex, h_flex } from "./ui.js";
-import { props, run, openOverlay, closeOverlay, agents, spaces, shared, setShared } from "herdr";
+import { props, run, openOverlay, closeOverlay } from "herdr";
+import { agents, spaces, shared, setShared } from "./snap.js";
 import { theme } from "./paper.js";
 import { press, menuItems, openNewLead } from "./buttons.js";
 import { tall } from "./custom.js";
@@ -8,6 +9,7 @@ import { openTerminal } from "./terminal.js";
 import { setting } from "./config.js";
 import { openPicture } from "./sidecar.js";
 import { notify } from "herdr";
+
 import { tr } from "./core/i18n.js";
 
 const ROW = 28, PAD = 6, WIDTH = 220;

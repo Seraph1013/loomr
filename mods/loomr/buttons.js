@@ -1,5 +1,6 @@
 import { svg } from "gpui-kit";
-import { run, openOverlay, setShared, shared, notify, spaces, window } from "herdr";
+import { run, openOverlay, notify, window } from "herdr";
+import { setShared, shared, spaces } from "./snap.js";
 import { div, h_flex } from "./ui.js";
 import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
 import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";

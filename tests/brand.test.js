@@ -30,7 +30,7 @@ test("the Herdr rail's Loomr row uses icons/loomr.svg, drawn in currentColor alo
   const svg = read("mods/loomr/icons/loomr.svg");
   expect(paths(svg)).toHaveLength(1);
   expect(svg).toContain('fill="currentColor"');
-  expect(read("mods/loomr/side.js")).toContain('"Loomr 设置": ["side-loomr", tr("Loomr")]');
+  expect(read("mods/loomr/side.js")).toContain('"Loomr 设置": ["side-loomr", own("Loomr 设置", "Loomr")]');
   expect(ACTIONS["Loomr 设置"].icon).toBe("loomr");
 });
 

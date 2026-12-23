@@ -18,7 +18,8 @@ export function keyHint(chord, platform) {
   const mac = platform === "macos";
   const parts = chord.split("+");
   if (mac) return parts.map((p) => ({ mod: "⌘", ctrl: "⌃", alt: "⌥", shift: "⇧" })[p] ?? p.toUpperCase()).join("");
-  return parts.map((p) => ({ mod: "Ctrl", ctrl: "Ctrl", alt: "Alt", shift: "Shift" })[p] ?? (p.length === 1 ? p.toUpperCase() : p)).join("+");
+  const order = ["mod", "ctrl", "alt", "shift"];
+  return [...order.filter((k) => parts.includes(k)), ...parts.filter((p) => !order.includes(p))].map((p) => ({ mod: "Ctrl", ctrl: "Ctrl", alt: "Alt", shift: "Shift" })[p] ?? (p.length === 1 ? p.toUpperCase() : p)).join("+");
 }
 
 const lives = new Set();

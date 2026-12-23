@@ -1,6 +1,7 @@
 import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
-import { shared, setShared, spaces, openOverlay, exec, checking, run } from "herdr";
+import { openOverlay, exec, checking, run } from "herdr";
+import { shared, setShared, spaces } from "./snap.js";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, hint } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";

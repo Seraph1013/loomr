@@ -1,6 +1,7 @@
 import { svg } from "gpui-kit";
 import { div, v_flex, h_flex } from "./ui.js";
-import { spaces, run, closeOverlay, props, shared, setShared } from "herdr";
+import { run, closeOverlay, props } from "herdr";
+import { oneLook, spaces, shared, setShared } from "./snap.js";
 import { theme } from "./paper.js";
 import { custom } from "./custom.js";
 import { KEY_SIDE_W } from "./resources.js";
@@ -12,9 +13,10 @@ import { dragger, dropPlace } from "./drag.js";
 import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
 import { buriedNeeds, SIDE_PL, SIDE_ICON } from "./core/herd.js";
 import { LeadNames } from "./leadname.js";
-import { tr, nameOf } from "./core/i18n.js";
+import { tr, nameOf, langNow } from "./core/i18n.js";
 
 const drag = dragger("y");
+const own = (name, english) => (langNow() === "zh" ? name : english);
 
 export const SWITCH_OFF = "#8080804d";
 function leadSwitch(t, on, buried, flip, stop) {
@@ -47,7 +49,7 @@ export class SideView {
   close(_cx) { const id = props()?.overlay ?? this.peek; if (this.floating && id) peekClosed(id); }
 
   render(cx) {
-    try { return this.draw(cx); }
+    try { return oneLook(() => this.draw(cx)); }
     catch (e) { console.log(`[loomr] sidebar: ${e?.stack ?? e}`); return this.plain(cx); }
   }
 
@@ -140,6 +142,6 @@ export class SideView {
           .child(div().id("side-show-all").h(24).px(10).ml(-10).flex().items_center().rounded(12).text_size(12.5).text_color(t.foreground)
             .hover((s) => s.bg(t.hover)).on_mouse_down("left", stop).on_click(flip).child(tr("Show all workspaces"))))))
       .when(Boolean(note), (el) => el.child(note))
-      .children(rows2("侧栏下方", { "Loomr 设置": ["side-loomr", tr("Loomr")], "Herdr 设置": ["side-settings", tr("Settings")] }));
+      .children(rows2("侧栏下方", { "Loomr 设置": ["side-loomr", own("Loomr 设置", "Loomr")], "Herdr 设置": ["side-settings", own("Herdr 设置", "Settings")] }));
   }
 }

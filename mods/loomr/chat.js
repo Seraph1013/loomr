@@ -3,6 +3,7 @@ import { fixed } from "./ui.js";
 import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { run, shared, setShared, appHome, notify, machines, watchFolder } from "herdr";
 import { theme } from "./paper.js";
+import { oneLook } from "./snap.js";
 import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
@@ -36,7 +37,7 @@ const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
 export const POLL_MS = 2000;
-const QUIET_MS = 8000, BUSY_AFTER_MS = 12_000, LOG_MS = 250, STUCK_MS = 6000;
+const QUIET_MS = 8000, BUSY_AFTER_MS = 12_000, LOG_MS = 250, END_PX = 24, STUCK_MS = 6000;
 export const READ_MS = 15000;
 const CHECK_MS = 400;
 const AUTO_OLDER = 5, FILL_PX = 400;
@@ -328,7 +329,11 @@ export class ChatView {
     } finally { this.newerBusy = false; cx.notify(); }
   }
 
-  cutOf(id) { const { items, tops } = this.drawn, i = items.findIndex((it) => it.row.id === id); return i < 0 ? 0 : Math.max(0, Math.min(items[i].h - 1, Math.round(this.scrollY() - tops[i]))); }
+  atEnd() {
+    const all = this.scroll.content_size?.()?.height, seen = this.scroll.viewport_size?.()?.height;
+    return !(all > 0 && seen > 0) || all - seen - this.scrollY() < END_PX;
+  }
+  place() { const it = this.itemUnder(0); return it ? { row: it.row.id, cut: Math.max(0, Math.round(this.scrollY() - it.top)) } : { row: this.firstRow(), cut: 0 }; }
   firstRow() { return this.shownRows()[this.rowAt(this.rangeStart ?? 0)]?.id ?? null; }
 
   async poll(cx) {
@@ -686,13 +691,14 @@ export class ChatView {
       .on_mouse_down("left", (e) => { const p = e?.local_position, z = appZoom(); this.press = p ? { x: p.x / z, y: p.y / z, at: Date.now() } : null; })
       .on_scroll_wheel((e, cx) => {
         const up = e?.delta?.y > 0;
+        this.touched = true;
         this.clearHover(cx);
         if (this.follow && up) { this.follow = false; cx.notify(); }
         if (up && this.topSeen && olderFrom(f) !== null) this.wantOlder = true;
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else this.follow = true; }
+        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !this.olderBusy && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
@@ -744,18 +750,18 @@ export class ChatView {
     cx.timer?.after?.(0, (cx) => { this.findBar.keys(cx); this.composer.asks?.(cx); });
   }
 
-  follows(cx) {
+  follows(cx, drawing = false) {
     const a = currentAgent()?.address ?? null;
     if (a === this.address) return;
-    this.switchTo(a); this.lastPoll = 0; this.busy = 0; this.waitAt = null; cx.notify?.();
+    this.switchTo(a); this.lastPoll = 0; this.busy = 0; this.waitAt = null; if (!drawing) cx.notify();
     if (a && viewOnScreen("chat") !== false && windowUp()) cx.timer?.after?.(0, (cx) => this.poll(cx));
   }
 
   render(cx) {
     const t0 = now();
-    this.follows(cx);
+    this.follows(cx, true);
     if (onWindows()) this.hear(cx);
-    try { return this.draw(cx); } finally { record("chat.render", now() - t0); }
+    try { return oneLook(() => this.draw(cx)); } finally { record("chat.render", now() - t0); }
   }
 
   draw(cx) {

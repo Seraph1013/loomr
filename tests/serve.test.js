@@ -221,11 +221,11 @@ const until = async (cond, ms = 5000) => {
 test("GET / holds the pure Lead chat pane beside the Inbox | Threads workbench (no OKR, no 动态), English UI copy, 3 tabs on a phone and a terminal drawer", async () => {
   const { base } = await setup();
   const html = await (await fetch(base + "/")).text();
-  for (const s of ["OKR", "动态", "data-okr-card", "搜索线程"]) expect(html).not.toContain(s);
+  for (const s of ["OKR", "动态", "data-okr-card"]) expect(html).not.toContain(s);
   for (const s of ["Search threads…", "Live", "Unverified", "Verified", "Nothing live", " older", "Snoozed", "Show more", "Show less", "Unsnooze", "Quote", "Quoted", "Recommended", "No pending decisions", "No threads yet", SNOOZE_KEY]) expect(html).toContain(s);
   for (const s of ["Lead · 1v1", "1v1 · "]) expect(html).not.toContain(s);
   for (const s of ["Projects", "Live", "Lead", "Show shell", "New", "Connected", "Ask Lead…", "to send", "for newline", "Needs input", "Approval", "Verified", "Re: "]) expect(html).toContain(s);
-  for (const s of ["待决", "交付物", "引用", "延后", "编排者", "搜索说过没"]) expect(html).not.toContain(s);
+  for (const s of ["待决", "交付物", "延后", "编排者", "搜索说过没"]) expect(html).not.toContain(s);
   for (const s of ["Chat", "agy", "/api/chat/stream?repo=", "/api/chat/history?repo=", "/api/chat/", "chat_repo", "loomr.chat.repo", "(min-width: 1024px)", "/api/terminal?id=", "/api/terminal/send", "/api/body?id=", "/api/reply"]) expect(html).toContain(s);
   expect(html).not.toContain("/api/chat/ipc");
 });

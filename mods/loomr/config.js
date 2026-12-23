@@ -1,5 +1,6 @@
 import { custom, setItem } from "./custom.js";
-import { appHome, readTextFile, writeTextFile, shared, setShared, notify } from "herdr";
+import { appHome, readTextFile, writeTextFile, notify } from "herdr";
+import { shared, setShared } from "./snap.js";
 import { tr } from "./core/i18n.js";
 
 export const KEY_CONFIG = "flockbook.config";

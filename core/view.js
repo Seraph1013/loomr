@@ -97,11 +97,12 @@ export function troubleOf(t, events = []) {
   if (!t || t.retired || isWorking(t) || isVerified(t) || t.observing || isPending(t)) return null;
   if (t.trouble) return t.trouble;
   const last = events.findLast((e) => JUDGES.has(e.kind) && (e.kind === "dispatch" || (e.evidence && e.evidence.exit != null)));
-  const own = t.verify && t.evidence_head && (!t.verify.thread || t.verify.thread === t.thread) && t.verify.head.slice(0, 7) === t.evidence_head.slice(0, 7) ? t.verify : null;
+  const own = t.verify?.head && t.evidence_head && (!t.verify.thread || t.verify.thread === t.thread) && t.verify.head.slice(0, 7) === t.evidence_head.slice(0, 7) ? t.verify : null;
   if (own && own.exit !== 0 && !(last && last.ts > own.ts)) return { kind: "failed", exit: own.exit };
   if (last && last.kind !== "dispatch" && last.evidence.exit !== 0) return { kind: "failed", exit: last.evidence.exit };
   return t.status === "STALE" && t.terminal && !t.evidence_head ? { kind: "gone" } : null;
 }
+const failedIn = (t, events) => { const x = troubleOf(t, events); return x?.kind === "failed" ? x : null; };
 export const basisOf = (t, events = []) => t?.basis ?? events.findLast((e) => e.kind === "verify" && e.evidence?.exit === 0)?.evidence?.basis ?? null;
 export const unconfinedOf = (t, events = []) => t?.unconfined === true || events.findLast((e) => e.kind === "dispatch")?.assignee?.unconfined === true;
 export const isWorking = (t) => t?.terminal_status === "working";
@@ -467,7 +468,7 @@ export function compactThread(t, list = [], hit = null) {
     thread: t.thread, title: t.title, repo: t.repo, status: t.status, terminal: t.terminal, updated: t.updated, event_count: list.length || t.events || 0,
     needs: t.needs, needs_open: t.needs_open, verified: isVerified(t) || null, observing: t.observing || null, verify: isVerified(t) && t.verify ? { ts: t.verify.ts, exit: t.verify.exit } : null,
     blocked_kind: t.blocked_kind, blocked_at: t.blocked_at, blocked_options: t.blocked_options, blocked_event_id: t.blocked_event_id, blocked_head: t.blocked_head, ask: ask && present({ id: ask.id, body: ask.body ?? eventBodyText(ask), body_ref: refOf(ask) }),
-    trouble: troubleOf(t, list), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) || null,
+    trouble: failedIn(t, list), evidence_head: t.evidence_head?.slice(0, 7), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) || null,
     artifacts: artifactsOf(t, list).filter((a) => a.url !== shown).slice(0, 2).map((a) => present({ url: a.url, label: a.label || null })), past_worker: t.terminal ? null : pastWorker(t, null, list), latest, hit: compactEvent(hit),
   });
 }

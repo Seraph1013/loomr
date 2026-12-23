@@ -1,4 +1,5 @@
-import { shared, setShared, terminals, agents, spaces, exec, checking } from "herdr";
+import { exec, checking } from "herdr";
+import { shared, setShared, terminals, agents, spaces } from "./snap.js";
 import { tabAgents } from "./state.js";
 import { setting } from "./config.js";
 import { KEY_GUARDED, onWindows } from "./desk.js";

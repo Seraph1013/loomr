@@ -20,7 +20,7 @@ export const ZH = Object.freeze({
   "Small": "小", "Default": "默认", "Large": "大", "Chat text: {0}": "对话字号：{0}",
   "Default ({0})": "默认（{0}）", "Lead name not saved": "Lead 名称没有保存", "loomr did not answer": "loomr 没有回应",
   "Agent's terminal ({0})": "agent 的终端（{0}）", "Open terminal": "打开终端", "Show workers": "显示 worker", "Hide workers": "收起 worker", "No tabs in this space": "这个工作区没有标签页",
-  "Sidebar ({0})": "侧栏（{0}）", "Hide sidebar ({0})": "收起侧栏（{0}）", "New tab": "新标签页", "New Lead": "新建 Lead", "Workspaces": "工作区", "New workspace": "新工作区", "Loomr": "Loomr 设置", "Settings": "Herdr 设置",
+  "Sidebar ({0})": "侧栏（{0}）", "Hide sidebar ({0})": "收起侧栏（{0}）", "New tab": "新标签页", "New Lead": "新建 Lead", "Workspaces": "工作区", "New workspace": "新工作区", "Settings": "设置",
   "The full list could not be drawn. Trying again.": "完整列表没画出来，正在重试。", "Show all workspaces": "显示全部工作区", "Only Leads and their workers": "只看 Lead 和它们的 worker", "Blocked in a hidden workspace": "隐藏的工作区里有事等你处理", "Fold workspace": "收起工作区", "Unfold workspace": "展开工作区", "No live Lead": "没有正在运行的 Lead",
   "{0} need you": "有 {0} 件事等你处理", "Needs you": "等你处理",
   "shell · tab {0}": "终端 · 标签 {0}", "Agent": "agent",

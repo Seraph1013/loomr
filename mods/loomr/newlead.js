@@ -45,14 +45,14 @@ export class NewLead {
 
   installed(a) { return this.found?.installed?.includes(a) ?? false; }
   choose() {
-    if (this.agent && this.installed(this.agent)) return;
+    if (this.picked && this.installed(this.agent)) return;
     const wanted = this.config?.lead?.agent;
     this.agent = this.installed(wanted) ? wanted : ENGINES.find((a) => this.installed(a)) ?? null;
     if (this.agent && this.agent === wanted && this.config.lead.model && !this.model.value()) this.model.set_value(this.config.lead.model);
   }
   pickAgent(a, cx) {
     if (a === this.agent || !this.installed(a)) return;
-    this.agent = a; this.why = [];
+    this.agent = a; this.picked = true; this.why = [];
     this.model.set_value(a === this.config?.lead?.agent ? this.config.lead.model ?? "" : "");
     cx.notify();
   }

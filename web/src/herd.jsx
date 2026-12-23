@@ -18,7 +18,7 @@ export { agentOf, isShell };
 
 export const Brand = (props) => (
   <div class={cn("flex h-9 min-w-0 shrink-0 items-center gap-[9px] px-2", props.class)}>
-    <span role="img" aria-label={tr("Loomr")} class="flex shrink-0 items-center gap-2 text-[#111111] dark:text-white">
+    <span role="img" aria-label="Loomr" class="flex shrink-0 items-center gap-2 text-[#111111] dark:text-white">
       <LoomrMark class="size-6" />
       <LoomrWordmark class="h-[15px] w-[53px]" />
     </span>
