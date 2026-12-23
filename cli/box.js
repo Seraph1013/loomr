@@ -67,14 +67,14 @@ export function engineRefusal(engine) {
 export function engineBox(engine, argv, { env, home, cwd }) {
   const why = engineRefusal(engine);
   if (why) throw new Error(why);
-  const [program, ...args] = argv, own = { HOME: home, USERPROFILE: home }, user = env.USERPROFILE || homedir(), config = join(user, ".gitconfig");
+  const [program, ...args] = argv, shell = { CLAUDE_CODE_USE_POWERSHELL_TOOL: "1" }, noBash = "--disallowedTools=Bash", own = { HOME: home, USERPROFILE: home }, user = env.USERPROFILE || homedir(), config = join(user, ".gitconfig");
   if (!env.GIT_CONFIG_GLOBAL && existsSync(config)) own.GIT_CONFIG_GLOBAL = config;
   if (engine === "agy") return { argv: [program, "--no-server", ...args], home, vars: own, notes: [],
     seed: { ".gemini/antigravity-cli/cache/onboarding.json": { consumerOnboardingComplete: true, enterpriseOnboardingComplete: false, onboardingComplete: true }, ".gemini/antigravity-cli/settings.json": { colorScheme: "dark" } } };
   if (engine !== "claude") return { argv, home: null, vars: {}, seed: {}, notes: [] };
-  if (CLAUDE_KEYS.some((k) => env[k])) return { argv, home, vars: { ...own, CLAUDE_CONFIG_DIR: join(home, ".claude") }, notes: [],
+  if (CLAUDE_KEYS.some((k) => env[k])) return { argv: [program, noBash, ...args], home, vars: { ...own, ...shell, CLAUDE_CONFIG_DIR: join(home, ".claude") }, notes: [],
     seed: { ".claude/.claude.json": { hasCompletedOnboarding: true, theme: "dark", projects: Object.fromEntries([cwd, cwd.replaceAll("\\", "/")].map((p) => [p, { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true }])) } } };
-  return { argv: [program, "-p", "--dangerously-skip-permissions", ...args], home: null, vars: {}, seed: {},
+  return { argv: [program, "-p", "--dangerously-skip-permissions", "--strict-mcp-config", noBash, ...args], home: null, vars: shell, seed: {},
     notes: ["claude runs one -p turn on your own login, read only: it keeps no session and cannot store a refreshed login. Set CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) to give each worker its own state."] };
 }
 function seedHome(home, seed) {

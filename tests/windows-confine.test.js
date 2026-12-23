@@ -164,7 +164,8 @@ win("engines: agy gets its own home, claude its own config with a token and -p w
   expect(engineBox("agy", ["agy", "-i", "p"], { env: {}, home, cwd })).toMatchObject({ argv: ["agy", "--no-server", "-i", "p"], home });
   const bare = engineBox("claude", ["claude", "--model", "m", "p"], { env: {}, home, cwd }), tok = engineBox("claude", ["claude", "p"], { env: { CLAUDE_CODE_OAUTH_TOKEN: "x" }, home, cwd });
   expect([bare.argv.slice(0, 2), bare.home, bare.argv.at(-1)]).toEqual([["claude", "-p"], null, "p"]);
-  expect([tok.argv, tok.home, tok.vars.CLAUDE_CONFIG_DIR]).toEqual([["claude", "p"], home, home + "\\.claude"]);
+  expect(bare.vars.CLAUDE_CODE_USE_POWERSHELL_TOOL).toBe("1");
+  expect([tok.argv, tok.home, tok.vars.CLAUDE_CONFIG_DIR]).toEqual([["claude", "--disallowedTools=Bash", "p"], home, home + "\\.claude"]);
   for (const e of ["codex", "pi"]) expect(() => engineBox(e, [e], { env: {}, home, cwd })).toThrow(e + " cannot run confined on Windows yet");
   const env = boxEnv({ PATH: "p", ORCA_PAIRING_CODE: "x", HC_SESSION: "s", CLAUDE_CODE_MESSAGING_TOKEN: "x", CLAUDE_CODE_OAUTH_TOKEN: "t", GH_TOKEN: "x" }, { engine: "claude" });
   expect(Object.keys(env).sort()).toEqual(["CLAUDE_CODE_OAUTH_TOKEN", "PATH"]);
