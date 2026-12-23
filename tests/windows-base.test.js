@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -92,7 +93,7 @@ function oldStore() {
   writeFileSync(join(dir, "lead-cursors/app%40t1.json"), JSON.stringify({ id: events[0].id, n: 1 }) + "\n");
   return { dir, events, feed: join(dir, "feed-v2.jsonl") };
 }
-const contents = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.parentPath.includes("backup-pre-sqlite-") && !e.name.startsWith("loomr.db"))
+const contents = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.parentPath.includes("backup-pre-sqlite-") && !e.name.startsWith("loomr.db") && !e.parentPath.includes("loomr.db."))
   .map((e) => [join(e.parentPath, e.name).slice(dir.length), readFileSync(join(e.parentPath, e.name), "utf8")]));
 
 test("migrate moves an old store and rollback puts it back byte for byte", () => {
@@ -112,3 +113,41 @@ test("a migration that fails while moving leaves the old store as it was", () =>
   expect(() => migrate({ feed, move })).toThrow("disk said no");
   expect([contents(dir), readdirSync(dir).filter((n) => n.startsWith("loomr.db") || n.startsWith("backup-"))]).toEqual([before, []]);
 });
+
+const CLI = pathToFileURL(join(import.meta.dir, "../cli") + "/").href;
+function child(body, ...args) {
+  const script = join(temp("wb-script-"), "run.mjs");
+  writeFileSync(script, body);
+  return Bun.spawnSync([process.execPath, script, ...args], { stdout: "pipe", stderr: "pipe" });
+}
+
+test("a migration killed between two moves is named by the next run, and --rollback restores every file", () => {
+  const { dir, feed } = oldStore(), before = contents(dir);
+  const killed = child(`import { renameSync } from "node:fs"; const { migrate } = await import("${CLI}migrate.js");
+let n = 0; migrate({ feed: process.argv[2], move: (a, b) => { if (n++) process.kill(process.pid, "SIGKILL"); renameSync(a, b); } });`, feed);
+  expect(killed.exitCode).not.toBe(0);
+  const backup = join(dir, readdirSync(dir).find((n) => n.startsWith("backup-pre-sqlite-")));
+  expect(() => migrate({ feed })).toThrow("an earlier migration stopped halfway");
+  rollback({ backup });
+  expect(contents(dir)).toEqual(before);
+});
+
+// Windows will not rename a file another handle has open, so there the rollback waits for the reader to close.
+test("a rollback keeps what a killed writer left in the log, also when a reader held the database at the first try", () => {
+  const { dir, feed } = oldStore(), before = contents(dir), { backup, to } = migrate({ feed });
+  const since = makeEvent({ kind: "intent", repo: "app", author: "lead", role: "orchestrator", thread: "C", title: "since" });
+  const writer = child(`const { appendEvents } = await import("${CLI}ledger.js");
+appendEvents(process.argv[2], () => [${JSON.stringify(since)}]); process.kill(process.pid, "SIGKILL");`, to);
+  expect([writer.exitCode === 0, statSync(to + "-wal").size > 0]).toEqual([false, true]);
+  const reader = new Database(to, { readonly: true });
+  reader.query("SELECT COUNT(*) FROM events").get();
+  if (WIN) expect(() => rollback({ backup })).toThrow("the rollback stopped halfway (EBUSY");
+  if (WIN) expect([existsSync(to), existsSync(feed)]).toEqual([true, false]);
+  reader.close();
+  const { aside, written_since } = rollback({ backup });
+  expect([contents(dir), written_since]).toEqual([before, 1]);
+  const kept = new Database(aside, { readonly: true });
+  expect(kept.query("SELECT COUNT(*) AS n FROM events").get().n).toBe(3);
+  kept.close();
+});
+
