@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { chmodSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { checkEvent, sha256 } from "./ledger.js";
+import { WAKE, checkEvent, sha256 } from "./ledger.js";
 import { closeDb, fail, insertEvent, pidDead, rebuild, stageStore, storePath, writeTx, Exit, LEGACY_FEED, STORE_FILE } from "./db.js";
 import { servePid, serveStop } from "./notify-queue.js";
 import { validatePrompts } from "./prompts.js";
@@ -238,6 +238,7 @@ export function rollback({ backup, now = Date.now(), move = renameSync }) {
     saveManifest(at, { ...manifest, aside, written_since: since });
     if (aside) for (const tail of TAILS) if (there(target + tail)) move(target + tail, aside + tail);
     for (const { name } of held) { mkdirSync(dirname(join(dir, name)), { recursive: true }); move(join(at, name), join(dir, name)); }
+    rmSync(join(dirname(target), WAKE), { force: true });
     syncDir(dir);
     saveManifest(at, { ...manifest, status: "rolled_back", rolled_back_at: new Date(now).toISOString(), aside, written_since: since });
   } catch (e) { throw new Exit(1, "the rollback stopped halfway (" + e.message + "): fix that, then run it again"); }

@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isLive, isReady, isStale, isObj } from "../core/view.js";
 import { CHECKPOINT_BYTES, utf8Bytes } from "../core/checkpoint.js";
 import { TOKEN_KEYS } from "../core/telemetry.js";
@@ -297,14 +299,18 @@ export const readFeed = (path) => look(path, (feed) => ({ events: feed.events(),
 export const readThread = (path, id) => look(path, (feed) => feed.thread(id));
 export const feedSeq = (path) => readTx(path, (db) => db?.query("SELECT COALESCE(MAX(seq), 0) AS seq FROM events").get().seq ?? 0);
 
+export const WAKE = "deliver.wake";
+export function ringDeliverer(path) { if (process.platform === "win32") try { writeFileSync(join(dirname(path), WAKE), crypto.randomUUID()); } catch {} }
 export function commitEvents(path, build) {
   const db = openDb(path);
-  return writeTx(db, () => {
+  const done = writeTx(db, () => {
     const made = build(viewOf(db));
     if (!Array.isArray(made)) throw new TypeError("a build returns its events as an array, with no await inside the write transaction");
     const events = made.map(checkEvent);
     return { events, changes: events.length ? recordEvents(db, events) : [] };
   });
+  if (done.events.length) ringDeliverer(path);
+  return done;
 }
 export const appendEvents = (path, build) => commitEvents(path, build).events;
 export function appendEvent(path, idempotencyKey, build, { scope = null, same = null } = {}) {

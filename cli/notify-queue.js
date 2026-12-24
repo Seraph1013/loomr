@@ -2,7 +2,7 @@ import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
-import { LEAD_ROLE, look, readThreads } from "./ledger.js";
+import { LEAD_ROLE, ringDeliverer, look, readThreads } from "./ledger.js";
 import { claimGone, dropClaim, newClaim, openDb, readTx, writeTx } from "./db.js";
 import { sameHead } from "../core/ledger.js";
 import { kvAdvance, kvAll, kvGet, kvPin, kvPut, kvUpdate } from "./store.js";
@@ -46,6 +46,7 @@ export function clearServePid(file) {
 export function enqueueNotification(file, { to, runtime, thread, repo = null, role = "lead", kind = "evidence", summary, text = `evidence ready (${summary})`, msg, why, ts = new Date().toISOString() }) {
   const db = openDb(file), item = { to, runtime, thread, repo, role, kind, summary, text, msg, ts, ...(why ? { why } : {}) };
   writeTx(db, () => db.query("INSERT INTO notify_queue(payload, enqueued_at) VALUES (?, ?)").run(JSON.stringify(item), ts));
+  ringDeliverer(file);
 }
 
 export function formatMergedNotification(items) {
@@ -286,6 +287,7 @@ export function armWatchdog(file, { thread, repo = null, terminal, eventId, head
   try {
     const arm = { thread, repo, terminal, eventId, headAtSend: headAtSend || null, turnAtSend: Number.isInteger(turnAtSend) ? turnAtSend : 0, sentAt, kicks: 0, kickAttempts: 0 };
     kvPut(file, "watchdog", bare(terminal), arm);
+    ringDeliverer(file);
     return arm;
   } catch { return null; }
 }

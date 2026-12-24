@@ -1,8 +1,8 @@
-import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { ancestry } from "./caller.js";
 import { outboxRoot } from "./confine.js";
-import { feedSeq, look, readThreads } from "./ledger.js";
+import { WAKE, feedSeq, look, readThreads } from "./ledger.js";
 import { enqueueNotification, flushNotifyQueue, readArms, seatName, tickWorkerWatchdog, unsentCount } from "./notify-queue.js";
 import { noticeOutboxPosts } from "./commands.js";
 import { drainOutboxes } from "./reconciler.js";
@@ -62,10 +62,10 @@ export async function deliverOnce({ file, env, exec, state, now = Date.now(), se
   return true;
 }
 
+const wakeOf = (file) => { try { return readFileSync(join(dirname(file), WAKE), "utf8"); } catch { return ""; } };
 function stamp(file) {
-  const parts = [];
-  for (const p of [file, file + "-wal"]) try { const s = statSync(p); parts.push(s.mtimeMs, s.size); } catch { parts.push(0); }
-  try { for (const d of readdirSync(outboxRoot(file), { withFileTypes: true })) if (d.isDirectory()) parts.push(...readdirSync(join(outboxRoot(file), d.name)).filter((n) => n.endsWith(".json"))); } catch {}
+  const parts = [wakeOf(file)];
+  try { for (const d of readdirSync(outboxRoot(file), { withFileTypes: true })) if (d.isDirectory()) parts.push(...readdirSync(join(outboxRoot(file), d.name)).filter((n) => n.endsWith(".json")).map((n) => d.name + "/" + n)); } catch {}
   return parts.join();
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -74,15 +74,14 @@ export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, linge
   if (!owner) return "no window to work for";
   if (!seat("loomr-deliver-window-" + owner + "-" + seatName(file))) return "this window already has one";
   const state = {}, until = Date.now() + stayMs, waits = (t) => waitsForWorker(t) && kvGet(file, "worker_exit", t.thread) !== seatOf(t);
-  let was = null, at = 0, busy = false, last = Date.now();
+  let was = null, mark = "", at = 0, busy = false, last = Date.now();
   while (Date.now() < until && alive(owner)) {
     const now = Date.now(), seen = stamp(file);
     if (seen !== was || busy) last = now;
-    if (now - last >= lingerMs) return "idle";
+    if (now - last >= lingerMs) return "idle " + mark;
     if (seen !== was || (busy && now - at >= WORK_MS)) {
-      at = now;
+      at = now; was = seen; mark = wakeOf(file);
       try { await once({ file, env, exec, state, now, seat }); } catch {}
-      was = stamp(file);
       try { busy = unsentCount(file) > 0 || readArms(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
     }
     await sleep(LOOK_MS);
