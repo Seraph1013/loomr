@@ -418,6 +418,8 @@ export class ChatView {
     const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
     const c = this.heights.get(row);
     if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.h;
+    const seen = this.real.get(row);
+    if (seen?.done && seen.h > 0 && seen.key === this.realKey(row)) { this.heights.set(row, { w, open, k, zoom, h: seen.h }); return seen.h; }
     if (this.heightsBy && this.counted > 0 && Date.now() >= this.heightsBy) { this.rough++; return stepped(roughHeight(row, w, open, k, zoom, c)); }
     this.counted++;
     const h = stepped(rowHeight(row, w, open, k, zoom));

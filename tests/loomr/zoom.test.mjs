@@ -124,3 +124,15 @@ test("a table in a narrow column keeps its last column inside, and code wraps at
     assert.equal(wrapLines("a".repeat(30), 13 * 0.6 * 10.5, 13), 3, "a word longer than the line is");
   } finally { rhythm.whole = false; }
 });
+
+test("a height measured at one width is there again when the window comes back to it", async () => {
+  const { cx, v, draw, sizes } = await chatWith([said("a1", "one"), said("a2", "two\n\nthree")]), clock = Date.now; let now = clock();
+  Date.now = () => now;
+  try {
+    v.width = 900; const guess = sizes()[1]; v.range = [0, 2];
+    real(draw(), "a2")._h.on_size_change({ width: 700, height: guess + 80 }, cx); now += 600; draw();
+    const h = sizes()[1]; assert.ok(h >= guess + 80);
+    v.width = 500; v.range = [0, 1]; assert.notEqual(sizes()[1], h);
+    v.width = 900; assert.equal(sizes()[1], h, "not guessed again");
+  } finally { Date.now = clock; }
+});
