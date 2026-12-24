@@ -47,8 +47,8 @@ const QUOTE = 20, QUOTE_UP = 12;
 export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
-const HEIGHT_MS = 40;
-const REAL_ROWS = 12, REAL_CHARS = 65536, REST_MS = 140, HOLD_MS = [0, 60, 180, 400, 700];
+const HEIGHT_MS = 12, READY_MS = 60, SLICE_MS = 12, SLICE_GAP_MS = 8, DRAW_ROWS = 400;
+const REAL_ROWS = 12, REAL_CHARS = 65536, REST_MS = 140, REAL_MS = 8, HOLD_MS = [0, 60, 180, 400, 700];
 export const ROW_STEP = 4;
 const settleMs = (text) => 400 + text.length / 20, shrinkMs = (text) => (text.length < 600 ? 0 : 150);
 const stepped = (h) => (onWindows() ? Math.ceil(h / ROW_STEP) * ROW_STEP : h);
@@ -102,8 +102,9 @@ export class ChatView {
     this.heightMs = HEIGHT_MS;
     this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false;
     this.rough = 0;
-    this.counted = 0;
     this.settling = false;
+    this.bases = new WeakMap(); this.owed = false;
+    this.drawing = 0; this.painted = null; this.listing = null; this.solid = null; this.tightUntil = 0;
     this.split = null;
     this.busy = 0;
     this.lastPoll = 0;
@@ -126,6 +127,7 @@ export class ChatView {
     this.refresh = (cx) => { this.lastPoll = 0; return this.poll(cx); };
     this.composer.onNewConversation = (_address, cx) => this.refresh(cx);
     this.composer.onSend = (address, cx) => { if (address === this.address) this.backToNewest(cx); };
+    this.composer.onScreen = () => this.onScreen(); this.cards.onScreen = () => this.onScreen();
     this.cards.canFocus = () => this.composer?.empty !== false;
     this.findBar = new FindBar(cx, this);
     this.switchTo(currentAgent()?.address ?? null);
@@ -183,18 +185,115 @@ export class ChatView {
     this.follow = false; this.scroll.scroll_to_item(this.itemAt(i), "top"); cx.notify();
   }
 
-  items(rows) {
-    const s = this.split, out = [], hs = new Array(rows.length);
-    const by = Date.now() + this.heightMs;
-    this.rough = 0; this.counted = 0;
-    for (let i = rows.length - 1; i >= 0; i--) hs[i] = this.height(rows[i], by);
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i], h = hs[i];
-      if (s && row.id === s.id && s.cut > 0 && s.cut < h) {
-        out.push({ row, key: row.id, h: s.cut, top: 0 }, { row, key: row.id + PART2, h: h - s.cut, top: s.cut });
-      } else out.push({ row, key: row.id, h, top: 0 });
+  env() { const w = this.colWidth(), k = textScale(), zoom = appZoom(); return { w, k, zoom, key: `${w}|${k}|${zoom}`, opens: [...this.open].join("\n") }; }
+  fits(base, rows, env) { return Boolean(base) && base.rows === rows && base.key === env.key && base.opens === env.opens; }
+  baseFor(rows, env, by) {
+    const f = this.feed() ?? this, was = this.bases.get(f);
+    if (this.fits(was, rows, env)) return was;
+    const n = rows.length, items = new Array(n), sizes = new Array(n), exact = new Array(n);
+    let from = 0, to = n, left = 0;
+    if (was && was.key === env.key && was.opens === env.opens) {
+      const m = Math.min(n, was.rows.length);
+      while (from < m && was.rows[from] === rows[from]) from++;
+      const shift = was.rows.length - n;
+      while (to > from && to + shift > from && was.rows[to + shift - 1] === rows[to - 1]) to--;
+      for (let i = 0; i < from; i++) { items[i] = was.items[i]; sizes[i] = was.sizes[i]; if (!(exact[i] = was.exact[i])) left++; }
+      for (let i = to; i < n; i++) { items[i] = was.items[i + shift]; sizes[i] = was.sizes[i + shift]; if (!(exact[i] = was.exact[i + shift])) left++; }
     }
-    return out;
+    let counted = 0;
+    for (let i = to - 1; i >= from; i--) {
+      const row = rows[i];
+      let h = this.known(row, env);
+      exact[i] = h !== null;
+      if (h === null && (!counted || Date.now() < by)) { counted++; exact[i] = true; h = this.count(row, env); }
+      if (h === null) { left++; h = stepped(roughHeight(row, env.w, this.open.has(row.id), env.k, env.zoom, this.heights.get(row))); }
+      items[i] = { row, key: row.id, h, top: 0 }; sizes[i] = h;
+    }
+    const base = { rows, key: env.key, opens: env.opens, items, sizes, exact, left, tops: new Array(n), rev: 0, at: n - 1, low: n };
+    this.stack(base, 0);
+    this.bases.set(f, base);
+    return base;
+  }
+  stack(base, from) {
+    const { sizes, tops } = base;
+    let top = from > 0 ? tops[from - 1] + sizes[from - 1] : 0;
+    for (let i = from; i < sizes.length; i++) { tops[i] = top; top += sizes[i]; }
+    base.all = top; base.rev++;
+  }
+  refine(base, env, by) {
+    let done = 0;
+    for (; base.at >= 0 && base.left > 0; base.at--) {
+      if (base.exact[base.at]) continue;
+      if (done && Date.now() >= by) return;
+      done++;
+      const row = base.rows[base.at];
+      if (this.known(row, env) === null) this.count(row, env);
+      base.exact[base.at] = true; base.left--; base.low = Math.min(base.low, base.at);
+    }
+  }
+  adopt(base, env) {
+    if (base.low >= base.rows.length) return;
+    let from = base.rows.length;
+    for (let i = base.rows.length - 1; i >= base.low; i--) {
+      const h = base.exact[i] ? this.known(base.rows[i], env) : null;
+      if (h !== null && h !== base.sizes[i]) { base.sizes[i] = h; base.items[i] = { ...base.items[i], h }; from = i; }
+    }
+    base.low = base.rows.length;
+    if (from < base.rows.length) this.stack(base, from);
+  }
+  laid(base) {
+    const s = this.split, id = s ? `${s.id}|${s.cut}` : "", v = base.laid;
+    if (v && v.rev === base.rev && v.id === id) return v;
+    let { items, sizes, tops } = base;
+    const i = s && s.cut > 0 ? base.rows.findIndex((r) => r.id === s.id) : -1;
+    if (i >= 0 && s.cut < sizes[i]) {
+      const row = base.rows[i], h = sizes[i];
+      items = items.slice(); sizes = sizes.slice(); tops = tops.slice();
+      items.splice(i, 1, { row, key: row.id, h: s.cut, top: 0 }, { row, key: row.id + PART2, h: h - s.cut, top: s.cut });
+      sizes.splice(i, 1, s.cut, h - s.cut); tops.splice(i + 1, 0, tops[i] + s.cut);
+    }
+    return base.laid = { rev: base.rev, id, items, sizes, tops, all: base.all };
+  }
+  items(rows) { return this.laid(this.baseFor(rows, this.env(), Date.now() + this.heightMs)).items; }
+
+  prepare(cx) {
+    this.owed = false;
+    const t0 = now(), rows = this.shownRows();
+    if (!rows.length || !(this.width > 0)) return;
+    const env = this.env(), base = this.baseFor(rows, env, Date.now() + Math.max(this.heightMs, READY_MS));
+    this.rough = base.left;
+    if (this.follow) this.toNewest();
+    record("chat.prepare", now() - t0, base.left);
+    if (base.left) this.settle(cx);
+  }
+  settle(cx) {
+    if (this.settling || !cx?.timer?.after) return;
+    this.settling = true;
+    cx.timer.after(SLICE_GAP_MS, (cx) => {
+      this.settling = false;
+      const t0 = now(), rows = this.shownRows(), env = this.env(), base = this.bases.get(this.feed() ?? this);
+      if (!this.fits(base, rows, env)) { if (rows.length) this.prepare(cx); cx.notify(); return; }
+      this.refine(base, env, Date.now() + Math.max(this.heightMs, SLICE_MS));
+      this.rough = base.left;
+      if (base.left) this.settle(cx);
+      if (!this.follow && base.left) return;
+      const top = this.follow ? null : this.topRow();
+      this.adopt(base, env);
+      if (this.follow) this.toNewest(); else if (top) { this.drawn = this.laid(base); this.holdRow(top, cx); }
+      record("chat.slice", now() - t0);
+      cx.notify();
+    });
+  }
+  owe(cx) {
+    if (this.owed || !cx?.timer?.after) return;
+    this.owed = true;
+    cx.timer.after(0, (cx) => { this.prepare(cx); cx.notify(); });
+  }
+  onScreen() { return this.listing !== null && this.listing !== this.solid ? this.solid : this.painted; }
+  revive(cx) {
+    if (!this.drawing && this.listing === null) return;
+    this.drawing = 0; this.listing = null; this.tightUntil = Date.now() + 2000;
+    this.prepare(cx); cx.notify();
   }
   splitIndex() { return this.split ? this.shownRows().findIndex((r) => r.id === this.split.id) : -1; }
   itemAt(i) { const s = this.splitIndex(); return s >= 0 && i > s ? i + 1 : i; }
@@ -245,7 +344,7 @@ export class ChatView {
   }
 
   tick(cx) {
-    this.follows(cx); this.unstick();
+    this.follows(cx); this.unstick(); this.revive(cx);
     if ([this.over, this.code].some((h) => h && h.off !== this.scrollY())) this.clearHover(cx);
     const placed = viewOnScreen("chat"), up = windowUp();
     const screen = placed === null ? shownScreen() : placed ? "chat" : "away";
@@ -319,6 +418,7 @@ export class ChatView {
       const answer = await sidecar.older(f.address, before, f.path, await this.picturesOn(f));
       record("feed.older", now() - t0);
       const added = applyOlder(f, answer, before, gen);
+      if (added && f === this.feed()) this.prepare(cx);
       if (added && f === this.feed()) { if (this.follow) this.toNewest(); else this.scroll.scroll_to_item(this.itemAt(Math.max(0, this.shownIndex(f.rows[added]?.id, false))), "top"); }
       const back = olderFrom(f);
       if (!added && f === this.feed() && back !== null && back < before && this.autoOlder < AUTO_OLDER) { this.autoOlder++; this.wantOlder = true; }
@@ -377,6 +477,7 @@ export class ChatView {
       record("feed.exec", t1 - t0);
       record("feed.apply", now() - t1, at >= 0 ? 1 : 0);
       if (at >= 0 && f === this.feed()) {
+        this.prepare(cx);
         if (this.follow) this.toNewest();
         cx.notify();
       }
@@ -408,6 +509,7 @@ export class ChatView {
     noteWindowHeight(size, BAR_H); fit(size.width, size.height);
     if (Math.abs(size.width - this.width) < 1) return false;
     this.width = size.width;
+    if (this.shownRows().length > DRAW_ROWS) this.owed = true;
     if (this.follow) this.toNewest();
     return true;
   }
@@ -415,21 +517,22 @@ export class ChatView {
   colWidth() { return columnWidth(this.width); }
   columnPad() { return Math.max(GUTTER, Math.floor((this.width - this.colWidth()) / 2)); }
 
-  height(row, by = 0) {
-    const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
-    const c = this.heights.get(row);
+  known(row, { w, k, zoom, key }) {
+    const open = this.open.has(row.id), c = this.heights.get(row);
     if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.h;
     const seen = this.real.get(row);
-    if (seen?.done && seen.h > 0 && seen.key === this.realKey(row)) { this.heights.set(row, { w, open, k, zoom, h: seen.h }); return seen.h; }
-    if (by && this.counted > 0 && Date.now() >= by) { this.rough++; return stepped(roughHeight(row, w, open, k, zoom, c)); }
-    this.counted++;
-    const h = stepped(rowHeight(row, w, open, k, zoom));
+    if (seen?.done && seen.h > 0 && seen.key === `${open}|${key}`) { this.heights.set(row, { w, open, k, zoom, h: seen.h }); return seen.h; }
+    return null;
+  }
+  count(row, { w, k, zoom }) {
+    const open = this.open.has(row.id), h = stepped(rowHeight(row, w, open, k, zoom));
     this.heights.set(row, { w, open, k, zoom, h });
     return h;
   }
+  height(row) { const env = this.env(); return this.known(row, env) ?? this.count(row, env); }
 
   sizeKey() { return `${this.colWidth()}|${textScale()}|${appZoom()}`; }
-  realKey(row) { return `${this.open.has(row.id)}|${this.listing && Date.now() - this.listing.at < 100 ? this.listing.key : this.sizeKey()}`; }
+  realKey(row) { return `${this.open.has(row.id)}|${this.sizing && Date.now() - this.sizing.at < 100 ? this.sizing.key : this.sizeKey()}`; }
   unsure(row) {
     if ((row.k !== "user" && row.k !== "assistant") || !row.text || row.text.length > REAL_CHARS) return false;
     const r = this.real.get(row);
@@ -452,6 +555,8 @@ export class ChatView {
   }
   setHeight(row, h, cx) {
     this.heights.set(row, { w: this.colWidth(), open: this.open.has(row.id), k: textScale(), zoom: appZoom(), h });
+    const base = this.bases.get(this.feed() ?? this), i = base ? base.rows.lastIndexOf(row) : -1;
+    if (i >= 0) { if (!base.exact[i]) { base.exact[i] = true; base.left--; } if (base.sizes[i] !== h) { base.sizes[i] = h; base.items[i] = { ...base.items[i], h }; this.stack(base, i); } }
     if (this.fixing || !cx?.timer?.after) return;
     this.fixing = true;
     const show = (cx) => { if (this.follow) this.toNewest(); cx.notify(); };
@@ -475,11 +580,14 @@ export class ChatView {
     }
     if (!rows.length) return null;
     this.wantReal = true;
-    const w = this.colWidth();
-    return div().absolute().left(0).top(0).w(w).h(1).overflow_hidden().opacity(0).child(v_flex().w(w).children(rows.map((row) => {
+    const w = this.colWidth(), t0 = Date.now(), first = rows.findIndex((r) => r.id === this.realNext);
+    this.realNext = null;
+    const turn = first > 0 ? [...rows.slice(first), ...rows.slice(0, first)] : rows;
+    return div().absolute().left(0).top(0).w(w).h(1).overflow_hidden().opacity(0).child(v_flex().w(w).children(turn.map((row, i) => {
+      if (this.realNext || (i && Date.now() - t0 >= REAL_MS)) { this.realNext ??= row.id; return null; }
       const key = this.realKey(row);
       return div().id(`real-${row.id}@${key}`).w_full().flex_none().on_size_change((size, cx) => this.measured(row, key, size.height, cx)).child(this.body(row, t, `real-${row.id}`));
-    })));
+    }).filter(Boolean)));
   }
 
   sizer(row, vid) {
@@ -586,8 +694,7 @@ export class ChatView {
     const p = this.press;
     if (!p || Date.now() - p.at > 2000) return null;
     const rows = this.shownRows(), k = this.shrunk();
-    let top = 0;
-    for (let j = 0; j < i; j++) top += this.height(rows[j]);
+    const base = this.bases.get(this.feed()), top = base?.rows === rows ? base.tops[i] : rows.slice(0, i).reduce((a, r) => a + this.height(r), 0);
     return { x: p.x, y: p.y + (this.scroll.offset?.()?.y ?? 0) - top * k };
   }
 
@@ -634,7 +741,7 @@ export class ChatView {
     if (hit?.i != null || hit?.more) { openViewer(this.feed()?.path, row.pics, hit.more ? PIC_MAX : hit.i); return; }
     if (row.k === "fold" || row.k === "tools" || (row.k === "user" && row.from != null)) {
       if (this.open.has(row.id)) this.open.delete(row.id); else this.open.add(row.id);
-      cx.notify();
+      this.prepare(cx); cx.notify();
     }
   }
 
@@ -807,12 +914,15 @@ export class ChatView {
     return v_flex().size_full().items_center().justify_center().px(24).text_size(13).text_color(t.muted).child(text);
   }
 
-  list(t, f) {
-    const items = this.items(this.shownRows(f)), n = items.length;
-    const sizes = items.map((it) => it.h), tops = [];
-    let top = 0;
-    for (const h of sizes) { tops.push(top); top += h; }
-    this.drawn = { items, tops };
+  list(t, f, cx) {
+    const rows = this.shownRows(f), env = this.env();
+    let base = this.bases.get(f);
+    if (!this.fits(base, rows, env)) {
+      if (rows.length <= DRAW_ROWS) base = this.baseFor(rows, env, Date.now() < this.tightUntil ? 0 : Date.now() + this.heightMs);
+      else { this.owe(cx); if (!base) return null; }
+    }
+    this.rough = base.left;
+    const { items, sizes, tops, all } = this.drawn = this.laid(base), n = items.length, address = this.address;
     const box = v_flex().id("chat-rows").relative().flex_1().min_h(0)
       .on_mouse_move((e, cx) => this.hoverRow(e, cx))
       .on_hover((on, cx) => { if (!on) this.clearHover(cx); })
@@ -827,17 +937,18 @@ export class ChatView {
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
+        this.listing = address;
         if (range.end >= n) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy, Date.now())) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         this.range = [range.start, range.end]; if (onWindows()) this.wantReal = Date.now() - this.wheelAt < REST_MS || items.slice(range.start, range.end).some((it) => this.unsure(it.row));
-        const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
+        const fits = range.end >= n || all < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !held(this.olderBusy, Date.now()) && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
         }
         const out = [];
-        this.listing = { key: this.sizeKey(), at: Date.now() };
+        this.sizing = { key: this.sizeKey(), at: Date.now() };
         for (let i = range.start; i < range.end; i++) out.push(this.item(items[i], t));
-        this.listing = null;
+        this.sizing = null; this.listing = null; this.solid = address;
         record("chat.rows", now() - t0, range.end - range.start);
         return out;
       }).track_scroll(this.scroll).on_item_click((key, cx) => this.click(key, cx))
@@ -893,9 +1004,14 @@ export class ChatView {
 
   render(cx) {
     const t0 = now();
+    this.drawing = Date.now();
     this.follows(cx, true);
     if (onWindows()) this.hear(cx);
-    try { return oneLook(() => this.draw(cx)); } finally { record("chat.render", now() - t0); }
+    try {
+      const el = oneLook(() => this.draw(cx));
+      this.painted = this.address; this.drawing = 0;
+      return el;
+    } finally { record("chat.render", now() - t0); }
   }
 
   draw(cx) {
@@ -919,18 +1035,15 @@ export class ChatView {
     else {
       const top = rescaled && !this.follow ? topWas : null;
       if (rescaled) this.holdRow(top, cx);
-      main = this.list(t, f);
+      main = this.list(t, f, cx) ?? this.center(t, tr("Loading…"));
     }
-    if (this.rough && !this.settling) {
-      this.settling = true;
-      cx.timer.after(16, (cx2) => { this.settling = false; if (this.follow) this.toNewest(); cx2.notify(); });
-    }
+    if (this.rough) this.settle(cx);
     const stop = (_e, cx) => cx.stop_propagation();
     if (f) this.composer.reconcile(f.address, liveRows(f));
     const top = this.topBar(t), note = errorNote(t, "custom-bad");
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
-      .on_size_change((size, cx) => { if (this.sized(size)) cx.notify(); })
+      .on_size_change((size, cx) => { if (this.sized(size)) { if (this.owed) this.prepare(cx); cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       .when(Boolean(top), (el) => el.child(top))

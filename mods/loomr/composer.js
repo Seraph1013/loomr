@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { Textarea, TextareaState } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
 import { agents, panes, exec, hc, run, window, pickFiles } from "herdr";
-import { icon, SPIN_MS } from "./state.js";
+import { icon, SPIN_MS, currentAgent, elsewhere, sayElsewhere } from "./state.js";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
@@ -169,6 +169,8 @@ export class Composer {
     this.receipts = new Map();
     this.receiptSeq = 0;
     this.lanes = new Map();
+    this.onScreen = null;
+    this.carry = null;
     watchComposerQuote(this, _cx);
   }
 
@@ -213,6 +215,8 @@ export class Composer {
     const a = agent?.address ?? null;
     if (a !== this.address) {
       if (this.address) this.drafts.set(this.address, { text: this.input.value(), files: this.files });
+      const c = this.carry; this.carry = null;
+      if (c && a && c.to === a && c.from === this.address) { const d = this.drafts.get(a); this.drafts.delete(this.address); this.drafts.set(a, { text: [d?.text, c.text].filter((s) => s?.trim()).join("\n"), files: [...new Set([...(d?.files ?? []), ...c.files])] }); }
       const d = (a && this.drafts.get(a)) || { text: "", files: [] };
       this.drafts.delete(a);
       this.setText(d.text); this.files = d.files; this.empty = !d.text.trim();
@@ -337,7 +341,11 @@ export class Composer {
   }
 
   async attach(cx) {
-    const r = await chooseFiles();
+    const a = this.address, r = await chooseFiles();
+    if (this.address !== a) {
+      if (a && r.files.length) { const d = this.drafts.get(a) ?? { text: "", files: [] }; this.drafts.set(a, { ...d, files: [...new Set([...d.files, ...r.files])] }); }
+      return;
+    }
     if (r.error) this.note = { text: r.error, bad: true };
     this.addFiles(r.files, cx);
     cx.notify();
@@ -395,6 +403,7 @@ export class Composer {
   retryReceipt(a, id, cx) {
     const r = this.receiptsOf(a).find((x) => x.id === id);
     if (!r || !receiptStuck(r)) return null;
+    if (elsewhere(a, this.onScreen)) return sayElsewhere();
     if (asksNow(a)) { Object.assign(r, { state: "failed", code: AGENT_ASKS, note: agentAsks(r) ? STILL_ASKS : BOX_ASKS }); cx?.notify?.(); return null; }
     r.at = Date.now(); r.seen = userRowIds(this.rowsOf?.(a));
     return this.sendReceipt(a, r, cx, boxFull(r));
@@ -427,6 +436,12 @@ export class Composer {
     const now = b.input.value(), raw = withoutEnter(now, now === this.typed[1] ? this.typed[0] : this.typed[1]);
     const text = raw.replace(/\s+$/, "");
     if (!text.trim() && !b.files.length) { b.setText(""); return; }
+    if (elsewhere(a, this.onScreen)) {
+      b.setText(raw); this.empty = !raw.trim();
+      this.carry = { from: a, to: currentAgent()?.address ?? null, text: raw, files: b.files };
+      cx?.notify?.();
+      return sayElsewhere();
+    }
     const had = this.cmds.get(a);
     const blocked = b.files.length ? null : screenNote(had?.list, had?.screens, text);
     if (blocked) { b.setText(text); this.note = { text: blocked, bad: true }; cx.notify(); return; }

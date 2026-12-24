@@ -114,12 +114,12 @@ test("a blank Enter or a / command keeps the quote for the next message; a selec
 
 test("a quote set for t1 while t2 is shown waits on t1 and goes with t1's next message only", async () => {
   const cx = fakeCx(); const c = new Composer(cx);
-  c.box(fake.agents[1]);
+  fake.shared["loomr.agent"] = "t2"; c.box(fake.agents[1]);
   c.setQuote("t1", { anchor: "Rollout plan", ts: null }, cx);
   const b2 = c.box(fake.agents[1]);
   b2.input.set_value("hi t2"); b2.input._h.submit({}, cx); await cx.settle();
   assert.equal(sentText(sent[0]), "hi t2");
-  const b1 = c.box(fake.agents[0]);
+  fake.shared["loomr.agent"] = "t1"; const b1 = c.box(fake.agents[0]);
   b1.input.set_value("hi t1"); b1.input._h.submit({}, cx); await cx.settle();
   assert.equal(sentText(sent[1]), 'Re "Rollout plan" — hi t1');
 });

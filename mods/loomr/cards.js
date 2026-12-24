@@ -4,6 +4,7 @@ import { custom } from "./custom.js";
 import { shared, setShared } from "herdr";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
+import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { held } from "./core/hold.js";
@@ -165,6 +166,7 @@ export class Cards {
   async act(cx, address, run) {
     const e = this.entry(address);
     if (held(e.sending, Date.now()) || !e.card) return;
+    if (elsewhere(address, this.onScreen)) return sayElsewhere();
     const mine = e.sending = Date.now(); e.note = null; cx.notify();
     let note = null, changedNoMsg = false;
     try {

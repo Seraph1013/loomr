@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
 import { openOverlay, exec, checking, home, run } from "herdr";
 import { shared, setShared, spaces } from "./snap.js";
-import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, barTop, hint, terminalHint } from "./state.js";
+import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, barTop, hint, terminalHint, elsewhere } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
@@ -202,6 +202,7 @@ export function applyComposerQuote(composer, cx) {
 export function applyFill(composer, cx) {
   const q = shared(KEY_FILL);
   if (!q?.at || q.at === composer.fillAt || !composer.address) return false;
+  if (elsewhere(composer.address, composer.onScreen) && Date.now() - q.at <= 10_000) return false;
   composer.fillAt = q.at;
   if (Date.now() - q.at > 10_000) return false;
   const was = composer.input.value(), next = was.trim() ? `${was.replace(/\s+$/, "")}\n${q.text}` : q.text;

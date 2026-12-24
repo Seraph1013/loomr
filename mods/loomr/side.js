@@ -35,7 +35,7 @@ export class SideView {
     this.peek = props()?.peek === true ? props().overlay ?? null : null;
     this.floating = props()?.peek === true;
     this.slid = !this.floating;
-    if (!this.floating) { this.top = {}; startTop(cx, this.top, "side"); }
+    if (!this.floating) { this.top = {}; startTop(cx, this.top, "side"); this.top.cut = (cx) => { if (this.drawing) { this.drawing = false; cx?.notify?.(); } }; }
     this.names = new LeadNames(cx);
     if (!this.slid) cx?.timer?.after?.(16, (cx2) => { this.slid = true; cx2?.notify?.(); });
   }
@@ -49,8 +49,9 @@ export class SideView {
   close(_cx) { const id = props()?.overlay ?? this.peek; if (this.floating && id) peekClosed(id); }
 
   render(cx) {
-    try { return oneLook(() => this.draw(cx)); }
-    catch (e) { console.log(`[loomr] sidebar: ${e?.stack ?? e}`); return this.plain(cx); }
+    this.drawing = true;
+    try { const el = oneLook(() => this.draw(cx)); this.drawing = false; return el; }
+    catch (e) { this.drawing = false; console.log(`[loomr] sidebar: ${e?.stack ?? e}`); return this.plain(cx); }
   }
 
   plain(cx) {

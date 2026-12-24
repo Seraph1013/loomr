@@ -1,7 +1,7 @@
-import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
+import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings, notify } from "herdr";
 import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
-import { keyHint } from "./core/i18n.js";
+import { keyHint, tr } from "./core/i18n.js";
 import { gateAt, startAt, isMarked } from "./desk.js";
 
 export const KEY_AGENT = "loomr.agent";
@@ -35,6 +35,8 @@ export function viewOnScreen(view) {
   const root = layout();
   return holds(root, view) ? onPath(root, view) : null;
 }
+export const elsewhere = (address, onScreen) => (currentAgent()?.address ?? null) !== address || Boolean(onScreen && onScreen() !== address);
+export const sayElsewhere = () => { notify({ title: tr("Not sent"), body: tr("The screen has not changed to this conversation yet. Send again once it shows; what you wrote is kept."), level: "warning", timeout: 6000 }); return null; };
 export const windowUp = () => window()?.visible !== false;
 export const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
 

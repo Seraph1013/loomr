@@ -90,7 +90,7 @@ export function followScreen(cx, owner) {
 export function startTop(cx, owner, view) {
   forgetOwner(owner);
   startCustom(cx);
-  cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { syncScreen(owner); if (view === "chat") watchStarts(cx); });
+  cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { owner.cut?.(cx); syncScreen(owner); if (view === "chat") watchStarts(cx); });
   hearCommands(cx);
   const refreshConfig = async (cx) => { await loadConfig(); cx.notify(); };
   cx?.spawn?.(refreshConfig);

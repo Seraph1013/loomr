@@ -98,6 +98,25 @@ export function lineBreaks(md, src = null) {
 }
 
 const { div, h_flex, v_flex } = fixed;
+const KEPT = 256;
+const once = (make) => {
+  const kept = new Map();
+  return (text) => {
+    let v = kept.get(text);
+    if (v !== undefined) { kept.delete(text); kept.set(text, v); return v; }
+    v = make(text); kept.set(text, v);
+    if (kept.size > KEPT) kept.delete(kept.keys().next().value);
+    return v;
+  };
+};
+const blocksOf = once(splitBlocks), brokenLines = once((s) => lineBreaks(s)), codeText = once((s) => codeMarkdown(s)), widthsOf = new WeakMap();
+const tableWidths = (b, width, n, k) => {
+  const id = `${width}|${k}`, was = widthsOf.get(b);
+  if (was?.id === id) return was.ws;
+  const ws = colWidths(width, [b.head, ...b.rows], n, k);
+  widthsOf.set(b, { id, ws });
+  return ws;
+};
 export { MARK, MARK_CURRENT } from "./paper.js";
 
 export function markRanges(src, marks) {
@@ -151,7 +170,7 @@ export function copyPlace(box, off, view = Infinity) {
 
 function codeBox(key, b, t, k, marks) {
   const src = marks && b.start != null ? [] : null;
-  const md = codeMarkdown(b.text, src, b.start ?? 0);
+  const md = src ? codeMarkdown(b.text, src, b.start ?? 0) : codeText(b.text);
   return v_flex().w_full().my(6).px(14).py(10).rounded(12).bg(t.raised).border(1).border_color(t.raised)
     .font_family(custom().mono).text_size(13 * k).text_color(t.foreground)
     .child(marked(TextView.markdown(key, md).selectable(true), src, marks));
@@ -159,7 +178,7 @@ function codeBox(key, b, t, k, marks) {
 
 function table(id, b, t, width, k, whole = "", marks = null) {
   const n = Math.max(b.head.length, ...b.rows.map((r) => r.length));
-  const ws = colWidths(width, [b.head, ...b.rows], n, k);
+  const ws = tableWidths(b, width, n, k);
   const srcs = marks && b.at ? b.at.map((s) => {
     const e = whole.indexOf("\n", s), out = [];
     tableCells(whole.slice(s, e < 0 ? whole.length : e), out);
@@ -181,10 +200,10 @@ function table(id, b, t, width, k, whole = "", marks = null) {
 
 export function markdownView(id, text, t, width, k = 1, links = null, marks = null, zoom = 1, sized = null) {
   const whole = String(text ?? "");
-  const blocks = splitBlocks(whole);
+  const blocks = blocksOf(whole);
   const prose = (key, b) => {
     const src = marks ? [] : null;
-    const md = lineBreaks(linkedMarkdown(b.text, links, b.start ?? 0, src), src);
+    const linked = linkedMarkdown(b.text, links, b.start ?? 0, src), md = src ? lineBreaks(linked, src) : brokenLines(linked);
     const view = marked(TextView.markdown(key, md).selectable(true), src, marks);
     const line = custom().style.line;
     if (line !== 1) view.line_height(`${lineHeight(16 * k, zoom)}px`);
