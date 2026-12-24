@@ -1,9 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeDb } from "../cli/db.js";
-import { contractSteps } from "../cli/contract.js";
+import { contractSteps, findSh } from "../cli/contract.js";
 import { run } from "../cli/feed.js";
 import { readEvents, readThread } from "../cli/ledger.js";
 
@@ -88,3 +88,23 @@ win("Windows: plain && steps run without a shell and keep the whole exit code; s
   const shell = await rig("echo 'set the check' >&2; exit 1");
   expect([(await shell.verify(null)).code, shell.of("verify").at(-1).evidence]).toEqual([1, expect.objectContaining({ exit: 1, summary: expect.stringContaining("256") })]);
 }, 60_000);
+
+win("Windows: a check of several lines runs every line, and one that fails is no proof", async () => {
+  for (const eol of ["\n", "\r\n  ", "\n\n"]) {
+    const r = await rig("git --version" + eol + "git init -q ran"), plain = await rig("git --version" + eol + "git no-such-command");
+    expect([(await r.verify(null)).code, existsSync(join(r.tree, "ran"))]).toEqual([0, true]);
+    expect([(await plain.verify(null)).code, plain.verified()]).toEqual([1, false]);
+  }
+}, 90_000);
+
+win("Windows: what runs without a shell means the same to sh, for every way of writing it", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "same-"))), out = join(dir, "out"), env = { ...process.env, OUT: out, HOME: dir };
+  writeFileSync(join(dir, "say.js"), 'require("fs").appendFileSync(process.env.OUT, JSON.stringify(process.argv.slice(2)) + "\\n");'); writeFileSync(join(dir, "a1.txt"), "");
+  const run = (steps) => { rmSync(out, { force: true }); for (const s of steps) if (Bun.spawnSync(s, { cwd: dir, env, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode !== 0) return "failed"; return existsSync(out) ? readFileSync(out, "utf8") : ""; };
+  const lines = ["a b", "a\nbun say.js b", "a\r\nbun say.js b", "a\rb", "a\u00a0b", "a\u2028b", "a\fb", "a\vb", "'a b'", '"a b"', "a#b", "a #b", "~", "~/x", "a~1", "x=~/y", "*.txt", "a?.txt", "{a,b}", "FOO=1", "a&&bun say.js b", "a && bun say.js b", "a \\\nb", "a\\b", "a; bun say.js b", "$HOME", "%OS%", "-- a", "http://a/b"].map((x) => "bun say.js " + x);
+  for (const line of [...lines, "FOO=1 bun say.js a", "true && bun say.js a", "test a = b && bun say.js a", "echo a && bun say.js b", "time bun say.js a", "cd . && bun say.js a"]) {
+    const { steps, note } = contractSteps(line);
+    expect([line, run(steps)]).toEqual([line, note === null ? run([[findSh(), "-c", line]]) : expect.any(String)]);
+    if (/[^\t -~]|~\/|^(?:true|test|echo|time|cd)\b/.test(line)) expect([line, note === null]).toEqual([line, /x=~/.test(line)]);
+  }
+}, 90_000);

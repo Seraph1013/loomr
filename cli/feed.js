@@ -640,7 +640,7 @@ export async function run(argv, deps = {}) {
   }
   if (command === "verify") {
     if (v.cmd !== undefined || v.exit !== undefined) {
-      const line = v.cmd?.trim() ?? "", words = line.split(/\s+/).every((w) => w && quoted(w) === w) ? line : line && "sh -c " + quoted(line);
+      const line = v.cmd?.trim() ?? "", words = line.split(/[ \t]+/).every((w) => w && quoted(w) === w) ? line : line && "sh -c " + quoted(line);
       const target = v.thread !== undefined ? "--thread " + v.thread : "--repo " + (v.repo ?? "<r>") + " --head " + (v.head ?? "<h>");
       usage("verify runs the command itself and records the exit it saw: drop --cmd and --exit, stand where the commit is checked out and run loomr verify " + target + " -- " + (words || "<argv>"));
     }

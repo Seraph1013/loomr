@@ -24,16 +24,18 @@ export async function loadContract(repoDir, { ref = "main", exec = spawnExec } =
   } catch (e) { return no("cannot read " + CONTRACT_PATH + ": " + String(e?.message ?? e)); }
 }
 
-const WIN = process.platform === "win32", PLAIN = /^[A-Za-z0-9_\/.,:@%+=~-]+$/, SHELLS = /^(?:ba|da|z)?sh(?:\.exe)?$/i;
+const WIN = process.platform === "win32", PLAIN = /^(?!~)[A-Za-z0-9_\/.,:@%+=~-]+$/, PROGRAM = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/, ONE_LINE = /^[\t\x20-\x7e]*$/, SHELLS = /^(?:ba|da|z)?sh(?:\.exe)?$/i;
 export const SH_NOTE = "ran in sh, which on Windows reads a program's exit 256, 512 and so on as 0";
 export function findSh() {
   if (!WIN) return "sh";
   const git = Bun.spawnSync(["git", "--exec-path"]).stdout.toString().trim();
   return Bun.which("sh") ?? [join(git, "../../../bin/sh.exe"), join(git, "../../../usr/bin/sh.exe")].find((p) => git && existsSync(p)) ?? null;
 }
+const SHELL_WORDS = new Set("alias bg break builtin case cd command continue coproc declare dirs disown do done echo elif else enable esac eval exec exit export false fc fg fi for function getopts hash help history if in jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return select set shift shopt source suspend test then time times trap true type typeset ulimit umask unalias unset until wait while".split(" "));
+const runsAlone = (prog) => PROGRAM.test(prog) && !/\.sh$/i.test(prog) && !SHELL_WORDS.has(prog) && !SHELLS.test(prog) && Bun.which(prog);
 export function contractSteps(check) {
-  const steps = check.trim().split(/\s+&&\s+/).map((s) => s.trim().split(/\s+/));
-  if (WIN && steps.every(([prog, ...rest]) => [prog, ...rest].every((w) => PLAIN.test(w)) && !/^\.|=|\.sh$/.test(prog) && !SHELLS.test(prog) && Bun.which(prog))) return { steps, note: null };
+  const steps = check.trim().split(/[ \t]+&&[ \t]+/).map((s) => s.split(/[ \t]+/));
+  if (WIN && ONE_LINE.test(check.trim()) && steps.every((words) => words.every((w) => PLAIN.test(w)) && runsAlone(words[0]))) return { steps, note: null };
   return { steps: [[findSh(), "-c", check]], note: WIN ? SH_NOTE : null };
 }
 export async function verifyPlan({ dir, argv, exec, vars = {} }) {
