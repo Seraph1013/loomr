@@ -1,4 +1,5 @@
 import { sayRow, tr } from "../../core/i18n.js";
+import { sayAsked } from "../../core/asked.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, ImagePlus, MessagesSquare, Quote, RotateCw, SquarePen, X } from "./icons.jsx";
 import { Button, Dialog, Modal, ScrollArea, Select, cn } from "./ui.jsx";
@@ -467,7 +468,7 @@ function LeadCard(props) {
             </>
           )}</Show>
           <Show when={live() && c().blocked && !(c().unread > 0)}>
-            <div data-lead-blocked class="mt-2 min-w-0 text-[12.5px] leading-[1.55] break-words text-ink-2">{c().blocked}</div>
+            <div data-lead-blocked class="mt-2 min-w-0 text-[12.5px] leading-[1.55] break-words text-ink-2">{sayAsked(c().blocked, tr)}</div>
           </Show>
           <div class="mt-2.5 mb-1 flex min-h-8 min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
             <Switch fallback={<span class="min-w-0 text-[12.5px] text-ink-3">{orch.cardRead || orch.cardError ? tr("Answer in the agent's terminal.") : tr("Reading the picker…")}</span>}>

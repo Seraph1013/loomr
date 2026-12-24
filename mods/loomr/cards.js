@@ -7,6 +7,7 @@ import * as sidecar from "./sidecar.js";
 import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
+import { sayAsked } from "./core/asked.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -175,8 +176,8 @@ export class Cards {
       if (r.error) note = r.error.message;
       else if (done?.result === "sent") e.card = null;
       else if (sidecar.agentChanged(done)) note = sidecar.keysMayBeIn(done) ? done.message : tr(AGENT_CHANGED);
-      else if (done?.result === "changed") { changedNoMsg = !done?.message; note = done?.message || tr("It changed on screen. Here is what it shows now."); }
-      else note = done?.message || tr("The keys did not go out.");
+      else if (done?.result === "changed") { changedNoMsg = !done?.message; note = sayAsked(done?.message, tr) || tr("It changed on screen. Here is what it shows now."); }
+      else note = sayAsked(done?.message, tr) || tr("The keys did not go out.");
     } finally { if (e.sending === mine) e.sending = 0; }
     await this.poll(cx, address, true, true);
     if (changedNoMsg && !e.card) note = tr("The screen changed. Answer in the terminal.");
@@ -275,7 +276,7 @@ export class Cards {
       box.child(sec);
     });
     if (c.blocked && !(c.unread > 0)) box.child(h_flex().id(`${id}-blocked`).gap(10).items_center()
-      .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(c.blocked))
+      .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(sayAsked(c.blocked, tr)))
       .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     if (c.unread > 0) {
       const total = q.questions.length + c.unread;

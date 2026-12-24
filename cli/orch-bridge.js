@@ -12,7 +12,7 @@ import { deliverToLead } from "./notify-queue.js";
 import { homeOf } from "./db.js";
 
 export const ORCH_TERMINAL_RE = /^[A-Za-z0-9._-]{1,64}$/;
-export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;
+export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000, ANSWER_TIMEOUT_MS = 40000;
 const WIN = process.platform === "win32";
 const errOf = (e) => String(e?.message ?? e);
 
@@ -294,7 +294,7 @@ function doneOf(r) {
 
 const requestError = (request) => (typeof request === "string" && CARD_REQUEST_RE.test(request) ? null : "request must match " + CARD_REQUEST_RE.source);
 
-export async function answerOrch({ terminal, request, answers, env = process.env, exec = spawnExec, terminals = null, timeoutMs = MODFEED_TIMEOUT_MS } = {}) {
+export async function answerOrch({ terminal, request, answers, env = process.env, exec = spawnExec, terminals = null, timeoutMs = ANSWER_TIMEOUT_MS } = {}) {
   const id = typeof terminal === "string" ? bare(terminal) : "", no = (error) => ({ ok: false, code: 400, terminal: id, error });
   if (!ORCH_TERMINAL_RE.test(id)) return no("terminal must match " + ORCH_TERMINAL_RE.source);
   const bad = requestError(request);

@@ -22,10 +22,11 @@ export function parseAnswer(stdout) {
   return out;
 }
 
-export async function call(cmd, args = []) {
+const ANSWER_MS = 40_000;
+export async function call(cmd, args = [], timeout = 20_000) {
   const argv = [cmd, ...args, "--home", appHome()];
   let r;
-  try { r = await exec(sidecarPath(), argv, { timeout: 20_000 }); }
+  try { r = await exec(sidecarPath(), argv, { timeout }); }
   catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: tr("The Flockbook sidecar could not start ({0}).", e) } }; }
   const a = parseAnswer(r && r.stdout);
   if (!a.header || !a.end) {
@@ -120,7 +121,7 @@ export const card = (terminal, all = false, answers = null, question = null) => 
   ...(question ? ["--question", JSON.stringify(question)] : []),
   "--cache", cachePath()]);
 export const approve = (terminal, request, allow) => call("approve", ["--terminal", terminal, "--request", request, allow ? "--allow" : "--deny", "--cache", cachePath()]);
-export const answer = (terminal, request, answers) => call("answer", ["--terminal", terminal, "--request", request, "--answers", JSON.stringify(answers), "--cache", cachePath()]);
+export const answer = (terminal, request, answers) => call("answer", ["--terminal", terminal, "--request", request, "--answers", JSON.stringify(answers), "--cache", cachePath()], ANSWER_MS);
 export const installHelper = (machine, sha256) => call("helper", ["install", "--machine", machine, "--sha256", sha256, "--cache", cachePath()]);
 export const removeHelper = (machine) => call("helper", ["remove", "--machine", machine, "--cache", cachePath()]);
 export const updateCheck = (dismiss = null) => call("update-check", dismiss ? ["--dismiss", dismiss] : []);
