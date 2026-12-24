@@ -31,7 +31,7 @@ export function findSh() {
   const git = Bun.spawnSync(["git", "--exec-path"]).stdout.toString().trim();
   return Bun.which("sh") ?? [join(git, "../../../bin/sh.exe"), join(git, "../../../usr/bin/sh.exe")].find((p) => git && existsSync(p)) ?? null;
 }
-const SHELL_WORDS = new Set("alias bg break builtin case cd command continue coproc declare dirs disown do done echo elif else enable esac eval exec exit export false fc fg fi for function getopts hash help history if in jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly return select set shift shopt source suspend test then time times trap true type typeset ulimit umask unalias unset until wait while".split(" "));
+const SHELL_WORDS = new Set("alias bg break builtin case cd command continue coproc declare dirs disown do done elif else enable esac eval exec exit export fc fg fi for function getopts hash help history if in jobs kill let local logout mapfile popd pushd read readarray readonly return select set shift shopt source suspend then time times trap type typeset ulimit umask unalias unset until wait while".split(" "));
 const runsAlone = (prog) => PROGRAM.test(prog) && !/\.sh$/i.test(prog) && !SHELL_WORDS.has(prog) && !SHELLS.test(prog) && Bun.which(prog);
 export function contractSteps(check) {
   const steps = check.trim().split(/[ \t]+&&[ \t]+/).map((s) => s.split(/[ \t]+/));

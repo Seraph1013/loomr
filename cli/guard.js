@@ -3,7 +3,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeF
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { kvGet, kvPut } from "./store.js";
 import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession, writeMarker } from "./registry.js";
-import { readFeed, repoOfCwd } from "./ledger.js";
+import { readFeed, repoOfCwd, ringDeliverer } from "./ledger.js";
 import { energyOf, foldAutoState, stopReason } from "../core/reconciler.js";
 import { decisionOf } from "./config.js";
 import { absolute, leadingWords, spellings, under, windowsWrite } from "./guard-win.js";
@@ -463,6 +463,7 @@ export function setRole(feedFile, session, on, meta = {}) {
   }
   const name = meta.name || old?.name, pid = meta.pid ?? old?.pid;
   writeMarker(path, { ...meta, ...(pid ? { pid } : {}), ...(name ? { name } : {}) });
+  if (!old || old.guard === false || old.terminal !== meta.terminal || old.pid !== pid) ringDeliverer(feedFile);
   if (meta.name && meta.terminal) nameTerminal(feedFile, meta.terminal, meta.name);
   return true;
 }

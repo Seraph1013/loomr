@@ -3,6 +3,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { closeDb } from "../cli/db.js";
+import { flushNotifyQueue } from "../cli/notify-queue.js";
 import { appendEvent, fullBody, makeEvent, readEvents, readThread } from "../cli/ledger.js";
 import { logText, rows, seed } from "./store-fixture.js";
 import { run } from "../cli/feed.js";
@@ -251,7 +252,8 @@ test("serve's 2s loop drains a confined worker's outbox into the ledger and tell
   expect(await postOutboxes({ file: r.file, env: { FEED_FILE: r.file }, exec, state })).toEqual([]);
   writeOutboxDraft(r.box, { kind: "evidence", body: "done", evidence: { cmd: "make check", exit: 0, head: "abc1234", summary: "green" } });
   writeOutboxDraft(r.box, { kind: "progress", body: "halfway" });
-  expect(await postOutboxes({ file: r.file, env: { FEED_FILE: r.file }, exec, state })).toEqual(["notified t1"]);
+  expect(await postOutboxes({ file: r.file, env: { FEED_FILE: r.file }, exec, state })).toEqual(process.platform === "win32" ? [] : ["notified t1"]);
+  if (process.platform === "win32") expect(await flushNotifyQueue({ file: r.file, env: { FEED_FILE: r.file }, exec })).toEqual({ sent: 1, dropped: 0, pending: 0 });
   expect(r.events().slice(-2).map((e) => [e.kind, e.role, e.author, e.attempt])).toEqual([["evidence", "worker", "claude-T1", "a1"], ["progress", "worker", "claude-T1", "a1"]]);
   expect(calls.filter((c) => c[1] === "send").map((c) => [c[2], c[3]])).toEqual([["t1", "<loomr> T1 evidence ready (green) · loomr show T1"]]);
   expect(await postOutboxes({ file: r.file, env: { FEED_FILE: r.file }, exec, state })).toEqual([]);

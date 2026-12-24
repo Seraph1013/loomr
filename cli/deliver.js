@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 import { ancestry } from "./caller.js";
 import { outboxRoot } from "./confine.js";
 import { WAKE, feedSeq, look, readThreads } from "./ledger.js";
-import { enqueueNotification, flushNotifyQueue, readArms, seatName, tickWorkerWatchdog, unsentCount } from "./notify-queue.js";
-import { noticeOutboxPosts } from "./commands.js";
+import { enqueueNotification, flushNotifyQueue, readArms, seatName, registerPosts, tickWorkerWatchdog, waitsForLead } from "./notify-queue.js";
+import { noticeOutboxPosts, outboxNotices } from "./commands.js";
 import { drainOutboxes } from "./reconciler.js";
 import { kvDrop, kvGet, kvPut } from "./store.js";
 import { claimName } from "./winbox.js";
@@ -13,17 +13,16 @@ const bare = (t) => String(t ?? "").replace(/^hc:/, "");
 const WIN = process.platform === "win32";
 export async function postOutboxes({ file, env, exec, state }) {
   state.seen ??= (WIN ? kvGet(file, "deliver", "seen") : null) ?? feedSeq(file);
+  if (WIN && kvGet(file, "deliver", "seen") === null) registerPosts(file, state.seen, state.seen, []);
   await drainOutboxes(file);
   const { seq, fresh } = look(file, (feed) => ({ seq: feed.seq(), fresh: feed.since(state.seen) }));
-  const from = state.seen, said = async () => noticeOutboxPosts({ file, env, exec, posted: fresh.filter((e) => e.role === "worker" && String(e.idempotency_key ?? "").startsWith("outbox:")) });
+  const from = state.seen, posted = fresh.filter((e) => e.role === "worker" && String(e.idempotency_key ?? "").startsWith("outbox:"));
+  if (WIN && seq !== from && !registerPosts(file, from, seq, env.LOOM_NO_NOTIFY === "1" ? [] : outboxNotices(file, posted))) { state.seen = null; return []; }
   state.seen = seq;
-  if (!WIN) return said();
-  const out = await said();
-  if (seq !== from || kvGet(file, "deliver", "seen") === null) kvPut(file, "deliver", "seen", seq);
-  return out;
+  return WIN ? [] : noticeOutboxPosts({ file, env, exec, posted });
 }
 
-export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000, LINGER_MS = 15_000;
+export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000, LINGER_MS = 15_000, ALONE_MS = 15_000;
 
 const seatOf = (t) => bare(t.terminal) + "@" + t.dispatched_at;
 const waitsForWorker = (t) => Boolean(t.terminal && t.dispatched_at && !t.retired && !t.verified && !t.blocked_kind && !t.delivered_at);
@@ -58,6 +57,9 @@ export async function deliverOnce({ file, env, exec, state, now = Date.now(), se
   if (now - (state.exitsAt ?? 0) >= EXIT_MS) { state.exitsAt = now; try { await tickWorkerExits({ file, exec, state }); } catch {} }
   try { await tickWorkerWatchdog({ file, env, exec, now }); } catch {}
   try { await postOutboxes({ file, env, exec, state }); } catch {}
+  const mark = wakeOf(file);
+  if (waitsForLead(file).only && mark === state.mark && now - state.flushedAt < ALONE_MS) return true;
+  state.mark = mark; state.flushedAt = now;
   await flushNotifyQueue({ file, env, exec, now });
   return true;
 }
@@ -82,7 +84,7 @@ export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, linge
     if (seen !== was || (busy && now - at >= WORK_MS)) {
       at = now; was = seen; mark = wakeOf(file);
       try { await once({ file, env, exec, state, now, seat }); } catch {}
-      try { busy = unsentCount(file) > 0 || readArms(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
+      try { const left = waitsForLead(file); busy = (left.any && !left.only) || readArms(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
     }
     await sleep(LOOK_MS);
   }

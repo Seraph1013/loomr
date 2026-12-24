@@ -151,6 +151,14 @@ export async function noticeOutboxPosts({ file, env, exec, posted }) {
   return said;
 }
 const WIN = process.platform === "win32";
+export function outboxNotices(file, posted) {
+  return posted.flatMap((e) => {
+    const { target, routine } = look(file, (feed) => ({ target: feed.thread(e.thread), routine: routineOf(feed, e.thread) }));
+    const note = target && routeReply({ kind: e.kind, role: e.role, body: e.body, summary: e.evidence?.summary || e.body, blockedKind: e.blocked_kind });
+    if (!note || classifyInterrupt({ kind: note.kind, auto: routine }) === "piggyback") return [];
+    return [{ to: ownerOf(file, target), runtime: "hc", thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, event: e.id }];
+  });
+}
 const delivering = (file) => nameTaken(seatName(file));
 export async function foreignLead(file, { caller, t, env, exec }) {
   if (!WIN || !t || !caller) return null;
@@ -162,14 +170,13 @@ export async function foreignLead(file, { caller, t, env, exec }) {
 export async function noticeToLead({ file, env, exec, snap, target, note, sender }) {
   const dest = await snap.lead({ repo: target.repo, preferred: WIN ? ownerOf(file, target) : target.dispatcher_terminal, since: target.dispatched_at });
   const to = dest?.to, answer = WIN && note.kind === "reply";
-  if (dest?.instead) note = { ...note, text: insteadOf(note.text, dest.instead) };
-  const later = (why, runtime = dest?.runtime ?? "hc") => { enqueueNotification(file, { to: to ?? ownerOf(file, target), runtime, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, why }); return "waiting: " + why; };
+  const later = (why, runtime = dest?.runtime ?? "hc") => { enqueueNotification(file, { to: ownerOf(file, target) ?? to, at: to, runtime, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, why }); return "waiting: " + why; };
   if (!dest && answer) return later("no-lead");
   const rt = !dest || bareId(to) === bareId(sender) ? null : makeRuntime(dest.runtime, { env, exec }), live = rt ? await snap.live(rt.name) : null;
   if (!live?.has(to)) return null;
-  const msg = `<loomr> ${target.thread} ${note.text} · loomr show ${target.thread}`;
+  const msg = `<loomr> ${target.thread} ${dest.instead ? insteadOf(note.text, dest.instead) : note.text} · loomr show ${target.thread}`;
   if (holds(live.get(to)) && serveAlive(file)) {
-    enqueueNotification(file, { to, runtime: rt.name, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, msg });
+    enqueueNotification(file, { to: (WIN && ownerOf(file, target)) || to, runtime: rt.name, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, msg });
     return `queued ${to} (${live.get(to)})`;
   }
   if (WIN && holds(live.get(to)) && (answer || delivering(file))) return later(live.get(to));

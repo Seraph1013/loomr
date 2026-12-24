@@ -105,6 +105,6 @@ win("Windows: what runs without a shell means the same to sh, for every way of w
   for (const line of [...lines, "FOO=1 bun say.js a", "true && bun say.js a", "test a = b && bun say.js a", "echo a && bun say.js b", "time bun say.js a", "cd . && bun say.js a"]) {
     const { steps, note } = contractSteps(line);
     expect([line, run(steps)]).toEqual([line, note === null ? run([[findSh(), "-c", line]]) : expect.any(String)]);
-    if (/[^\t -~]|~\/|^(?:true|test|echo|time|cd)\b/.test(line)) expect([line, note === null]).toEqual([line, /x=~/.test(line)]);
+    if (/[^\t -~]|~\/|^(?:time|cd)\b/.test(line)) expect([line, note === null]).toEqual([line, /x=~/.test(line)]);
   }
 }, 90_000);

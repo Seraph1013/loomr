@@ -43,14 +43,14 @@ export function clearServePid(file) {
   try { if (readFileSync(pidPath(file), "utf8").trim() === String(process.pid)) unlinkSync(pidPath(file)); } catch {}
 }
 
-export function enqueueNotification(file, { to, runtime, thread, repo = null, role = "lead", kind = "evidence", summary, text = `evidence ready (${summary})`, msg, why, ts = new Date().toISOString() }) {
-  const db = openDb(file), item = { to, runtime, thread, repo, role, kind, summary, text, msg, ts, ...(why ? { why } : {}) };
+export function enqueueNotification(file, { to, runtime, thread, repo = null, role = "lead", kind = "evidence", summary, text = `evidence ready (${summary})`, msg, why, at = null, ts = new Date().toISOString() }) {
+  const db = openDb(file), item = { to, runtime, thread, repo, role, kind, summary, text, msg, ts, ...(why ? { why } : {}), ...(at ? { at } : {}) };
   writeTx(db, () => db.query("INSERT INTO notify_queue(payload, enqueued_at) VALUES (?, ?)").run(JSON.stringify(item), ts));
   ringDeliverer(file);
 }
 
 export function formatMergedNotification(items) {
-  if (items.some((i) => (i.kind ?? "evidence") !== "evidence")) return formatMixed(items);
+  if (items.some((i) => (i.kind ?? "evidence") !== "evidence" || i.gone)) return formatMixed(items);
   const by = new Map();
   for (const i of items) by.set(i.thread, { summary: i.summary, n: (by.get(i.thread)?.n ?? 0) + 1 });
   const part = ([t, { summary, n }]) => `${t} (${summary})${n > 1 ? " ×" + n : ""}`;
@@ -79,8 +79,20 @@ const WIN = process.platform === "win32", ANSWER_MS = 24 * 3600_000;
 const queued = (file) => { try { return readTx(file, (db) => db?.query("SELECT payload FROM notify_queue ORDER BY id").all() ?? []).map((r) => JSON.parse(r.payload)); } catch { return []; } };
 export const seatName = (file) => "loomr-deliver-" + createHash("sha256").update(resolve(file).toLowerCase()).digest("hex").slice(0, 32);
 export const unsentCount = (file) => queued(file).length;
+export const waitsForLead = (file) => { const all = queued(file); return { any: all.length > 0, only: all.length > 0 && all.every((i) => i.why === "no-lead") }; };
+export function registerPosts(file, from, seq, items, ts = new Date().toISOString()) {
+  const db = openDb(file), made = writeTx(db, () => {
+    const cur = db.query("SELECT value FROM kv WHERE ns = 'deliver' AND key = 'seen'").get();
+    if (cur && Number(cur.value) !== from) return false;
+    for (const item of items) db.query("INSERT INTO notify_queue(payload, enqueued_at) VALUES (?, ?)").run(JSON.stringify({ ...item, ts }), ts);
+    db.query("INSERT INTO kv(ns, key, value, version, updated_at) VALUES ('deliver', 'seen', ?1, 1, ?2) ON CONFLICT(ns, key) DO UPDATE SET value = excluded.value, version = kv.version + 1, updated_at = excluded.updated_at").run(String(seq), Date.now());
+    return true;
+  });
+  if (made && items.length) ringDeliverer(file);
+  return made;
+}
 export const unsentAnswers = (file, now = Date.now()) => queued(file).filter((i) => i.kind === "reply" && (i.why || now - Date.parse(i.ts) > 4000))
-  .map((i) => ({ thread: i.thread, repo: i.repo ?? null, to: i.to ?? null, why: i.why ?? "slow", ts: i.ts }));
+  .map((i) => ({ thread: i.thread, repo: i.repo ?? null, to: i.at ?? i.to ?? null, why: i.why ?? "slow", ts: i.ts }));
 const openerOf = (file, thread) => { try { return look(file, (feed) => feed.timeline(thread).find((e) => e.kind === "intent" && e.role === LEAD_ROLE)?.terminal ?? null); } catch { return null; } };
 export const ownerOf = (file, t) => t.dispatcher_terminal ?? openerOf(file, t.thread);
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return Number.NaN; } };
@@ -236,6 +248,11 @@ export async function flushNotifyQueue({ file, env = process.env, exec, now = Da
   } finally { dropClaim(token); }
 }
 
+const replaced = (file, t, i) => {
+  if (!t || !i.event) return false;
+  if (i.kind === "blocked") return t.blocked_event_id !== i.event;
+  return i.kind === "evidence" && look(file, (feed) => feed.timeline(t.thread).findLast((e) => e.kind === "evidence" || e.kind === "dispatch"))?.id !== i.event;
+};
 const because = (held, why) => (WIN ? held.map(({ id, item }) => ({ id, item: { ...item, why } })) : held);
 export const insteadOf = (text, gone) => (text.includes(" is gone]") ? text : text + " [its own Lead " + gone + " is gone]");
 async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
@@ -246,7 +263,8 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
   for (const row of rows) {
     const { id, item: i } = row;
     const t = threads.get(i.thread);
-    const answer = WIN && i.kind === "reply" && (i.role ?? "lead") === "lead";
+    const kind = i.kind ?? "evidence", own = WIN && (i.role ?? "lead") === "lead", answer = own && kind === "reply", stays = answer || (own && Boolean(t) && (kind === "evidence" || kind === "blocked"));
+    if (own && replaced(file, t, i)) { dropped++; continue; }
     if ((!answer && moot(t, i.kind)) || classifyInterrupt(i) === "piggyback" || ((i.kind ?? "evidence") === "evidence" && lastEvidence.get(i.thread) !== id)) { dropped++; continue; }
     let dest;
     try {
@@ -255,22 +273,23 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
         ? await snap.lead({ repo: i.repo ?? t?.repo ?? null, preferred: i.to, runtime: i.runtime, since: t?.dispatched_at ?? null })
         : (await snap.live(i.runtime)).has(i.to) ? { to: i.to, runtime: i.runtime, status: (await snap.live(i.runtime)).get(i.to) ?? null } : null;
     } catch { keep.push(row); continue; }
-    if (!dest && answer && (!t?.retired || now - Date.parse(i.ts) < ANSWER_MS)) { keep.push({ id, item: { ...i, why: "no-lead" } }); continue; }
+    if (!dest && stays && (!t?.retired || now - Date.parse(i.ts) < ANSWER_MS)) { const { at: _at, ...item } = i; keep.push({ id, item: { ...item, why: "no-lead" } }); continue; }
     if (!dest) { dropped++; continue; }
     const k = dest.runtime + "\0" + dest.to;
     if (!groups.has(k)) groups.set(k, { dest, held: [] });
-    groups.get(k).held.push({ id, item: { ...i, ...(dest.instead ? { text: insteadOf(i.text ?? `evidence ready (${i.summary})`, dest.instead) } : {}), to: dest.to, runtime: dest.runtime, repo: i.repo ?? t?.repo ?? null } });
+    const repo = i.repo ?? t?.repo ?? null, sends = { ...i, ...(dest.instead ? { text: insteadOf(i.text ?? `evidence ready (${i.summary})`, dest.instead), gone: true } : {}), to: dest.to, runtime: dest.runtime, repo };
+    groups.get(k).held.push({ id, sends, item: own ? { ...i, at: dest.to, repo } : sends });
   }
   for (const { dest: { to, runtime, status }, held } of groups.values()) {
     try {
-      const group = held.map((h) => h.item);
+      const group = held.map((h) => h.sends);
       const oldest = Math.min(...group.map((i) => Date.parse(i.ts) || now));
       if (holds(status) && now - oldest < maxWaitMs) { keep.push(...because(held, status)); continue; }
       const rt = makeRuntime(runtime, { env, exec }), msg = formatMergedNotification(group);
       const lead = group.every((i) => (i.role ?? "lead") === "lead"), repo = lead ? [...new Set(group.map((i) => i.repo).filter(Boolean))][0] ?? null : null;
       const said = repo ? (await deliverToLead({ file, repo, terminal: to, msg, send: (text) => rt.send(to, text) })).result : await rt.send(to, msg);
       if (said?.ok) sent += held.length; else keep.push(...because(held, said?.kind ?? "failed"));
-    } catch { keep.push(...held); }
+    } catch { keep.push(...because(held, "failed")); }
   }
   return { sent, dropped, keep };
 }

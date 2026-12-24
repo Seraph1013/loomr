@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deliverOnce, watchDeliveries, windowOf } from "../cli/deliver.js";
@@ -9,7 +9,10 @@ import { prepareOutbox, outboxRoot, writeOutboxDraft } from "../cli/confine.js";
 import { deliverReply, unsentOf, unsentWhy, waitingIn } from "../core/view.js";
 import { claimName, nameTaken } from "../cli/winbox.js";
 import { run } from "../cli/feed.js";
-import { queued } from "./store-fixture.js";
+import { change, queued, rows } from "./store-fixture.js";
+import { drainOutboxes } from "../cli/reconciler.js";
+import { setRole } from "../cli/guard.js";
+import { WAKE } from "../cli/ledger.js";
 
 const win = test.skipIf(process.platform !== "win32"), root = mkdtempSync(join(tmpdir(), "deliver-"));
 let n = 0;
@@ -18,7 +21,7 @@ async function rig({ leads = { t1: "idle" }, workers = {} } = {}) {
   for (const id of Object.keys(leads)) writeMarker(markerOf(file, "s-" + id), { terminal: id, repo: "app", cwd: root, agent: "claude", guard: true, ts: new Date().toISOString() });
   const exec = async (c) => {
     if (c[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: Object.entries(at).map(([address, status]) => ({ address, state: "live", status })) }), stderr: "" };
-    if (c[1] === "send") { if (fail[c[2]]) return { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: fail[c[2]] } }) }; sent.push([c[2], c[3]]); }
+    if (c[1] === "send") { if (fail[c[2]] === "throw") throw new Error("no hc"); if (fail[c[2]]) return { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: fail[c[2]] } }) }; sent.push([c[2], c[3]]); }
     return { code: 0, stdout: "{}", stderr: "" };
   };
   const as = (terminal, author) => (...args) => run(args, { env: { FEED_FILE: file, FEED_AUTHOR: author, ...(terminal ? { FEED_TERMINAL: terminal } : {}) }, exec, stdin: () => "" });
@@ -52,7 +55,7 @@ win("an answer nobody can take yet is kept and says why; the next Lead gets it, 
   expect(await answer(r)).toMatchObject({ ok: true, waiting: "no-lead" });
   await r.tick();
   expect(unsentAnswers(r.file)[0]).toMatchObject({ thread: "T", why: "no-lead" });
-  r.at.t2 = "idle"; writeMarker(markerOf(r.file, "s-t2"), { terminal: "t2", repo: "app", cwd: root, agent: "claude", guard: true, ts: new Date().toISOString() });
+  r.at.t2 = "idle"; setRole(r.file, "s-t2", true, { terminal: "t2", repo: "app", cwd: root, agent: "claude", ts: new Date().toISOString() });
   await r.tick();
   expect(r.sent).toEqual([["t2", expect.stringContaining("its own Lead t1 is gone")]]);
   const gate = await rig(); await ask(gate); gate.fail.t1 = "blocked";
@@ -148,4 +151,67 @@ win("with nothing to hand over the watcher goes home; a queued answer or a runni
   await works.lead("post", "--repo", "app", "--title", "x", "--thread", "T", "--role", "lead");
   await works.lead("dispatch", "T", "--worker", "w", "--terminal", "w1", "--runtime", "hc", "--accept", "go");
   expect(await watch(works, { stayMs: 400 })).toBe("done");
+});
+
+const boxed = async (r) => { await r.lead("post", "--repo", "app", "--title", "x", "--thread", "T", "--role", "lead"); await r.lead("dispatch", "T", "--worker", "w", "--terminal", "w1", "--runtime", "hc", "--accept", "go"); await r.tick(); r.sent.length = 0; };
+const leaves = (r, draft) => writeOutboxDraft(prepareOutbox(outboxRoot(r.file), "t-launch", { thread: "T", attempt: "launch", author: "w", repo: "app" }), draft);
+const proof = (summary) => ({ kind: "evidence", body: "done", evidence: { cmd: "bun test", exit: 0, head: "abc1234", summary } });
+const heard = (r, what) => r.sent.filter(([, m]) => m.includes(what));
+
+win("what a confined worker hands in while no Lead is there, or while sending fails, waits for one and arrives once", async () => {
+  for (const draft of [proof("green"), { kind: "blocked", blocked_kind: "needs_input", body: "green or blue?" }]) for (const how of ["gone", "refused", "throws"]) {
+    const r = await rig({ workers: { w1: "working" } }); await boxed(r);
+    if (how === "gone") delete r.at.t1; else r.fail.t1 = how === "throws" ? "throw" : "unreachable";
+    leaves(r, draft); await r.tick(); await r.tick(Date.now() + 20_000);
+    expect([draft.kind, how, r.sent, queued(r.file).length]).toEqual([draft.kind, how, [], 1]);
+    r.at.t1 = "idle"; delete r.fail.t1; delete r.state.mark;
+    await r.tick(Date.now() + 40_000); await r.tick(Date.now() + 60_000);
+    expect([draft.kind, how, heard(r, "green").length, queued(r.file).length]).toEqual([draft.kind, how, 1, 0]);
+  }
+});
+
+win("what waited is not sent any more once the thread is verified or retired, the question answered, or newer evidence is in", async () => {
+  const away = async (draft) => { const r = await rig({ workers: { w1: "working" } }); await boxed(r); delete r.at.t1; leaves(r, draft); await r.tick(); return r; };
+  const back = async (r) => { r.at.t1 = "idle"; delete r.state.mark; await r.tick(Date.now() + 40_000); };
+  const newer = await away(proof("old")); leaves(newer, proof("new")); await newer.tick(Date.now() + 20_000); await back(newer);
+  expect([heard(newer, "(old)").length, heard(newer, "(new)").length]).toEqual([0, 1]);
+  const over = await away(proof("old")); await over.human("withdraw", "T", "no need"); await back(over);
+  expect([over.sent, queued(over.file).length]).toEqual([[], 0]);
+  const asked = await away({ kind: "blocked", blocked_kind: "needs_input", body: "which?" }); await asked.lead("reply", "T", "--kind", "decision", "--role", "lead", "this"); await back(asked);
+  expect(heard(asked, "BLOCKED")).toEqual([]);
+});
+
+win("cut off between writing down what to send and moving on, nothing is lost and nothing is said twice", async () => {
+  const r = await rig({ workers: { w1: "working" } }); await boxed(r);
+  const from = Number(rows(r.file, "SELECT value FROM kv WHERE ns = 'deliver' AND key = 'seen'")[0].value);
+  leaves(r, proof("green")); await drainOutboxes(r.file);
+  change(r.file, "CREATE TRIGGER cut BEFORE UPDATE ON kv WHEN NEW.ns = 'deliver' BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  await r.tick();
+  expect([queued(r.file).length, r.sent, Number(rows(r.file, "SELECT value FROM kv WHERE ns = 'deliver' AND key = 'seen'")[0].value)]).toEqual([0, [], from]);
+  change(r.file, "DROP TRIGGER cut");
+  const later = { ...r.state }; for (const k of Object.keys(r.state)) if (k !== "mine") delete r.state[k];
+  await r.tick(); await r.tick();
+  expect([heard(r, "green").length, queued(r.file).length, Boolean(later)]).toEqual([1, 0, true]);
+});
+
+win("with only things waiting for a Lead the watcher goes home, asks hc seldom, and a Lead that starts calls it", async () => {
+  const r = await rig({ workers: { w1: "idle" } }); await boxed(r); delete r.at.t1; leaves(r, proof("green")); await r.tick();
+  let asked = 0; const exec = (c) => { if (c[1] === "ls") asked++; return r.exec(c); }, state = { mine: true, exitsAt: Infinity };
+  const before = readFileSync(join(dirname(r.file), WAKE), "utf8");
+  for (let s = 0; s < 14; s += 2) await deliverOnce({ file: r.file, env: { FEED_FILE: r.file }, exec, state, now: Date.now() + s * 1000 });
+  expect(asked).toBeLessThanOrEqual(1);
+  setRole(r.file, "s-new", true, { terminal: "t5", repo: "app", cwd: root, agent: "claude", guard: true });
+  expect(readFileSync(join(dirname(r.file), WAKE), "utf8")).not.toBe(before);
+});
+
+win("a notice held for a busy Lead goes back to its own Lead when that one returns first, and says nobody is gone", async () => {
+  const r = await rig({ leads: { t1: "idle", t2: "working" } }); await ask(r); delete r.at.t1;
+  expect(await answer(r)).toMatchObject({ waiting: "working" });
+  await r.tick(); await r.tick();
+  expect([r.sent, unsentAnswers(r.file)[0]]).toEqual([[], expect.objectContaining({ to: "t2", why: "working" })]);
+  r.at.t1 = "idle"; await r.tick();
+  expect(r.sent).toEqual([["t1", expect.stringContaining("human answered (with tax)")]]);
+  expect(r.sent[0][1]).not.toContain("is gone");
+  const other = await rig({ leads: { t1: "idle", t2: "working" } }); await ask(other); delete other.at.t1; await answer(other); await other.tick(); other.at.t2 = "idle"; await other.tick();
+  expect(other.sent).toEqual([["t2", expect.stringContaining("its own Lead t1 is gone")]]);
 });

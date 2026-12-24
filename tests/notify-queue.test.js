@@ -19,6 +19,7 @@ function fakeHc(status = {}) {
   };
   return { status, calls, exec, sends: () => calls.filter((c) => c[0] === "send") };
 }
+const WIN = process.platform === "win32";
 const tempFile = () => join(mkdtempSync(join(tmpdir(), "notify-")), "loomr.db");
 const markServe = (file, pid = process.pid) => writeFileSync(pidPath(file), String(pid));
 const DEAD_PID = 2 ** 22 - 3;
@@ -109,9 +110,9 @@ test("flushNotifyQueue: empty is free; waits while working; merges once idle; ma
   expect(hc.sends()).toEqual([["send", "t1", "<loomr> B evidence ready (b2) · loomr show B"]]);
   await evidence("A", "a5");
   hc.calls.length = 0; delete hc.status.t1;
-  expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 0, dropped: 1, pending: 0 });
+  expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual(WIN ? { sent: 0, dropped: 0, pending: 1 } : { sent: 0, dropped: 1, pending: 0 });
   expect(hc.sends()).toEqual([]);
-  expect(queued(file)).toEqual([]);
+  expect(queued(file).map((i) => i.why)).toEqual(WIN ? ["no-lead"] : []);
 });
 
 test("flushNotifyQueue: a lead asking a question or a permission (blocked) is held like working, then gets one merged line", async () => {
@@ -404,10 +405,10 @@ test("flushNotifyQueue: a batch queued for t1 goes to the new live Lead t2 once 
   delete hc.status.t1; hc.status.t2 = "working"; markLead(file, "t2");
   hc.calls.length = 0;
   expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 0, dropped: 0, pending: 2 });
-  expect(queued(file).map((i) => i.to)).toEqual(["t2", "t2"]);
+  expect(queued(file).map((i) => i.to)).toEqual(WIN ? ["t1", "t1"] : ["t2", "t2"]);
   hc.status.t2 = "idle";
   expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 2, dropped: 0, pending: 0 });
-  expect(hc.sends()).toEqual([["send", "t2", "<loomr> 2 threads evidence ready: A (a1) · B (b1) · loomr show <T>"]]);
+  expect(hc.sends()).toEqual([["send", "t2", WIN ? "<loomr> 2 notices: A evidence ready (a1) [its own Lead t1 is gone] | B evidence ready (b1) [its own Lead t1 is gone] · loomr show <T>" : "<loomr> 2 threads evidence ready: A (a1) · B (b1) · loomr show <T>"]]);
 });
 
 test("flushNotifyQueue: t1 still runs but loomr lead --force started t2 after it: the batch goes to t2, and on Windows stays with t1, whose thread it is", async () => {
@@ -427,14 +428,15 @@ test("flushNotifyQueue: notices queued under t1 and under t2 merge into one line
   enqueueNotification(file, { to: "t1", runtime: "hc", thread: "A", summary: "a1", msg: "m" });
   enqueueNotification(file, { to: "t2", runtime: "hc", thread: "B", repo: "app", summary: "b1", msg: "m" });
   expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 2, dropped: 0, pending: 0 });
-  expect(hc.sends()).toEqual([["send", "t2", "<loomr> 2 threads evidence ready: A (a1) · B (b1) · loomr show <T>"]]);
+  expect(hc.sends()).toEqual([["send", "t2", WIN ? "<loomr> 2 notices: A evidence ready (a1) [its own Lead t1 is gone] | B evidence ready (b1) · loomr show <T>" : "<loomr> 2 threads evidence ready: A (a1) · B (b1) · loomr show <T>"]]);
 });
 
-test("flushNotifyQueue: dropped only when the repo has no live Lead; a Lead of another repo never takes it; a non-lead item is not rerouted", async () => {
+test("flushNotifyQueue: dropped, on Windows kept, only when the repo has no live Lead; a Lead of another repo never takes it; a non-lead item is not rerouted", async () => {
   const { file, hc } = await setup(["A"], { t2: "idle", w1: "working" });
   markLead(file, "t2", 0, "other");
   enqueueNotification(file, { to: "t1", runtime: "hc", thread: "A", summary: "a1", msg: "m" });
-  expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 0, dropped: 1, pending: 0 });
+  expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual(WIN ? { sent: 0, dropped: 0, pending: 1 } : { sent: 0, dropped: 1, pending: 0 });
+  if (WIN) change(file, "DELETE FROM notify_queue");
   markLead(file, "t2");
   enqueueNotification(file, { to: "t1", runtime: "hc", thread: "A", role: "worker", summary: "a1", msg: "m" });
   expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 0, dropped: 1, pending: 0 });
