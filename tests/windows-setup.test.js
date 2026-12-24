@@ -289,7 +289,7 @@ win("the ledger has moved and the last line of the install record fails: program
     expect((await rollbackLoomr(u)).code).toBe(0); expect(now()).toEqual([true, false, "v1"]);
     const down = await rollbackLoomr({ ...u, onStep: cut(() => existsSync(join(dir, "feed-v2.jsonl"))) }).then((r) => r.code, (e) => e.key);
     expect([lasting, down, existsSync(join(dir, "loomr.db")), existsSync(join(dir, "feed-v2.jsonl")), existsSync(join(storeOf(u.home), "installed.json"))]).toEqual([lasting, lasting ? "unfinished" : 0, false, true, false]);
-    free();
+    free(); await Bun.sleep(1100);
     expect((await installLoomr({ ...u, versionDir: build(u, "v3") })).code).toBe(0); expect(now()).toEqual([true, false, "v3"]);
   }
 }, 60_000);
