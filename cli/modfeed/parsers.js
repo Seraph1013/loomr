@@ -481,7 +481,7 @@ function resultTextCut(v) {
   return cutText(resultText(v), MAX_OUTPUT_RAW);
 }
 
-const RECOMMENDED_SUFFIXES = ["(Recommended)", "\uff08Recommended\uff09", "\uff08\u5efa\u8b70\uff09", "(\u5efa\u8b70)", "\uff08\u63a8\u85a6\uff09", "(\u63a8\u85a6)"];
+export const RECOMMENDED_SUFFIXES = ["(Recommended)", "\uff08Recommended\uff09", "\uff08\u63a8\u8350\uff09", "(\u63a8\u8350)", "\uff08\u5efa\u8bae\uff09", "(\u5efa\u8bae)", "\uff08\u5efa\u8b70\uff09", "(\u5efa\u8b70)", "\uff08\u63a8\u85a6\uff09", "(\u63a8\u85a6)"];
 
 function stripRecommended(raw) {
   const label = trimText(raw);

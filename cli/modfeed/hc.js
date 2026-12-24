@@ -86,4 +86,9 @@ export async function hcReadScreen(terminal, env = process.env) {
 }
 
 export const hcSend = (terminal, text, env = process.env) => spawnHc(["send", terminal, text], env, { timeout: 25000 }).code === 0;
+export async function hcAnswer(terminal, text, env = process.env) {
+  const said = await overPipe("terminal.send", { terminal, text, force: true }, env);
+  if (said) return !said.error || said.error.data?.kind === "unavailable";
+  return spawnHc(["send", "--force", terminal, text], env, { timeout: 25000 }).code === 0;
+}
 export const hcKeys = (terminal, keys, env = process.env) => spawnHc(["keys", terminal, ...[keys].flat().map(String)], env, { timeout: 25000 }).code === 0;

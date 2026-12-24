@@ -10,12 +10,15 @@ import {
 } from "./win.js";
 import { AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
-import { hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
+import { hcAnswer, hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
+import { askOnScreen, cutShort, giveAnswers, isAskScreen, listOnScreen, readAsk, shownIndex } from "./ask.js";
+import { codexCut, codexIndex, giveCodexAnswers, readCodexAsk } from "./ask-codex.js";
+import { ASKED } from "../../core/asked.js";
 import { locate, parseTerminalArg, } from "./locate.js";
 import { spawnSync } from "node:child_process";
 import {
   TEXT_CAP, cutText, decodeBase64, fingerprintBase64, fnv1a, foundInLine, headerFromBytes,
-  parseConversation, parseJsonLine, resourcesForFile, searchRun, serializeQuestion,
+  RECOMMENDED_SUFFIXES, parseConversation, parseJsonLine, resourcesForFile, searchRun, serializeQuestion,
 } from "./parsers.js";
 import { readRange } from "./parsers.js";
 import { readDroidSessionMeta } from "./droid.js";
@@ -642,7 +645,7 @@ function screenPromptId(tool, lines) {
 }
 
 function screenShowsPrompt(screen) {
-  if (screen.includes("Chat about this") || screen.includes("Type something")) return false;
+  if (isAskScreen(screen)) return false;
   const ls = linesOfScreen(screen).map((l) => l.replace(/^[│|┃ \t]+|[│|┃ \t]+$/g, ""));
   const yesRe = /^(?:❯\s*)?1\.\s+Yes\b/;
   for (let i = 0; i < ls.length; i++) {
@@ -663,28 +666,34 @@ function detectScreenApproval(screen) {
   return b;
 }
 
+function claudeScreenQuestion(screen) {
+  const on = askOnScreen(screen);
+  if (!on) return null;
+  const id = "screen-" + fnv1a(`q:${on.header}\n${on.text}\n${on.options.map((o) => `${o.exact}|${o.recommended}`).join("\n")}`);
+  return { toolUseId: id, agent: "claude", delivery: "picker", state: "pending", questions: [{ id: on.text, header: on.header, text: on.text, multi: on.multi, options: on.options }] };
+}
+
 function detectScreenQuestion(screen, agentKind = "claude") {
+  if (agentKind === "claude") return claudeScreenQuestion(screen);
   const raw = linesOfScreen(screen);
   if (!raw.some((l) => /(?:Enter to select|Esc to cancel|Esc Skip)/i.test(l))) return null;
-  const optIdx = [];
-  let firstOpt = -1;
-  for (let i = 0; i < raw.length; i++) {
-    const m = /^\s*(?:❯\s*)?(\d+)\.\s+(.*)$/.exec(raw[i]);
-    if (m) { optIdx.push({ i, n: Number(m[1]), rest: m[2], indent: raw[i].length - raw[i].trimStart().length }); if (firstOpt < 0) firstOpt = i; }
-  }
-  if (!optIdx.length) return null;
+  const list = listOnScreen(screen);
+  if (!list) return null;
+  const firstOpt = list.above.length;
   let qText = "";
   let header = "";
   for (let i = firstOpt - 1; i >= 0; i--) {
     const t = trimWs(raw[i]);
     if (!t || t.startsWith("─")) continue;
-    if (!qText && t.endsWith("?")) { qText = t; continue; }
+    if (!qText && /^[\u2022\u25cf\u203a\u276f]\s/.test(t)) break;
+    if (!qText && t.endsWith("?")) { qText = [t, ...raw.slice(i + 1, firstOpt).map(trimWs).filter((l) => l && !isRuleLine(l))].join("\n"); continue; }
     if (qText && !header) {
       const hm = /^[☐✔✓]\s*(.+)$/.exec(t);
       if (hm) header = trimWs(hm[1]);
       break;
     }
   }
+  if (!qText && agentKind === "codex") return null;
   if (!qText) {
     for (let i = firstOpt - 1; i >= 0; i--) {
       const t = trimWs(raw[i]);
@@ -707,34 +716,15 @@ function detectScreenQuestion(screen, agentKind = "claude") {
       }
     }
   }
-  const options = [];
-  for (let k = 0; k < optIdx.length; k++) {
-    const cur = optIdx[k];
-    let label = trimWs(cur.rest);
-    if (/^(Type something\.?|Chat about this|Other)$/i.test(label)) continue;
-    let recommended = false;
-    for (const suf of ["(Recommended)", "\uff08Recommended\uff09", "\uff08\u5efa\u8b70\uff09", "(\u5efa\u8b70)", "\uff08\u63a8\u85a6\uff09", "(\u63a8\u85a6)"]) {
-      if (label.endsWith(suf)) { label = trimWs(label.slice(0, -suf.length)); recommended = true; break; }
-    }
-    const details = [];
-    const nextI = k + 1 < optIdx.length ? optIdx[k + 1].i : raw.length;
-    for (let j = cur.i + 1; j < nextI; j++) {
-      const line = raw[j];
-      if (!line.trim()) continue;
-      if (isRuleLine(line)) break;
-      if (/^\s*(?:Enter to select|Esc to cancel|Tab\/Arrow)/i.test(line)) break;
-      const ind = line.length - line.trimStart().length;
-      if (ind > cur.indent) details.push(trimWs(line));
-      else if (details.length) break;
-    }
-    options.push({ label, detail: details.join(" "), recommended });
-  }
-  if (!options.length) return null;
+  const options = list.rows.map((row) => {
+    const suffix = RECOMMENDED_SUFFIXES.find((x) => row.label.endsWith(x));
+    return { label: suffix ? trimWs(row.label.slice(0, -suffix.length)) : row.label, detail: row.detail, recommended: Boolean(suffix) };
+  });
   const sig = `q:${header}\n${qText}\n${options.map((o) => `${o.label}|${o.detail}|${o.recommended}`).join("\n")}`;
   const id = "screen-" + fnv1a(sig);
   return {
     toolUseId: id, agent: agentKind, delivery: "picker", state: "pending",
-    questions: [{ id: qText, header, text: qText, multi: false, options }],
+    questions: [{ id: qText, header, text: qText, multi: false, options, own: list.own }],
   };
 }
 
@@ -924,6 +914,14 @@ function matchingLogQuestionIndex(screenQ, logQ) {
   }
   return -1;
 }
+const ASKERS = {
+  claude: { index: (screen, qs) => shownIndex(readAsk(screen), qs), cut: (screen) => Boolean(readAsk(screen)?.cut) || cutShort(screen), give: giveAnswers },
+  codex: { index: (screen, qs) => codexIndex(readCodexAsk(screen), qs), cut: (screen, qs) => codexCut(readCodexAsk(screen), qs), give: giveCodexAnswers },
+};
+function askedInLog(found, screen) {
+  const q = ASKERS[found.kind] ? pendingLogQuestion(readLogItems(found)) : null;
+  return q ? ASKERS[found.kind].index(screen, q.questions) : -1;
+}
 function screenPickerMatchesLogQuestion(screenQ, logQ) {
   return matchingLogQuestionIndex(screenQ, logQ) >= 0;
 }
@@ -974,6 +972,7 @@ async function cardAction(ctx) {
   let approval = null;
   if (screen.ok) {
     approval = detectScreenApproval(screen.text);
+    if (approval && askedInLog(found, screen.text) >= 0) approval = null;
     if (approval) {
       const claim = findActiveClaim(ctx, terminal.terminal, approval, screen);
       const card = {
@@ -997,11 +996,9 @@ async function cardAction(ctx) {
   if (q) {
     let visibleIndex = 0;
     if (screen.ok && q.questions.length > 1) {
-      const sq = detectScreenQuestion(screen.text, found.kind);
-      if (sq) {
-        const idx = matchingLogQuestionIndex(sq, q);
-        if (idx >= 0) visibleIndex = idx;
-      }
+      const asker = ASKERS[found.kind], sq = asker ? null : detectScreenQuestion(screen.text, found.kind);
+      const idx = asker ? asker.index(screen.text, q.questions) : sq ? matchingLogQuestionIndex(sq, q) : -1;
+      if (idx >= 0) visibleIndex = idx;
     }
     ctx.emit(buildQuestionCard(q, { all, answers, visibleIndex }));
     return null;
@@ -1111,14 +1108,14 @@ async function answerAction(ctx) {
   if (!request || !answers) throw new MfError("usage", "answer needs --request <id> and --answers <json>");
   const found = await locate(terminal.terminal, ctx.where);
   const screen = await hcReadScreen(terminal.terminal, ctx.env);
-  const changed = () => ctx.emit({ type: "done", result: "changed", message: "the question on screen is not the one shown" });
+  const changed = () => ctx.emit({ type: "done", result: "changed", message: ASKED.changed });
   let q = null;
   let source = null;
   let logQ = null;
   let sq = null;
   if (screen.ok) {
     const approval = detectScreenApproval(screen.text);
-    if (approval) { changed(); return null; }
+    if (approval && askedInLog(found, screen.text) < 0) { changed(); return null; }
     sq = detectScreenQuestion(screen.text, found.kind);
     if (sq && sq.toolUseId === request) { q = sq; source = "screen"; }
   }
@@ -1130,7 +1127,9 @@ async function answerAction(ctx) {
         q = lq;
         source = "log-message";
       } else {
-        if (!screen.ok || !sq || !screenPickerMatchesLogQuestion(sq, lq)) { changed(); return null; }
+        const asker = ASKERS[found.kind], shown = asker && screen.ok ? asker.index(screen.text, lq.questions) >= 0 : null;
+        if (shown === false && asker.cut(screen.text, lq.questions)) { ctx.emit({ type: "done", result: "changed", message: ASKED.cut }); return null; }
+        if (!screen.ok || !(shown ?? (sq && screenPickerMatchesLogQuestion(sq, lq)))) { changed(); return null; }
         q = lq;
         source = "log-picker";
         logQ = lq;
@@ -1175,6 +1174,19 @@ async function answerAction(ctx) {
     const text = parts.join("\n");
     if (hcSend(terminal.terminal, text, ctx.env)) ctx.emit({ type: "done", result: "sent" });
     else ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the text" });
+    return null;
+  }
+  if (found.kind !== "claude" && source === "screen" && answers.some((a, k) => trimWs(a.other ?? "") && !q.questions[k].own)) {
+    ctx.emit({ type: "done", result: "failed", message: ASKED.noOwn });
+    return null;
+  }
+  if (found.kind === "claude" || (ASKERS[found.kind] && source === "log-picker")) {
+    const lock = await tryWithFileLock(terminalLockPath(ctx, terminal.terminal), async () => {
+      const r = await ASKERS[found.kind].give({ questions: q.questions, answers, read: () => hcReadScreen(terminal.terminal, ctx.env), press: (keys) => hcKeys(terminal.terminal, keys, ctx.env), say: (text) => hcAnswer(terminal.terminal, text, ctx.env) });
+      ctx.emit({ type: "done", ...r });
+      return null;
+    });
+    if (!lock.acquired) ctx.emit({ type: "done", result: "busy", message: ASKED.busy });
     return null;
   }
   const second = await hcReadScreen(terminal.terminal, ctx.env);

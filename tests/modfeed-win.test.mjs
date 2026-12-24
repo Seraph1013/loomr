@@ -9,6 +9,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
 import { lockFile, processTable } from "../cli/win32.js";
+import { ASKED } from "../core/asked.js";
+import ASK_SCREENS from "./fixtures/ask-screens.json" with { type: "json" };
+
+const ASKED_CHANGED = ASKED.changed;
 
 setDefaultTimeout(60000);
 const START = processTable();
@@ -31,6 +35,16 @@ const args = process.argv.slice(2);
 const [cmd, term, ...rest] = args;
 const log = (rec) => { try { appendFileSync(process.env.LOOMR_HC_LOG, JSON.stringify(rec) + "\\n"); } catch {} };
 const die = (code, text) => { process.stdout.write(text); process.exit(code); };
+const turn = (done) => {
+  const way = state.turns?.[done], counts = process.env.LOOMR_HC_STATE + ".turns";
+  if (!way) return;
+  let seen = {};
+  try { seen = JSON.parse(readFileSync(counts, "utf8")); } catch {}
+  const next = [way].flat()[seen[done] ?? 0];
+  seen[done] = (seen[done] ?? 0) + 1;
+  writeFileSync(counts, JSON.stringify(seen));
+  if (next !== undefined) writeFileSync(process.env.LOOMR_HC_STATE + ".now", JSON.stringify(next));
+};
 const barrier = async (dir) => {
   if (!dir) return;
   mkdirSync(dir, { recursive: true });
@@ -67,14 +81,18 @@ if (cmd === "get") {
     try { writeFileSync(cp, String(n + 1)); } catch {}
     if (n < state.screenOnRead.length) text = state.screenOnRead[n];
   }
+  try { text = JSON.parse(readFileSync(process.env.LOOMR_HC_STATE + ".now", "utf8")); } catch {}
   process.stdout.write(text);
 } else if (cmd === "send") {
   if (state.sendFail) process.exit(2);
-  log({ cmd, term, text: rest[0] });
+  const said = args.filter((a) => a !== "--force").slice(1);
+  log({ cmd, term: said[0], text: said[1] });
+  turn("say");
   process.stdout.write("{}\\n");
 } else if (cmd === "keys") {
   if (state.keysFail) process.exit(2);
   log({ cmd, term, keys: rest });
+  turn(rest.join(" "));
   process.stdout.write("{}\\n");
 } else {
   process.stderr.write("unknown hc command " + cmd);
@@ -100,6 +118,7 @@ function sandbox() {
     state: { terminals: {}, screens: {} },
     setState(patch) {
       sb.state = { ...sb.state, ...patch };
+      for (const end of [".now", ".turns"]) rmSync(sb.statePath + end, { force: true });
       writeFileSync(sb.statePath, JSON.stringify(sb.state));
     },
     hcLogEntries() {
@@ -1216,6 +1235,8 @@ const QUESTION_SCREEN = [
   "",
   "Enter to select · ↑/↓ to navigate · Esc to cancel",
 ].join("\n");
+const QUESTION_AT_2 = QUESTION_SCREEN.replace("❯ 1.", "  1.").replace("  2. Blue", "❯ 2. Blue");
+const QUESTION_AT_OWN = QUESTION_SCREEN.replace("❯ 1.", "  1.").replace("  3. Type", "❯ 3. Type").replace("Enter to select", "Enter to submit");
 const DB_SCREEN = [
   " ☐ DB",
   "Which database?",
@@ -1270,7 +1291,7 @@ test("card/answer: question picker detection, recommended strip, key sending, ch
   const sb = sandbox();
   term(sb, "t1", { argv: ["claude"] });
   writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
-  sb.setState({ screen: QUESTION_SCREEN });
+  sb.setState({ screen: QUESTION_SCREEN, turns: { 2: "$ ", down: [QUESTION_AT_2, QUESTION_AT_OWN], say: "$ " } });
   const c = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
   const card = c.find("card");
   assert.equal(card.kind, "question", JSON.stringify(c.lines));
@@ -1288,6 +1309,7 @@ test("card/answer: question picker detection, recommended strip, key sending, ch
   assert.equal(r.find("done").result, "sent");
   assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["2"]]);
   sb.clearHcLog();
+  sb.setState({});
   r = runCli(sb, ["answer", "--terminal", "t1", "--request", "screen-wrong", "--answers", JSON.stringify([{ picks: [0] }]), "--cache", sb.cache]);
   assert.equal(r.find("done").result, "changed");
   assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
@@ -1304,7 +1326,8 @@ test("card/answer: question picker detection, recommended strip, key sending, ch
   sb.clearHcLog();
   r = runCli(sb, ["answer", "--terminal", "t1", "--request", card.request, "--answers", JSON.stringify([{ picks: [], other: "green" }]), "--cache", sb.cache]);
   assert.equal(r.find("done").result, "sent");
-  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["3"]]);
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["down"], ["down"]]);
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "send").map((e) => e.text), ["green"]);
   sb.setState({ screen: "just a shell prompt\n$ " });
   const bare = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
   assert.equal(bare.find("card").kind, undefined);
@@ -1321,9 +1344,9 @@ test("card/answer: question picker detection, recommended strip, key sending, ch
   sb.clearHcLog();
   r = runCli(sb, ["answer", "--terminal", "t1", "--request", lcard.request, "--answers", JSON.stringify([{ picks: [1] }]), "--cache", qcache]);
   assert.equal(r.find("done").result, "changed");
-  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(r.find("done").message, ASKED_CHANGED);
   assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
-  sb.setState({ screen: DB_SCREEN });
+  sb.setState({ screen: DB_SCREEN, turns: { 2: "$ " } });
   sb.clearHcLog();
   r = runCli(sb, ["answer", "--terminal", "t1", "--request", lcard.request, "--answers", JSON.stringify([{ picks: [1] }]), "--cache", qcache]);
   assert.equal(r.find("done").result, "sent");
@@ -1341,14 +1364,14 @@ test("answer: picker must be the requested question on screen before and right b
   sb.clearHcLog();
   let r = runCli(sb, args);
   assert.equal(r.find("done").result, "changed");
-  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(r.find("done").message, ASKED_CHANGED);
   assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
 
   sb.setState({ screen: "" });
   sb.clearHcLog();
   r = runCli(sb, args);
   assert.equal(r.find("done").result, "changed");
-  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(r.find("done").message, ASKED_CHANGED);
   assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
 
   try { rmSync(sb.statePath + ".reads", { force: true }); } catch {}
@@ -1357,16 +1380,64 @@ test("answer: picker must be the requested question on screen before and right b
   sb.clearHcLog();
   r = runCli(sb, args);
   assert.equal(r.find("done").result, "changed");
-  assert.equal(r.find("done").message, "the question on screen is not the one shown");
+  assert.equal(r.find("done").message, ASKED_CHANGED);
   assert.equal(sb.hcLogEntries().filter((e) => e.cmd === "keys").length, 0);
   delete sb.state.screenOnRead;
   sb.writeState();
 
-  sb.setState({ screen: DB_SCREEN });
+  sb.setState({ screen: DB_SCREEN, turns: { 2: "$ " } });
   sb.clearHcLog();
   r = runCli(sb, args);
   assert.equal(r.find("done").result, "sent");
   assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["2"]]);
+});
+
+test("answer: the question screens Claude Code 2.1.357 and Codex 0.180 really draw are answered through the terminal", () => {
+  const real = (name) => ASK_SCREENS.find((x) => x.name === name), one = real("2.1.357 one"), codex = real("0.180 80x14");
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("ask me"), claudeQuestionLine("toolu_new", one.questions, T0 + 1000)]);
+  sb.setState({ screen: one.screen, turns: { 3: "$ " } });
+  sb.clearHcLog();
+  let r = runCli(sb, ["answer", "--terminal", "t1", "--request", "toolu_new", "--answers", JSON.stringify([{ picks: [2] }]), "--cache", sb.cache]);
+  assert.equal(r.find("done").result, "sent", JSON.stringify(r.lines));
+  assert.deepEqual(sb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["3"]]);
+
+  const cb = sandbox(), day = join(cb.home, ".codex", "sessions", "2026", "12", "15"), hex = T0.toString(16).padStart(12, "0"), id = hex.slice(0, 8) + "-" + hex.slice(8) + "-7000-8000-000000000001", log = join(day, "rollout-2026-12-15T10-00-00-" + id + ".jsonl"), locks = join(cb.home, ".codex", "thread-writer-locks");
+  mkdirSync(day, { recursive: true });
+  mkdirSync(locks, { recursive: true });
+  writeFileSync(log, [
+    { timestamp: iso(T0), type: "session_meta", payload: { id, cwd: cb.work } },
+    { timestamp: iso(T0 + 1000), type: "response_item", payload: { type: "function_call", name: "request_user_input", call_id: "call_new", arguments: JSON.stringify({ questions: codex.questions }) } },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  term(cb, "tc", { argv: ["codex"] });
+  const second = "  Question 2/2 (1 unanswered)\n  Which size?\n\n  › 1. S                  说明S\n    2. L                  说明L\n    3. None of the above  Optionally, add details in notes (tab)\n\n  tab to add notes | enter to submit all";
+  cb.setState({ screen: codex.screen, turns: { 3: second, 2: "$ " } });
+  const release = lockFile(join(locks, id + ".lock"), 0);
+  try {
+    cb.clearHcLog();
+    r = runCli(cb, ["answer", "--terminal", "tc", "--request", "call_new", "--answers", JSON.stringify([{ picks: [2] }, { picks: [1] }]), "--cache", cb.cache]);
+  } finally { release(); }
+  assert.equal(r.find("done")?.result, "sent", JSON.stringify(r.lines));
+  assert.deepEqual(cb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["3"], ["2"]]);
+});
+
+test("codex: No on a permission is No: every choice is shown under its own number, with the command, and a card never outlives its command", () => {
+  const real = ASK_SCREENS.find((x) => x.name === "0.180 permission").screen, sb = sandbox();
+  term(sb, "tc", { argv: ["codex"] });
+  const card = (screen) => { sb.setState({ screen }); return runCli(sb, ["card", "--terminal", "tc", "--cache", sb.cache]).find("card"); };
+  const answer = (request, a) => { sb.clearHcLog(); const r = runCli(sb, ["answer", "--terminal", "tc", "--request", request, "--answers", JSON.stringify([a]), "--cache", sb.cache]); return [r.find("done").result, sb.hcLogEntries().filter((e) => e.cmd !== "read" && e.cmd !== "get").map((e) => e.keys ?? e.text)]; };
+  for (const screen of [real, "\u2022 The plan:\n  1. write it\n  2. test it\n\n" + real]) {
+    const c = card(screen), q = c.question.questions[0];
+    assert.deepEqual(q.options.map((o) => o.label.split(/[ ,]/)[0]), ["Yes", "Yes", "No"]);
+    assert.ok(q.text.includes("$ echo hi > p9.txt"), q.text);
+    assert.deepEqual(answer(c.request, { picks: [2] }), ["sent", [["3"]]]);
+    assert.deepEqual(answer(c.request, { picks: [0] }), ["sent", [["1"]]]);
+    assert.deepEqual(answer(c.request, { picks: [], other: "sure" }), ["failed", []]);
+    sb.setState({ screen: screen.replace("$ echo hi", "$ rm -rf") });
+    assert.deepEqual(answer(c.request, { picks: [0] }), ["changed", []]);
+  }
+  assert.equal(card(real.replace("\u203a 1.", "> 1.")).kind, undefined);
 });
 
 test("approve: concurrent processes on one terminal yield one sent key event", async () => {
