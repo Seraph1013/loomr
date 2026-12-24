@@ -281,7 +281,7 @@ export async function readOrchCard({ terminal, all = false, answers = null, ques
   if (r.no) return r.no;
   const line = r.lines.find((l) => l.type === "card");
   const card = line?.kind ? (({ type, ...c }) => c)(line) : null;
-  return { ok: true, terminal: r.id, card };
+  return { ok: true, terminal: r.id, card, ...(line?.failed === true ? { failed: true } : {}) };
 }
 
 function doneOf(r) {

@@ -8,12 +8,12 @@ import { deflateSync, inflateSync } from "node:zlib";
 import {
   DOC_EXTS, atomicReplace, homeDir, normPath, quotedPath, resolveWinSpawn, tryWithFileLock, validateOpenCheckPath, whichBin,
 } from "./win.js";
-import { AGENT_CHANGED } from "../../core/herd.js";
+import { AGENT_ASKS, AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
-import { hcAnswer, hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
+import { hcAnswer, hcGet, hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
 import { askOnScreen, cutShort, giveAnswers, listOnScreen, readAsk, shownIndex } from "./ask.js";
 import { codexCut, codexIndex, giveCodexAnswers, readCodexAsk } from "./ask-codex.js";
-import { permitNow } from "./permit.js";
+import { permitNow, takesText } from "./permit.js";
 import { ASKED, PERMIT } from "../../core/asked.js";
 import { locate, parseTerminalArg, } from "./locate.js";
 import { spawnSync } from "node:child_process";
@@ -950,7 +950,7 @@ async function cardAction(ctx) {
       return null;
     }
   }
-  ctx.emit({ type: "card" });
+  ctx.emit({ type: "card", ...(found.info.status === "error" ? { failed: true } : {}) });
   return null;
 }
 
@@ -1303,13 +1303,18 @@ async function sendAction(ctx) {
     const note = TABLES[kind] ? opensScreen(kind, text, home) : null;
     if (note) return done("opens_screen", note);
   }
+  if (found.info.status === "blocked") return done(AGENT_ASKS);
   const screen = await hcReadScreen(terminal.terminal, ctx.env);
+  if (found.info.status === "error" && !(screen.ok && takesText(kind, screen.text))) return done(AGENT_ASKS);
   if (screen.ok) {
     const home = homeDir(ctx.env);
     if (boxHasText(kind, screen.text, home)) return done("box_not_empty", BOX_NOT_EMPTY);
   }
   const ok = hcSend(terminal.terminal, text, ctx.env);
-  if (!ok) return done("failed", "herdr-core did not take the text");
+  if (!ok) {
+    const now = await hcGet(terminal.terminal, ctx.env).catch(() => null);
+    return now?.status === "blocked" ? done(AGENT_ASKS) : done("failed", "herdr-core did not take the text");
+  }
   return done("sent");
 }
 

@@ -25,6 +25,7 @@ beforeEach(() => {
       return { code: box.keysCode, stdout: "", stderr: "" };
     }
     if (args[0] !== "send") return jl({ type: "header", protocol: 1, command: args[0] }, { type: "end", ok: true });
+    if (fake.agents[0].status === "blocked") { acts.push("refused"); return jl({ type: "header", protocol: 1, command: "send" }, { type: "done", result: "agent_asks" }, { type: "end", ok: true }); }
     acts.push("send");
     const full = box.lines > 0;
     return jl({ type: "header", protocol: 1, command: "send" },
@@ -111,7 +112,7 @@ test("an agent that asks something gets no keys and no send: they would answer i
   const { r, at, press } = await failed();
   fake.agents = [agent(ADDR, "blocked")]; acts.length = 0;
   await press("clear");
-  assert.deepEqual(acts, []);
+  assert.deepEqual(acts, ["refused"], "the helper reads the terminal, sends nothing, and no key follows");
   assert.deepEqual([r.state, r.code, r.note], ["failed", "agent_asks", BOX_ASKS]);
   assert.equal(textOf(at("state")), `${BOX_ASKS} Retry Open terminal ×`, "answer first, then Retry");
 });
@@ -123,7 +124,7 @@ test("the agent starts asking between the clearing rounds: the next round types 
   const real = fake.exec;
   fake.exec = (cmd, args) => { const out = real(cmd, args); if (cmd === "hc") fake.agents = [agent(ADDR, "blocked")]; return out; };
   await press("clear");
-  assert.deepEqual(acts, ["send", "keys", "send"]);
+  assert.deepEqual(acts, ["send", "keys", "refused"]);
   assert.deepEqual([r.state, r.note], ["failed", BOX_ASKS]);
 });
 

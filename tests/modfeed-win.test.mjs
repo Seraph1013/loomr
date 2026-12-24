@@ -1465,6 +1465,27 @@ test("codex: No on a permission is No: every choice is shown under its own numbe
   } finally { box.release(); }
 });
 
+test("send: a failed request does not stop the next words; a real question, a permission or a screen nobody can read does", () => {
+  const sb = sandbox(), rule = "\u2500".repeat(60), box = "\u2237 API Error: 400\n\n" + rule + "\n\u276f \n" + rule + "\n  \u23f8 manual mode on \u00b7 ? for shortcuts";
+  term(sb, "t1", { argv: ["claude"] });
+  writeClaudeLog(sb, "e.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  const say = (status, screen, more = {}) => {
+    sb.state.terminals.t1.status = status; sb.setState({ screen, readFail: false, ...more }); sb.clearHcLog();
+    const r = runCli(sb, ["send", "--terminal", "t1", "--text", "go on", "--cache", sb.cache]);
+    return [r.find("done").result, sb.hcLogEntries().filter((e) => e.cmd === "send").length];
+  };
+  assert.deepEqual(say("error", box), ["sent", 1]);
+  assert.deepEqual(say("error", APPROVAL_SCREEN), ["agent_asks", 0]);
+  assert.deepEqual(say("error", QUESTION_SCREEN), ["agent_asks", 0]);
+  assert.deepEqual(say("error", box + "\n" + APPROVAL_SCREEN), ["agent_asks", 0]);
+  assert.deepEqual(say("error", ""), ["agent_asks", 0]);
+  assert.deepEqual(say("error", box, { readFail: true }), ["agent_asks", 0]);
+  assert.deepEqual(say("blocked", box), ["agent_asks", 0]);
+  assert.deepEqual(say("idle", box), ["sent", 1]);
+  sb.state.terminals.t1.status = "error"; sb.setState({ screen: box, readFail: false });
+  assert.deepEqual(runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]).find("card"), { type: "card", failed: true });
+});
+
 test("approve: concurrent processes on one terminal yield one sent key event", async () => {
   const sb = sandbox();
   term(sb, "t1", { argv: ["claude"] });

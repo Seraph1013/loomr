@@ -134,4 +134,14 @@ export function permitOn(kind, screen, calls) {
   const text = fit.asks + "\n" + fit.shown.replace(/\r\n/g, "\n") + (fit.why ? "\nReason: " + fit.why : "");
   return { id, kind, locked, deny: true, title: fit.asks, tool: fit.call.tool, command: says, question: { toolUseId: id, agent: "codex", delivery: "picker", state: "pending", questions: [{ id: fit.asks, header: "", text, multi: false, own: false, options: p.labels.map((label) => ({ label, detail: "", recommended: false })) }] } };
 }
+const BELOW_BOX = 8;
+const boxed = (all, mark) => {
+  const low = all.findLastIndex((l) => RULE.test(l)), high = all.slice(0, Math.max(0, low)).findLastIndex((l) => RULE.test(l));
+  return high >= 0 && low - high > 1 && all.slice(low + 1).filter((l) => !blank(l)).length <= BELOW_BOX && (!mark || all[high + 1].trimStart().startsWith(mark)) ? low : -1;
+};
+export function takesText(kind, screen) {
+  const all = linesOf(screen), foot = squash(all.slice(-3).join("")), at = kind === "codex" ? all.findLastIndex((l) => /^\s*\u203a/.test(l)) : kind === "claude" || kind === "pi" ? boxed(all, kind === "claude" ? "\u276f" : "") : all.length;
+  if (at < 0 || /esctocancel|escskip|escback|entertos(?:elect|ubmit)|entertoconfirm|enterconfirm|entercontinue/i.test(foot) || dialog(all, "\u276f\u203a")) return false;
+  return kind !== "codex" || (!/^\s*\u203a\s*\d+\.\s/.test(all[at]) && all.slice(at + 1).filter((l) => !blank(l)).length <= BELOW_BOX);
+}
 export const permitNow = (found, screen) => permitOn(found.kind, screen, PERMITS[found.kind] ? callsFor(found.kind, found.path) : []);

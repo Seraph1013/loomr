@@ -179,6 +179,7 @@ export const ZH = Object.freeze({
   "a comma , or ]": "英文逗号 , 或 ]",
   "a value (text in double quotes, a number, true or false)": "一个值（文字要用英文双引号括起来，或写数字、true、false）",
   "the end of the file": "文件结尾",
+  "The last request failed. You can send again.": "上一次请求失败了，可以直接再发。",
   "The command is not shown in full, so it cannot be allowed from here. Open the terminal, read all of it, and answer there.": "命令没有显示完整，不能从这里允许。请打开终端，看完整条命令再作答。",
   "What the terminal asks for could not be checked against the agent's record, so it cannot be allowed from here. Open the terminal, read it, and answer there.": "终端正在请求的内容和 agent 的记录对不上，不能从这里允许。请打开终端，看清楚再作答。",
   "Not sent: the terminal no longer asks what this card showed, so no key was pressed. Read what it asks now before you answer.": "没有发出：终端现在请求的已经不是这张卡上的内容，所以没有按任何键。请看清楚现在的请求再作答。",

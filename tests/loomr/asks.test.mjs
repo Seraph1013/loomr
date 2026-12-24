@@ -13,16 +13,17 @@ const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l))
 const ADDR = "hc:t1";
 const REFUSED = "herdr-core did not take the text";
 
-let sends;
+let sends, asked;
 const asking = (yes) => { fake.agents = [agent(ADDR, yes ? "blocked" : "idle")]; };
 beforeEach(() => {
-  reset(); sends = 0; fake.refuse = false;
+  reset(); sends = 0; asked = 0; fake.refuse = false; fake.errored = false;
   fake.spaces = [space()];
   asking(false);
   fake.exec = (_cmd, args) => {
     if (args[0] !== "send") return jl({ type: "header", protocol: 1, command: args[0] }, { type: "end", ok: true });
+    if (fake.agents[0].status === "blocked" && !fake.errored) { asked++; return jl({ type: "header", protocol: 1, command: "send" }, { type: "done", result: AGENT_ASKS }, { type: "end", ok: true }); }
     sends++;
-    const refused = fake.agents[0].status === "blocked" || fake.refuse;
+    const refused = fake.refuse;
     return jl({ type: "header", protocol: 1, command: "send" }, { type: "done", result: refused ? "failed" : "sent", message: refused ? REFUSED : null }, { type: "end", ok: true });
   };
 });
@@ -39,7 +40,7 @@ async function send(text = "ship it") {
 test("Enter while the agent asks: nothing goes out, and the receipt says to answer in the terminal, not that herdr-core failed", async () => {
   asking(true);
   const { r, at } = await send();
-  assert.equal(sends, 0, "a send hc must refuse is not made");
+  assert.deepEqual([sends, asked], [0, 1], "the helper looks at the terminal and sends nothing");
   assert.deepEqual([r.state, r.code, r.note], ["failed", AGENT_ASKS, BOX_ASKS]);
   assert.ok(agentAsks(r) && receiptStuck(r) && !boxFull(r));
   assert.equal(textOf(at("state")), `${BOX_ASKS} Retry Open terminal ×`);
@@ -54,7 +55,7 @@ test("the agent starts asking while the send is on its way: the refusal is told 
   fake.exec = (cmd, args) => { if (args[0] === "send") asking(true); return real(cmd, args); };
   await c.submit(cx);
   const [r] = c.receiptsOf(ADDR);
-  assert.equal(sends, 1);
+  assert.deepEqual([sends, asked], [0, 1]);
   assert.deepEqual([r.state, r.code, r.note], ["failed", AGENT_ASKS, BOX_ASKS]);
 });
 
@@ -86,6 +87,17 @@ test("Retry of another failure once the agent asks: no send, BOX_ASKS (not \"sti
   await press("retry");
   assert.equal(sends, 1, "only the first send");
   assert.deepEqual([r.state, r.code, r.note], ["failed", AGENT_ASKS, BOX_ASKS]);
+});
+
+test("an agent whose last request failed takes the next words: Herdr draws it as blocked, the terminal does not ask", async () => {
+  asking(true); fake.errored = true;
+  const { r, c, cx } = await send();
+  assert.deepEqual([r.state, r.note, sends], ["sent", null, 1]);
+  c.input.set_value("and this"); await c.submit(cx);
+  assert.equal(sends, 2);
+  fake.shared["loomr.gates"] = { t1: { kind: "trust" } };
+  c.input.set_value("not into a gate"); await c.submit(cx);
+  assert.deepEqual([sends, asked], [2, 0], "a trust box read from the terminal still stops it before the helper");
 });
 
 test("Open terminal on an asking receipt shows that agent's terminal and types nothing", async () => {

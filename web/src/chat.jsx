@@ -7,7 +7,7 @@ import { Markdown } from "./bits.jsx";
 import { CopyButton } from "./copy.jsx";
 import { ChatPending } from "./work.jsx";
 import { LED_COLOR, leadState } from "../../core/view.js";
-import { mergeQuoteTextKeepTail } from "../../core/herd.js";
+import { LAST_FAILED, mergeQuoteTextKeepTail } from "../../core/herd.js";
 import { ATTACH_MAX, PICS_SHOWN, attachError, bareName, chatMode, composing, imageCount, imagesLabel, orchAgent, orchKind, orchNames, orchNote, orchStale, picsOf, quietDetail, quietText, sharedKind, splitDeltaDigest, withPending, withoutPaths } from "./orch.js";
 import { createPrompts, loadSkills, uploadImage } from "./data.js";
 import { appendPrompt, applySlashCompletion, expandPrompt, fuzzyMatchSkills, promptItem, slashToken } from "../../core/slash.js";
@@ -725,6 +725,7 @@ export function Chat(props) {
                 </Show>
                 <For each={visibleRows()} keyed={(r) => r.id}>{(r) => <OrchRow r={r()} orch={orch} card={cardRow() === r().id ? orch.card : null} onOpen={openPics} onQuote={cite} onRetry={(id) => { scroller.toBottom(); orch.retry(id); }} onDiscard={(id) => orch.discard(id)} />}</For>
                 <Show when={!cardHost() && (orch.card || orch.cardNote)}><div data-lead-standalone class="min-w-0"><LeadCard orch={orch} card={orch.card} /></div></Show>
+                <Show when={!orch.card && orch.status === "error"}><div data-lead-failed class="min-w-0 text-[12.5px] text-ink-3">{tr(LAST_FAILED)}</div></Show>
               </Match>
               <Match when={mode() === "loading"}><div class="flex h-24 items-center justify-center text-xs text-dim">{tr("Looking for a live lead…")}</div></Match>
             </Switch>

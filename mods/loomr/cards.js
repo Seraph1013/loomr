@@ -5,7 +5,7 @@ import { shared, setShared } from "herdr";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { elsewhere, sayElsewhere } from "./state.js";
-import { AGENT_CHANGED } from "./core/herd.js";
+import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { COMMAND_LINES, commandLines, sayAsked } from "./core/asked.js";
 import { held } from "./core/hold.js";
@@ -90,7 +90,7 @@ export class Cards {
   async poll(cx, address, want, force = false) {
     if (!address) return;
     const e = this.entry(address);
-    if (!want) { if (e.card || e.note) { e.card = null; e.note = null; cx.notify(); } return; }
+    if (!want) { if (e.card || e.note || e.failed) { e.card = null; e.note = null; e.failed = false; cx.notify(); } return; }
     if (held(e.busy, Date.now()) || held(e.sending, Date.now()) || (!force && Date.now() - e.at < CARD_MS)) return;
     const mine = e.busy = e.at = Date.now();
     try {
@@ -101,6 +101,8 @@ export class Cards {
       const r = await sidecar.card(address, false, qSrc ? draftFor(qSrc.question, e.picks, e.others) : null, kept?.question ?? null);
       const line = r.error ? null : r.lines.find((l) => l.type === "card");
       let card = line && line.kind ? line : null;
+      const failed = line ? line.failed === true : e.failed === true;
+      if (failed !== (e.failed === true)) { e.failed = failed; cx.notify(); }
       if (card && kept && card.request === kept.request && card.unread > 0) card = kept;
       if (card && !card.unread && full?.address === address && full.card?.request === card.request) setShared(KEY_FULL, { address, card });
       const fresh = card && card.request !== e.card?.request;
@@ -200,7 +202,7 @@ export class Cards {
   view(address, t, id = "card") {
     const e = this.byAgent.get(address);
     const c = e?.card;
-    if (!c && !e?.note) return null;
+    if (!c && !e?.note) return e?.failed ? div().id(`${id}-failed`).px(4).text_size(12.5).text_color(t.muted).child(tr(LAST_FAILED)) : null;
     const button = (bid, label, primary, action, off = false) => div().id(`${id}-${bid}`).h(30).px(14).flex().items_center().rounded(8).text_size(13)
       .bg(off ? t.chrome : primary ? t.accent : t.chrome).text_color(off ? t.dim : primary ? t.background : t.foreground)
       .border(1).border_color(primary && !off ? t.accent : t.border)

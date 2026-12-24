@@ -230,7 +230,7 @@ export const RECEIPT_SKEW_MS = 60000;
 export const receiptStuck = (r) => r?.state === "failed" || r?.state === "unsubmitted";
 export const BOX_FULL = "box_not_empty";
 export const boxFull = (r) => r?.state === "unsubmitted" || (r?.state === "failed" && r.code === BOX_FULL);
-export const AGENT_ASKS = "agent_asks";
+export const AGENT_ASKS = "agent_asks", LAST_FAILED = "The last request failed. You can send again.";
 export const agentAsks = (r) => r?.state === "failed" && r?.code === AGENT_ASKS;
 const ownUserRows = (rows) => (rows ?? []).filter((r) => r && r.k === "user" && r.from == null);
 export const userRowIds = (rows) => new Set(ownUserRows(rows).map((r) => r.id));

@@ -30,7 +30,8 @@ const CLEAR_KEYS = [...Array(24).fill("ctrl+k"), ...Array(24).fill("ctrl+u")], C
 async function clearBox(address) {
   try { return (await hc(["keys", bare(address), ...CLEAR_KEYS]))?.code === 0; } catch { return false; }
 }
-const asksNow = (address) => (agents() ?? []).find((x) => x.address === address)?.status === "blocked" || Boolean(gateAt(address));
+const stopped = (address) => (agents() ?? []).find((x) => x.address === address)?.status === "blocked";
+const asksNow = (address) => Boolean(gateAt(address));
 export const RECEIPT_ROWS = 3;
 
 export function paneOf(address) {
@@ -384,9 +385,10 @@ export class Composer {
   async deliverReceipt(a, r, cx, clear = false) {
     const gone = () => !this.receiptsOf(a).includes(r);
     if (gone()) return;
+    const still = r.asked === true, was = stopped(a);
     let out = asksNow(a) ? ASKED : await this.deliver(a, r.text, r.files, cx);
     for (let i = 0; clear && out.code === BOX_FULL; i++) {
-      if (asksNow(a)) { out = ASKED; break; }
+      if (asksNow(a) || (!was && stopped(a))) { out = ASKED; break; }
       const cleared = i < CLEAR_ROUNDS && await clearBox(a);
       if (gone()) return;
       if (!cleared) { out = { ...out, note: BOX_KEPT }; break; }
@@ -395,7 +397,8 @@ export class Composer {
     const { result, note, code } = out;
     r.state = result === "unconfirmed" ? "waiting" : result;
     r.code = code ?? null;
-    r.note = result === "failed" || result === "unsubmitted" ? note : null;
+    r.asked = false;
+    r.note = result === "failed" || result === "unsubmitted" ? (still && code === AGENT_ASKS ? STILL_ASKS : note) : null;
     if (result === "sent" && /^\//.test(r.text.trim()) && !r.files.length) this.dropReceipt(a, r.id);
     cx?.notify?.();
   }
@@ -405,7 +408,7 @@ export class Composer {
     if (!r || !receiptStuck(r)) return null;
     if (elsewhere(a, this.onScreen)) return sayElsewhere();
     if (asksNow(a)) { Object.assign(r, { state: "failed", code: AGENT_ASKS, note: agentAsks(r) ? STILL_ASKS : BOX_ASKS }); cx?.notify?.(); return null; }
-    r.at = Date.now(); r.seen = userRowIds(this.rowsOf?.(a));
+    r.at = Date.now(); r.seen = userRowIds(this.rowsOf?.(a)); r.asked = agentAsks(r);
     return this.sendReceipt(a, r, cx, boxFull(r));
   }
 
@@ -423,7 +426,7 @@ export class Composer {
       if (fresh) this.onNewConversation?.(a, cx);
       const code = r.error?.code ?? done?.result ?? null;
       if (fresh || moved) return { result: "failed", code, note: fresh ? sidecar.NEW_CONVERSATION : AGENT_CHANGED };
-      if (!r.error && asksNow(a)) return ASKED;
+      if (done?.result === AGENT_ASKS || (!r.error && asksNow(a))) return ASKED;
       return { result: "failed", code, note: code === BOX_FULL ? BOX_HAS_TEXT : (r.error?.message ?? done?.message) || NOT_SENT };
     }
     if (done.result === "unsubmitted") return { result: "unsubmitted", note: done.message || UNSUBMITTED };
