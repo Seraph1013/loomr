@@ -16,6 +16,7 @@ clear(readdirSync(base).flatMap((name) => {
   return pid && !alive(pid) && lstatSync(path, { throwIfNoEntry: false })?.uid === (process.getuid?.() ?? 0) ? [path] : [];
 }));
 
+const tree = WIN ? (await import("../cli/win32.js?reap")).holdTree() : null;
 const dir = mkdtempSync(join(base, `loomr-test-${process.pid}-`));
 process.env.TMPDIR = dir;
-afterAll(() => { process.env.TMPDIR = base; clear([dir], true); });
+afterAll(() => { process.env.TMPDIR = base; tree?.kill(); clear([dir], true); });

@@ -9,6 +9,7 @@ import { foldThreads } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
 import { spawnExec } from "../cli/runtime.js";
 import { strays } from "./strays.js";
+import { processTable } from "../cli/win32.js";
 import { launchedArgv } from "./launch-fixture.js";
 import { autoSettings } from "../cli/config.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
@@ -720,18 +721,19 @@ test("a sweep hands a ship to its own process, which outlives the serve that sta
   const env = { ...r.env, PATH: stubHc(r.root) };
   const serve = Bun.spawn([process.execPath, "-e", 'const { runReconcileTick } = await import(process.env.MOD); await runReconcileTick({ file: process.env.FEED_FILE }); console.log("swept"); setInterval(() => {}, 1000);'],
     { cwd: r.root, env: { ...env, MOD: join(import.meta.dir, "../cli/reconciler.js") }, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  const end = () => { if (process.platform === "win32") serve.kill("SIGKILL"); else process.kill(-serve.pid, "SIGKILL"); };
   const until = async (done) => { for (let i = 0; i < 500 && !(await done()); i++) await Bun.sleep(20); expect(await done()).toBe(true); };
   try {
     await until(() => existsSync(join(r.root, "started")));
-    process.kill(-serve.pid, "SIGKILL"); await serve.exited;
+    end(); await serve.exited;
     expect(await runReconcileTick({ file: r.file, env: r.env, exec: r.exec })).toEqual({ action: "sweep", steps: [{ repo: "app", action: "busy" }] });
     writeFileSync(join(r.root, "go"), "");
     await until(async () => (await r.kinds("A")).includes("auto_ship_ok"));
     expect(r.ships()).toEqual(["ship --merge wt/a-a1"]);
     expect((await r.thread("A")).verified).toBe(true);
-    await until(() => strays([r.root]).length === 0);
+    await until(() => (process.platform === "win32" ? ![...processTable().values()].some((p) => p.parent === serve.pid) : strays([r.root]).length === 0));
   } finally {
-    try { process.kill(-serve.pid, "SIGKILL"); } catch {}
+    try { end(); } catch {}
     writeFileSync(join(r.root, "go"), "");
   }
 }, 30000);
