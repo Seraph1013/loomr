@@ -855,7 +855,7 @@ export class ChatView {
     const t = theme(), raw = this.raw;
     if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(raw); cx.notify(); }); }
     rhythm.whole = onWindows();
-    const scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
+    const topWas = this.itemUnder(0)?.row.id ?? null, scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
     this.scaleWas = scale;
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.real = new WeakMap(); this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
@@ -870,7 +870,7 @@ export class ChatView {
     else if (!f.loaded) main = this.center(t, this.waitAt && Date.now() - this.waitAt > STUCK_MS ? tr("Still reading this conversation. Trying again.") : tr("Loading…"));
     else if (!f.rows.length) main = this.center(t, f.path ? tr("No messages yet.") : tr("Loomr has not found this agent's log yet. A new agent writes one after its first message."));
     else {
-      const top = rescaled && !this.follow ? this.firstRow() : null;
+      const top = rescaled && !this.follow ? topWas : null;
       main = this.list(t, f);
       if (rescaled) cx.timer.after(0, (cx) => { if (this.follow) this.toNewest(); else { const i = this.shownIndex(top, false); if (i >= 0) this.scroll.scroll_to_item(this.itemAt(i), "top"); } cx.notify(); });
     }

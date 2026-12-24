@@ -128,7 +128,7 @@ function measuredBoxes(s, width, k, zoom) {
   return spans.map((b) => ({ top: b.top, bottom: b.bottom, text: b.lines.join("\n") }));
 }
 
-export const underlay = (key) => TextView.markdown(`under-${key}`, "\u200b").selectable(true).absolute().top(0).bottom(0).left(0).right(0);
+export const underlay = (key) => TextView.markdown(`under-${key}`, "\u00a0").selectable(true).absolute().top(0).bottom(0).left(0).right(0);
 export const CODE_MARGIN = 6;
 export function realCodeBoxes(text, heights) {
   const blocks = splitBlocks(String(text ?? "")), out = [];
