@@ -37,6 +37,7 @@ export function commandsIn(command, dialect) {
   };
   const split = (pipe = false) => { end(); want = null; if (now) out.push(now); now = null; piped = pipe; };
   const inner = (from) => { let depth = 1, j = from; for (; j < s.length && depth; j++) depth += s[j] === "(" ? 1 : s[j] === ")" ? -1 : 0; return j; };
+  const ticks = (from) => { const to = s.indexOf("\u0060", from + 1), end = to < 0 ? s.length : to; out.push(...commandsIn(s.slice(from + 1, end), dialect)); add("$()"); return end; };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === "'" && dialect !== "cmd") {
@@ -49,11 +50,13 @@ export function commandsIn(command, dialect) {
       for (; j < s.length; j++) {
         if (s[j] === escape && j + 1 < s.length && (dialect !== "sh" || '"\\$\u0060\n'.includes(s[j + 1]))) add(s[++j] === "$" ? LITERAL : s[j]);
         else if (s[j] === '"') { if (dialect === "ps" && s[j + 1] === '"') { add('"'); j++; } else break; }
+        else if (s[j] === "\u0060" && dialect === "sh") j = ticks(j);
         else if (s[j] === "$" && s[j + 1] === "(") { const k = inner(j + 2); out.push(...commandsIn(s.slice(j + 2, k - 1), dialect)); add("$()"); j = k - 1; }
         else add(s[j]);
       }
       i = j;
-    } else if (c === escape) { if (i + 1 < s.length) add(s[++i] === "$" ? LITERAL : s[i]); }
+    } else if (c === "\u0060" && dialect === "sh") i = ticks(i);
+    else if (c === escape) { if (i + 1 < s.length) add(s[++i] === "$" ? LITERAL : s[i]); }
     else if (c === "#" && w === null && dialect !== "cmd") { const j = s.indexOf("\n", i); i = (j < 0 ? s.length : j) - 1; }
     else if (c === "$" && s[i + 1] === "(") { const k = inner(i + 2); out.push(...commandsIn(s.slice(i + 2, k - 1), dialect)); add("$()"); i = k - 1; }
     else if (c === "$" && s[i + 1] === "{") { const j = s.indexOf("}", i); add(s.slice(i, j < 0 ? s.length : j + 1)); i = j < 0 ? s.length : j; }
@@ -111,22 +114,46 @@ const IO_CALL = /^\[(?:system\.)?io\.(?:file|directory|fileinfo|filestream|strea
 const GENERATED = /[\\/](?:node_modules|dist|build|out|coverage|target|tmp|temp|logs|\.cache|\.venv|__pycache__|\.pytest_cache|\.next)(?:[\\/]|$)/i;
 const isDir = (p) => statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
-export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo, inTree }) {
-  const vars = new Map();
-  let hit = null;
-  const lookup = (key, dir) => {
-    const k = key.toLowerCase(), v = vars.get(k) ?? vars.get(k.replace(/^env:/, "")), own = k.replace(/^env:/, "");
-    if (v !== undefined) return v;
-    if (own === "home" || own === "userprofile") return home;
-    if (own === "pwd") return dir;
-    if (["tmpdir", "temp", "tmp"].includes(own)) return tmpdir();
-    const e = Object.keys(env).find((n) => n.toLowerCase() === own);
-    return e === undefined || env[e] === "" ? null : env[e];
-  };
-  const fill = (w, dir) => w.replace(/\$\{([\w:]+)\}|\$((?:env:)?\w+)(?![\w(])|%(\w+)%/gi, (all, a, b, c) => lookup(a ?? b ?? c, dir) ?? all);
+const SET_UNSEEN = {
+  ps: [/\$(?:(?:script|global|local|private):)?((?:env:)?\w+)\s*(?:[-+*\/%]|\?\?)=/gi, /\$(\w+)\s+in\b/gi, /\]\s*\$(\w+)\s*=/gi, /((?:\$\w+\s*,\s*)+\$\w+)\s*=/g, /(?:\bfunction\s+[\w:-]+|\bfilter\s+[\w:-]+|\bparam)\s*\(([^)]*)\)/gi,
+    /\s-(?:ov|outv\w*|pv|pipelinev\w*|ev|errorv\w*|wv|warningv\w*|iv|informationv\w*|variable|sessionv\w*)[\s:]+(['"]?\+?\w+)/gi, /\b(?:set-variable|new-variable|sv|nv|set)\s([^;|\n]*)/gi],
+  sh: [/\b(?:for|select)\s+(\w+)/g, /\b(?:read|mapfile|readarray|getopts|let|unset)\b([^;|&\n]*)/g, /\bprintf\s+-v\s+(\w+)/g, /\b(\w+)(?:\+=|=\()/g, /\$\{(\w+):?=/g, /\(\(([^)]*)\)\)/g],
+  cmd: [],
+};
+const unseen = (text, kind) => new Set(SET_UNSEEN[kind].flatMap((re) => [...text.matchAll(re)]).flatMap((m) => m[1].match(/(?:env:)?\w+/gi) ?? []).map((n) => (kind === "ps" ? n.toLowerCase() : n)));
+const OWN = { sh: /^(?:_|\d+|REPLY|MAPFILE|OLDPWD|RANDOM|SRANDOM|SECONDS|LINENO|PPID|BASHPID|BASH\w*|UID|EUID|OPTARG|OPTIND|PIPESTATUS|FUNCNAME|DIRSTACK|HISTCMD)$/ };
+const VAR = { ps: /\$\{([\w:]+)\}|\$((?:env:)?\w+)(?![\w(])/gi, sh: /\$\{(\w+)\}|\$(\w+)(?![\w(])/g, cmd: /%(\w+)%/g };
+const scopeOf = () => ({ local: new Map(), env: new Map(), lost: new Set() });
 
-  function run(text, kind, dir, depth) {
+export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo, inTree }) {
+  let hit = null;
+  const set = (scope, kind, key, value) => {
+    const inEnv = kind === "ps" && /^env:/i.test(key), k = key.replace(/^env:/i, "");
+    if (!inEnv) scope.local.set(kind === "ps" ? k.toLowerCase() : k, value);
+    if (inEnv || kind === "sh") scope.env.set(k, value);
+  };
+  const fromEnv = (scope, own, exact, dir) => {
+    const same = exact ? (n) => n === own || (own === own.toUpperCase() && n.toUpperCase() === own) : (n) => n.toLowerCase() === own.toLowerCase(), k = exact ? own : own.toUpperCase();
+    const over = [...scope.env.keys()].findLast(same);
+    if (over !== undefined) return scope.env.get(over);
+    if (k === "HOME" || k === "USERPROFILE") return home;
+    if (k === "PWD" && exact) return dir;
+    if (["TMPDIR", "TEMP", "TMP"].includes(k)) return tmpdir();
+    return env[Object.keys(env).find((n) => same(n) && env[n])] ?? null;
+  };
+  const lookup = (key, dir, kind, scope) => {
+    if (kind === "cmd") return key.toLowerCase() === "cd" ? dir : fromEnv(scope, key, false, dir);
+    if (scope.lost.has(kind === "ps" ? key.toLowerCase() : key)) return null;
+    if (kind === "sh") return OWN.sh.test(key) ? null : scope.local.get(key) ?? fromEnv(scope, key, true, dir);
+    if (/^env:/i.test(key)) return fromEnv(scope, key.slice(4), false, dir);
+    return scope.local.get(key.toLowerCase()) ?? { home, pwd: dir }[key.toLowerCase()] ?? null;
+  };
+  function run(text, kind, dir, depth, scope = scopeOf()) {
     if (depth > 6) return;
+    for (const n of unseen(text, kind)) scope.lost.add(n);
+    const fill = (w, at) => { const t = w.replace(VAR[kind], (all, a, b) => lookup(a ?? b, at, kind, scope) ?? all); return kind === "cmd" ? t.replace(/%%?~?\w+|!\w+!/g, "$_") : t; };
+    const inner = (to) => ({ local: new Map(kind === "sh" && to === "sh" ? scope.local : []), env: new Map(scope.env), lost: new Set(kind === "sh" && to === "sh" ? scope.lost : []) });
+    const nest = (code, to) => run(code, to, dir, depth + 1, inner(to)), said = (words) => words.map((w) => plain(fill(w, dir))).join(" ");
     const found = (what) => { hit ??= what; };
     const opaque = (what, at = dir) => { if (inRepo(at)) found({ opaque: what }); };
     const list = commandsIn(text, kind);
@@ -134,7 +161,7 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
       const w = fill(raw, dir);
       if (!w || /^(?:\$null|nul|\/dev\/.*|&\d|-)$/i.test(w)) return;
       if (!/\$/.test(w)) { const p = absolute(plain(w), dir, home); if (isCode(p)) found({ path: p }); return; }
-      const left = w.replace(/\$(?:\{[^}]*\}|\(\)|[\w:]+(?:\.\w+)*)?/g, ""), ext = extname(left);
+      const left = w.replace(kind === "ps" ? /\$(?:\{[^}]*\}|\(\)|[\w:]+(?:\.\w+)*)?/g : /\$(?:\{[^}]*\}|\(\)|\w+)?/g, ""), ext = extname(left);
       if (!ext || isCode(absolute("x" + ext, dir, home))) opaque(what);
     };
     const tree = (raw, what) => {
@@ -169,7 +196,7 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
 
     function script(code, args) {
       const quoted = [...code.matchAll(/(["'\u0060])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2].replace(/\\(.)/g, (_, c) => (c === "n" ? "\n" : c)));
-      if (CODE_RUNS.test(code)) for (const q of quoted) if (/\s/.test(q)) run(q, "sh", dir, depth + 1);
+      if (CODE_RUNS.test(code)) for (const q of quoted) if (/\s/.test(q)) nest(q, "sh");
       if (!CODE_WRITES.test(code)) return;
       const literals = [...quoted, ...args].map((q) => q.replaceAll("$", LITERAL));
       for (const q of literals) if (!/[\n;(]/.test(q)) file(q, "an inline script");
@@ -209,25 +236,26 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
 
     function command1(words, c, fed) {
       const at = start(words);
-      for (const w of words.slice(0, at)) { const a = /^(\w+)=(.*)$/s.exec(w); if (a) vars.set(a[1].toLowerCase(), fill(a[2], dir)); }
+      for (const w of words.slice(0, at)) { const a = /^(\w+)=(.*)$/s.exec(w); if (a) set(scope, "sh", a[1], fill(a[2], dir)); }
       const prog = name(fill(words[at] ?? "", dir)), args = words.slice(at + 1), unix = kind === "sh" && !prog.includes("-");
       const what = prog, p = split(args, unix ? "sh" : kind === "cmd" ? "cmd" : "ps"), flags = args.filter((a) => a.startsWith("-"));
       if (/^(?:cd|chdir|set-location|sl|push-location|pushd)$/.test(prog)) { const to = fill(p.pos[0] ?? p.path[0] ?? "", dir); if (to && !/\$/.test(to)) dir = absolute(plain(to), dir, home); return; }
+      if (unix && /^(?:export|declare|typeset|local|readonly)$/.test(prog)) { for (const w of args) { const a = /^(\w+)=(.*)$/s.exec(w); if (a) set(scope, "sh", a[1], fill(a[2], dir)); } return; }
       if (prog === "git") return git(args);
       if (prog === "patch") { if (!flags.includes("--dry-run")) opaque("patch"); return; }
       if (prog === "tee" && unix) { for (const a of p.pos) file(a, what); return; }
       if (prog === "dd") { for (const a of args) if (a.startsWith("of=")) file(a.slice(3), what); return; }
       if (prog === "new-object") { if (/(?:streamwriter|filestream)$/i.test(args[0] ?? "")) for (const a of args.slice(1)) file(a, what); return; }
-      if (prog === "xargs") { const i = args.findIndex((a) => !/^(?:-|\d+$|\{\}$)/.test(a)); if (i >= 0) command1([...args.slice(i), "$_"], c, fed); return; }
+      if (prog === "xargs") { const i = args.findIndex((a, at) => !/^(?:-|\d+$|\{\}$)/.test(a) && !/^-[adEILnPs]$/.test(args[at - 1] ?? "")); if (i >= 0) command1([...args.slice(i), "$_"], c, fed); return; }
       if (prog === "find" && unix) {
         const x = args.findIndex((a) => /^-(?:exec|execdir|ok)$/.test(a));
         if (args.includes("-delete")) for (const a of args.slice(0, args.findIndex((b) => b.startsWith("-")))) tree(a, "find -delete");
         if (x >= 0) command1(args.slice(x + 1).filter((a) => a !== "+").map((a) => a.replaceAll("{}", "$_")), c, fed);
         return;
       }
-      if (/^(?:start-process|saps|start)$/.test(prog)) return run(args.filter((a) => !a.startsWith("-")).map(plain).join(" "), kind, dir, depth + 1);
-      if (prog === "wsl") return run(args.filter((a, i) => i || !/^(?:-e|--)$/.test(a)).map(plain).join(" "), "sh", dir, depth + 1);
-      if (prog === "cmd") { const i = args.findIndex((a) => /^\/{1,2}[ck]$/i.test(a)); if (i >= 0) run(args.slice(i + 1).map(plain).join(" "), "cmd", dir, depth + 1); return; }
+      if (/^(?:start-process|saps|start)$/.test(prog)) return nest(said(args.filter((a) => !a.startsWith("-"))), kind);
+      if (prog === "wsl") return nest(said(args.filter((a, i) => i || !/^(?:-e|--)$/.test(a))), "sh");
+      if (prog === "cmd") { const i = args.findIndex((a) => /^\/{1,2}[ck]$/i.test(a)); if (i >= 0) nest(said(args.slice(i + 1)), "cmd"); return; }
       if (/^(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer)$/.test(prog)) return download(prog, args, p);
       if (/^(?:tar|bsdtar|unzip|7z|7za|7zz|expand-archive)$/.test(prog)) return unpack(prog, args, p);
       if (/^(?:ed|ex|vi|vim|nvim)$/.test(prog)) { if (!flags.includes("-R")) for (const f of p.pos) file(f, what); return; }
@@ -249,21 +277,21 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
         if (to !== null) into(to, all, what);
       } else if (/^(?:sed|gsed|perl|ruby)$/.test(prog) && args.some((a) => /^-[a-zA-Z]*i/.test(a))) for (const a of p.pos.slice(args.some((x) => /^-\w*e$/.test(x)) ? 0 : 1)) file(a, what);
       else if (type === "iex" || type === "eval") {
-        const said = args.filter((a) => !/^-c/i.test(a)).map((a) => fill(a, dir)).join(" ");
-        if (!said || /^\$/.test(said)) { if (type === "iex") opaque(prog + " of text the guard cannot see"); } else run(plain(said), kind, dir, depth + 1);
+        const code = args.filter((a) => !/^-c/i.test(a)).map((a) => fill(a, dir)).join(" ");
+        if (!code || /^\$/.test(code)) { if (type === "iex") opaque(prog + " of text the guard cannot see"); } else run(plain(code), kind, dir, depth + 1, scope);
       } else if (type === "shell") {
         const i = args.findIndex((a) => /^-[a-z]*c$/.test(a));
-        if (i >= 0) run(plain(fill(args[i + 1] ?? "", dir)), "sh", dir, depth + 1);
-        else if (fed.length) for (const d of fed) run(d, "sh", dir, depth + 1);
+        if (i >= 0) nest(said([args[i + 1] ?? ""]), "sh");
+        else if (fed.length) for (const d of fed) nest(d, "sh");
         else if (c.piped && !p.pos.length) opaque("a script piped into " + prog);
       } else if (type === "ps") {
         const i = args.findIndex((a) => /^-(?:c|command|e|ec|enc\w*)$/i.test(a)), more = i < 0 ? [] : args.slice(i + 1);
         if (i >= 0 && /^-e/i.test(args[i])) {
           const code = fill(more[0] ?? "", dir), text = Buffer.from(code, "base64").toString("utf16le");
-          if (/^[A-Za-z0-9+/=]+$/.test(code) && /^[\t\n\r -~\u00a0-\uffff]*$/.test(text)) run(text, "ps", dir, depth + 1); else opaque("an encoded command the guard cannot read");
-        } else if (i >= 0 && more[0] !== "-") run(more.map(plain).join(" "), "ps", dir, depth + 1);
-        else if (i < 0 && p.pos.length && !args.some((a) => /^-f(?:ile)?$/i.test(a)) && !/\.ps1$/i.test(p.pos[0])) run(p.pos.map(plain).join(" "), "ps", dir, depth + 1);
-        else if (fed.length) for (const d of fed) run(d, "ps", dir, depth + 1);
+          if (/^[A-Za-z0-9+/=]+$/.test(code) && /^[\t\n\r -~\u00a0-\uffff]*$/.test(text)) nest(text, "ps"); else opaque("an encoded command the guard cannot read");
+        } else if (i >= 0 && more[0] !== "-") nest(said(more), "ps");
+        else if (i < 0 && p.pos.length && !args.some((a) => /^-f(?:ile)?$/i.test(a)) && !/\.ps1$/i.test(p.pos[0])) nest(said(p.pos), "ps");
+        else if (fed.length) for (const d of fed) nest(d, "ps");
         else if (c.piped && !p.pos.length) opaque("a script piped into " + prog);
       } else if (type === "code" && !/sed$/.test(prog)) {
         const i = args.findIndex((a) => /^(?:-[a-zA-Z]*[ceEpr]|--eval|--print)$/.test(a)), own = args.filter((a) => a !== "-");
@@ -274,10 +302,10 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
 
     list.forEach((c, i) => {
       for (const w of c.writes) file(w, "a redirect");
-      const set = kind === "ps" ? /^\$(?:(?:script|global|local|private):)?((?:env:)?\w+)(\s*=\s*)?(.*)$/is.exec(c.words[0]?.includes("=") ? c.words[0] : c.words[1] === "=" ? c.words[0] + "=" + (c.words[2] ?? "") : "") : null;
-      if (set?.[2]) {
-        const at = c.words[0].includes("=") ? 1 : 3, value = fill(set[3], dir);
-        if (c.words.length <= at && set[3] && !/\$/.test(value)) vars.set(set[1].toLowerCase(), value); else vars.delete(set[1].toLowerCase());
+      const to = kind === "ps" ? /^\$(?:(?:script|global|local|private):)?((?:env:)?\w+)(\s*=\s*)?(.*)$/is.exec(c.words[0]?.includes("=") ? c.words[0] : c.words[1] === "=" ? c.words[0] + "=" + (c.words[2] ?? "") : "") : null;
+      if (to?.[2]) {
+        const at = c.words[0].includes("=") ? 1 : 3, value = fill(to[3], dir);
+        set(scope, "ps", to[1], c.words.length <= at && to[3] && !/\$/.test(value) ? value : null);
         if (c.words.length > at || (at === 3 && c.words.length === 3)) command1(c.words.slice(at === 3 ? 2 : 1), c, c.docs);
         return;
       }

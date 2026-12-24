@@ -100,6 +100,28 @@ win("what a lead normally runs is never refused, in PowerShell or bash", async (
   expect(outcome(ps, (c) => r.ps(c, { agent: "codex" }))).toEqual(all(ps, false));
 });
 
+const NAMES = ["_", "f", "F", "p", "file", "files", "x", "i", "cmd", "c", "b", "args", "input", "PSItem", "this", "1", "@", "tmp2", "item", "src", "line", "REPLY", "OLDPWD"];
+const PS_VARS = [
+  "gci cli | % { Set-Content $PSItem.FullName x }", "gci cli | % { rm $_ }", "foreach ($f in gci cli) { rm $f }", "foreach ($f in gci cli) { Set-Content $f.FullName x }", "gci cli | % { $f = $_.FullName; Set-Content $f x }", "Set-Content $file x", "Set-Content \"$file\" x", "Set-Content ${file} x", "rm $files",
+  "$f='..\\scratch\\b.js'; foreach ($f in gci cli) { rm $f }", "$f='..\\scratch\\b.js'; $f += 'x'; rm $f", "$f='..\\scratch\\b.js'; [string]$f = 'cli\\a.js'; rm $f", "$f='..\\scratch\\b.js'; $f, $x = 'cli\\a.js', 1; rm $f", "$f='..\\scratch\\b.js'; Set-Variable f cli\\a.js; rm $f", "$f='..\\scratch\\b.js'; gci cli -OutVariable f; rm $f",
+  "$env:f='cli\\a.js'; rm $f", "$f='cli\\a.js'; $env:f='..\\scratch\\b.js'; rm $f", "$temp='x'; rm $tmp", "rm $userprofile", "function g($f) { rm $f }; g cli\\a.js", "& { param($f) rm $f } cli\\a.js", "cmd /c \"for %f in (cli\\*.js) do del %f\"", "cmd /v:on /c \"set f=cli\\a.js& del !f!\"", "bash -c 'for f in cli/*.js; do rm $f; done'",
+];
+const SH_VARS = [
+  "rm $_", "echo cli/a.js; rm $_", "for f in cli/*.js; do rm $f; done", "for f in cli/*.js; do sed -i s/a/b/ \"$f\"; done", "for f in cli/*.js; do echo x > \"${f}\"; done", "ls cli/*.js | while read f; do rm $f; done", "ls cli/*.js | while read -r file; do rm \"$file\"; done", "ls cli/*.js | while read; do rm $REPLY; done", "read f < list; rm $f", "mapfile -t files < list; rm $files",
+  "f=../scratch/b.js; for f in cli/*.js; do rm $f; done", "f=cli/a.js; F=../scratch/b.js; rm $f", "F=cli/a.js; rm $F", "f=../scratch/b.js; read f < list; rm $f", "f=../scratch/b.js; printf -v f cli/a.js; rm $f", "g() { rm $1; }; g cli/a.js", "g() { rm \"$@\"; }; g cli/a.js", "f=(cli/*.js); rm $f", "f=$(ls cli/a.js); rm $f", "f=../scratch/; f+=../proj/cli/a.js; rm $f", "ls cli/*.js | xargs -I{} rm {}", "ls cli/*.js | xargs -d '\\n' rm", "xargs -a list rm", "a=(cli/*.js); rm \"${a[@]}\"", "rm ${f%.ts}.js", "export f=cli/a.js; rm $f", "f=cli/a.js bash -c 'rm $f'", "f=cli/a.js; powershell -c 'rm $env:f'", "f=../scratch/b.js; eval 'rm cli/a.js'", "ls cli/*.js | xargs -n 1 sh -c 'rm $0'", "bash -c 'rm $1' _ cli/a.js", "cd cli; rm $OLDPWD/cli/a.js",
+  "rm \u0060ls cli/a.js\u0060", "powershell -c 'gci cli | % { rm $_ }'", "powershell -c 'rm $f'",
+];
+const SAFE_VARS = ["$f = '..\\scratch\\b.js'; Set-Content $f x", "$env:F = '..\\scratch\\b.js'; Set-Content $env:f x", "foreach ($f in gci cli) { $f.Name }", "Set-Content $env:OUTSIDE x", "cmd /c \"echo x > %OUTSIDE%\"", "rm $env:TEMP\\a.js"];
+const SAFE_SH_VARS = ["f=../scratch/b.js; echo x > $f", "for f in cli/*.js; do echo $f; done", "echo x > $OUTSIDE", "cp cli/a.js $OUTSIDE", "rm $TMPDIR/a.js", "echo $_", "ls cli/*.js | while read f; do wc -l $f; done", "eval \"$(ssh-agent -s)\"", "export NODE_ENV=test; bun test", "for t in T1 T2; do loomr show $t; done", "d=$(mktemp -d); git -C $d status", "bun test > $TMPDIR/out-$f.log"];
+
+win("a shell variable is never read from an environment variable of the same name: $_, loop variables, function arguments", async () => {
+  const r = await rig(), out = join(r.home, "scratch\\b.js"), poison = Object.fromEntries(NAMES.map((n) => [n, out])), clean = Object.fromEntries(NAMES.map((n) => [n, undefined])), OUTSIDE = out;
+  for (const env of [poison, { ...poison, _: "C:/Program Files/Git/usr/bin/env.exe" }, clean].map((e) => ({ ...e, OUTSIDE }))) {
+    const ps = (c) => r.ps(c, { env }), sh = (c) => r.sh(c, { env });
+    for (const [list, f, no] of [[[...PS_WRITES, ...PS_VARS], ps, true], [[...SH_WRITES, ...SH_VARS], sh, true], [[...SAFE_BOTH, ...SAFE_PS, ...SAFE_VARS], ps, false], [[...SAFE_BOTH, ...SAFE_SH, ...SAFE_SH_VARS], sh, false]]) expect(outcome(list, f).filter(([, b]) => b !== no).map(([c]) => c)).toEqual([]);
+  }
+});
+
 win("codex and agy shell calls are read as PowerShell; agy's Cwd is where the command runs", async () => {
   const r = await rig(), agy = (CommandLine, Cwd) => preToolUse(JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine, Cwd } }, conversationId: "S1", rootConversationId: "S1", cwd: r.home }), r.feed, r.home, r.env, "agy")?.reason ?? null;
   for (const c of ["Copy-Item ..\\scratch\\b.js cli\\a.js", "git apply x.patch", "Set-Content cli\\a.js x"]) {
