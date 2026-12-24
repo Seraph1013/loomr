@@ -5,10 +5,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { cpSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stageMod } from "./stage-mod.mjs";
 import {
   loadFeed, viewedThreads, pendingOf, streamOf, streamCards, taskStatus, eventBodyText, evidenceUrl, isNoiseEvent, latestEventOf, historySlice, HISTORY_PAGE, HISTORY_STEP,
-  deliverableGroups, GROUP_ROWS, FRESH_WINDOW_MS, freshCount, STATES, threadState, isWorking, isVerified, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
+  deliverableGroups, GROUP_ROWS, FRESH_WINDOW_MS, freshCount, STATES, threadState, troubleOf, isWorking, isVerified, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
   feedBin, stateDir, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, snoozeLeft, quoteTextFor, sliceGroup,
   plain, calmText, summaryOf, fullPostText, SUMMARY_CHARS, postsOf, handleOf, postByline, evidenceLine, foldHint, matches, replyArgs, deliverReply, focusCommand,
   ROLE_NAME, ROLE_TAG, scopeRepo, shownRepo, inScope, offScopeBlocked, choicesOf,
@@ -25,6 +26,8 @@ import { run } from "../cli/main.js";
 
 const snap = (thread, status, extra = {}) => ({ thread, status, repo: "r", title: thread + " title", updated: "2026-12-07T00:00:00Z", events: 1, terminal: null, needs: [], needs_open: [], verified: String(status).startsWith("VERIFIED"), ...extra });
 const ev = (id, role, kind, extra = {}) => ({ id, ts: "2026-12-07T00:00:00Z", role, kind, terminal: null, body: id + " body", evidence: null, assignee: null, ...extra });
+
+const english = (f) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/\btr\(("(?:[^"\\]|\\.)*")\)/g, "$1");
 
 test("待决 holds exactly the BLOCKED threads, 动态 lists newest first", () => {
   const threads = [snap("a", "OPEN"), snap("b", "BLOCKED:needs_input", { updated: "2026-12-07T02:00:00Z" }), snap("c", "BLOCKED:awaiting_approval"), snap("d", "LIVE:t1", { updated: "2026-12-07T01:00:00Z" })];
@@ -170,7 +173,7 @@ test("badge click focuses the pane showing the terminal, else the agent, else pe
 test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/main.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -242,7 +245,7 @@ test("a blocked card's options are its answers, the recommended one marked; a cl
 test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-opt-"));
   const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
-  const cli = new URL("../cli/main.js", import.meta.url).pathname;
+  const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -314,7 +317,7 @@ test("a status line is a 3 s toast: shown before it expires, gone after, never s
 
 test("panel copy is plain English: sentence case, no shouting tags, no Chinese UI strings left", () => {
   assert.deepEqual([blockedTag("awaiting_approval"), blockedTag("needs_input"), blockedTag(null)], ["Approval", "Needs input", "Needs input"]);
-  const main = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const main = english("../mods/spec01-panel/main.js");
   const pure = readFileSync(new URL("../core/view.js", import.meta.url), "utf8"), names = new Set(Object.entries(PLACES).flatMap(([k, p]) => [k, ...p.list]));
   for (const s of ["NO POSTS MATCH", "NO PENDING DECISIONS", "THR ·", "SENT →", "LOADING FEED", "toUpperCase"]) assert.ok(!main.includes(s), s);
   for (const [f, src] of [["main.js", main], ["panel.js", pure]]) assert.doesNotMatch(src.replace(/"([^"\n]*)"/g, (all, s) => (names.has(s) ? "" : all)), /[\u4e00-\u9fff]/, f + " has no Chinese copy: only the names of the person's items");
@@ -341,7 +344,7 @@ test("on Flockbook's themes the clean skin takes the theme's own colors; our own
 });
 
 test("Spec01Panel: fields assigned on this never shadow a class method (this.tab vs tab() regression)", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const methods = new Set([...src.matchAll(/^  (?:async |static )?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/gm)].map((m) => m[1]));
   const init = src.match(/^  init\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
   const fields = [...init.matchAll(/this\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map((m) => m[1]);
@@ -350,7 +353,7 @@ test("Spec01Panel: fields assigned on this never shadow a class method (this.tab
 });
 
 test("the scope button is a menu button: every click opens or closes the drawer, and only a chip changes the scope", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const toggle = new Function("cx", /^  toggleScope\(cx\) \{(.*)\}$/m.exec(src)[1]);
   for (const repo of [null, "roubao"]) {
     const view = { repo, scopeOpen: false }; let drawn = 0;
@@ -378,7 +381,7 @@ test("the Lead is called Lead: bylines, names and tags, with no ORCH left in the
 });
 
 test("minimal clean panel regressions: no half-line body clip, no avatar/quote box, self-sizing choices, open+copy artifacts", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const block = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   assert.doesNotMatch(src, /\.max_h\([^)]*\)\.overflow_hidden\(\)/);
   const cleanTaskCard = block("cleanTaskCard");
@@ -429,7 +432,7 @@ test("Flockbook-native calmText, summaryOf and fullPostText: quiet summaries wit
 });
 
 test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, borderless rounded choices/inputs, INK.chrome symmetry", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const block = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   assert.match(src, /const BAR_H = 56;/);
   const render = block("render");
@@ -460,7 +463,7 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
 test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-pick-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
@@ -493,9 +496,10 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
       await cx.settle();
       assert.deepEqual(sent, [], name + ": a pick alone sends nothing");
       click("confirm-T");
-      assert.deepEqual(state(), [false, false, false], "Confirm clears the pick");
+      assert.deepEqual(state(), [true, false, false], "the answer stays in view until the thread moves on");
       await cx.settle();
-      assert.deepEqual(sent, ["A"]);
+      assert.equal(at("confirm-T")._h.on_click, undefined); click("opt-T-1"); await cx.settle();
+      assert.deepEqual([sent, state()], [["A"], [true, false, false]], "it is sent once, and cannot change after that");
       panel.threads = [t];
       click("opt-T-1");
       t.blocked_at = "2";
@@ -511,7 +515,7 @@ test("a decision is two steps on every skin: nothing picked at first, a pick sen
 
 const herdrApp = Bun.which("herdr-app");
 test("herdr-app check materializes spec01-panel across clean/dark/light/spec01 skins and pending, stream tabs", { skip: !herdrApp && "no herdr-app", timeout: 60_000 }, async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-check-"));
   try {
     const panelDir = join(dir, "spec01-panel");
@@ -618,7 +622,7 @@ test("动态 perf: 1500 events cached + paged at 25; init() fields never shadow 
   const cards = streamCards(threads, events);
   assert.equal(cards.length, 100);
   assert.equal(cards.slice(0, 25).length, 25);
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const init = src.slice(src.indexOf("  init("), src.indexOf("\n  }\n", src.indexOf("  init(")));
   const fields = [...init.matchAll(/this\.(\w+) =/g)].map((m) => m[1]);
   const methods = [...src.matchAll(/^  (\w+)\(.*\) \{$/gm)].map((m) => m[1]);
@@ -756,7 +760,7 @@ test("deliverableGroups: Inbox, Snoozed and one group per state; Unverified and 
     ] }],
   ]);
   const g = deliverableGroups(threads, events, { now, snoozed: { "BLK-SNZ": now + SNOOZE_1D_MS } });
-  assert.deepEqual(Object.keys(g).sort(), ["live", "needsYou", "query", "snoozed", "total", "unverified", "verified"]);
+  assert.deepEqual(Object.keys(g).sort(), ["failed", "live", "needsYou", "query", "snoozed", "total", "unverified", "verified"]);
   assert.deepEqual(g.needsYou.map((c) => c.thread.thread), ["BLK-1"]);
   assert.deepEqual(g.snoozed.map((c) => c.thread.thread), ["BLK-SNZ"]);
   assert.deepEqual(g.live.map((c) => c.thread.thread), ["LIVE-1", "LIVE-2"]);
@@ -862,7 +866,7 @@ test("property: deliverableGroups partitions every non-retired thread by flag, t
 });
 
 test("Spec01Panel UI 回归：顶栏精简为 Inbox + Threads 两 Tab，支持 Snooze 1d/3d/Unsnooze、一键 Quote 与 Unverified Withdraw", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const render = src.match(/^  render\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
   const cleanHead = render.match(/const head = clean\s*\?([\s\S]*?):\s*h_flex/)?.[1] ?? "";
   const tabs = src.match(/^  tabs\(pending, queued\) \{([\s\S]*?)^  \}/m)?.[1] ?? "";
@@ -903,21 +907,22 @@ test("Liveness: Live is an explicit working and nothing else; a live terminal wi
   ];
   const g = deliverableGroups(threads, new Map(), { now });
   assert.deepEqual(g.live.map((c) => c.thread.thread), ["WORKING"]);
-  assert.deepEqual(g.unverified.map((c) => c.thread.thread), ["IDLE-NO-EVIDENCE", "ERROR", "DONE-ST", "GONE", "NO-META-DELIVERED", "NO-META", "IDLE-DELIVERED"]);
+  assert.deepEqual(g.unverified.map((c) => c.thread.thread), ["IDLE-NO-EVIDENCE", "ERROR", "DONE-ST", "NO-META-DELIVERED", "NO-META", "IDLE-DELIVERED"]);
+  assert.deepEqual(g.failed.map((c) => [c.thread.thread, c.trouble.kind]), [["GONE", "gone"]], "its terminal closed before it delivered");
   assert.deepEqual(g.verified.map((c) => c.thread.thread), ["IDLE-VERIFIED"], "a live idle terminal no longer hides a verified thread");
 });
 
 test("Threads compact rows: Unverified, Verified and Snoozed fold to one line (title, status dot or ✓, time); Live and Inbox stay full", () => {
   const now = Date.parse("2026-12-09T12:00:00Z"), h = (n) => new Date(now - n * 3600e3).toISOString();
-  assert.deepEqual([...COMPACT_GROUPS].sort(), ["snoozed", "unverified", "verified"]);
+  assert.deepEqual([...COMPACT_GROUPS].sort(), ["failed", "snoozed", "unverified", "verified"]);
   for (const g of ["live", "needsYou", null, undefined]) assert.equal(isCompactGroup(g), false, String(g));
   for (const g of COMPACT_GROUPS) assert.equal(isCompactGroup(g), true, g);
   const delivered = { thread: snap("D", "LIVE:t1", { title: "Ship the page", updated: h(3), terminal: "t1", terminal_status: "idle", delivered_at: h(3) }) };
-  assert.deepEqual(compactRow(delivered, "unverified", now), { title: "Ship the page", label: "Unverified", tone: "unverified", time: "3h", mark: null });
+  assert.deepEqual(compactRow(delivered, "unverified", now), { title: "Ship the page", label: "Unverified", tone: "unverified", time: "3h", mark: null, own: false });
   const parked = { thread: snap("S", "BLOCKED:needs_input", { title: null, updated: h(1) }), snoozedUntil: now + 26 * 3600e3 };
-  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "in 1d 2h", tone: "offline", time: "in 1d 2h", mark: null });
-  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "unverified", now), { title: "O title", label: "Unverified", tone: "unverified", time: "1d", mark: null });
-  assert.deepEqual(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "verified", now), { title: "V title", label: "Verified", tone: "done", time: "3d", mark: "✓" });
+  assert.deepEqual(compactRow(parked, "snoozed", now), { title: "S", label: "in 1d 2h", tone: "offline", time: "in 1d 2h", mark: null, own: false });
+  assert.deepEqual(compactRow({ thread: snap("O", "STALE", { updated: h(30) }) }, "unverified", now), { title: "O title", label: "Unverified", tone: "unverified", time: "1d", mark: null, own: false });
+  assert.deepEqual(compactRow({ thread: snap("V", "VERIFIED:abc", { updated: h(80) }) }, "verified", now), { title: "V title", label: "Verified", tone: "done", time: "3d", mark: "✓", own: false });
 });
 
 test("left == right: a terminal and the thread it runs wear the same LED for every status; a verified one swaps its amber for the ✓", () => {
@@ -953,7 +958,7 @@ test("terminal_status blocked: a worker stuck on a terminal prompt badges as a l
 });
 
 test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a click toggles in place; statusBadge flags a blocked terminal", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const blk = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   for (const card of ["cleanTaskCard", "taskCard"]) {
     const b = blk(card);
@@ -971,7 +976,7 @@ test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a clic
 });
 
 test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; Unverified an amber one; blocked keeps its own ink", async () => {
-  const root = new URL("../", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
   try {
     stageMod(root, "spec01-panel", dir);
@@ -1016,11 +1021,11 @@ test("verified/retired rows drop their dead @terminal link (row meta and Quote);
   assert.deepEqual(["VERIFIED:abc", "VERIFIED:children", "LIVE:t1", "WITHDRAWN", "OPEN"].map((s) => compactRow({ thread: snap("x", s) }, "verified").mark), ["✓", "✓", null, null, null]);
   const now = Date.parse("2026-12-09T12:00:00Z");
   assert.equal(compactRow({ thread: { ...verified, updated: new Date(now - 3600e3).toISOString() } }, "verified", now).mark, "✓");
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   assert.equal(src.split("terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events)").length - 1, 2);
   assert.ok(!src.includes("verifiedMark"), "no card draws its own ✓");
   assert.ok(!/terminal = t\.terminal \|\| \(e\?\.role === "worker"/.test(src), "no card reads the raw terminal");
-  const web = readFileSync(new URL("../web/src/work.jsx", import.meta.url), "utf8");
+  const web = english("../web/src/work.jsx");
   assert.ok(web.includes("term = rowTerminal(t, e)") && web.includes("pastWorker(t, e, props.events)") && !web.includes("} verified<"));
 });
 
@@ -1039,7 +1044,7 @@ test("pastWorker: the dead terminal, else the worker's name, never the Lead's or
 test("an unfolded verified card on every skin: the footer names the past worker in plain text, no ✓, and ▴ folds it back", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-fold-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
@@ -1092,7 +1097,7 @@ test("exhaustive truth table from real events: three states, MECE, no Done; only
       ...(retired ? [e(6, "withdraw", { role: "orchestrator", successor: null })] : []),
     ];
     const [t] = withStatus(foldThreads(events), alive ? new Map([["t1", rt]]) : new Map());
-    const g = deliverableGroups([t], new Map(), { now }), where = ["needsYou", "snoozed", "live", "unverified", "verified"].filter((k) => g[k].length);
+    const g = deliverableGroups([t], new Map(), { now }), where = ["needsYou", "snoozed", "live", "failed", "unverified", "verified"].filter((k) => g[k].length);
     const name = JSON.stringify({ alive, rt, evidence, verify, blocked, retired });
     rows++;
     if (retired) { assert.deepEqual(where, [], name + " retired stays hidden"); continue; }
@@ -1102,7 +1107,9 @@ test("exhaustive truth table from real events: three states, MECE, no Done; only
     const attested = evidence && verify === "pass", working = rt === "working", asks = blocked === "after" || (blocked === "before" && !attested);
     assert.equal(isVerified(t), attested, name + " only a passing verify naming the evidence head attests it");
     assert.equal(state, working ? "live" : attested ? "verified" : "unverified", name + " Live is working now, then Verified, else Unverified");
-    assert.deepEqual(where, [asks ? "needsYou" : state], name + " one group: the Inbox flag (not for an ask the verify outdated), else the state");
+    const trouble = troubleOf(t, events.filter((x) => x.thread === "X"));
+    if (trouble) assert.ok(state === "unverified" && (verify === "fail" || (!evidence && !alive)), name + " only a failed command, or a worker gone before it delivered");
+    assert.deepEqual(where, [asks ? "needsYou" : trouble ? "failed" : state], name + " one group: the Inbox flag (not for an ask the verify outdated), else the state");
     assert.equal(badge.label, asks || rt === "blocked" || rt === "error" ? "Blocked" : STATES[state].label, name);
   }
   assert.equal(rows, 7 * 2 * 4 * 3 * 2);
@@ -1164,19 +1171,19 @@ test("Unverified colours: an amber dot on every Herdr skin and the web, set apar
     assert.ok(hu >= 25 && hu <= 45, name + " amber hue " + hu);
     for (const k of ["working", "blocked", "done", "idle", "dim"]) assert.notEqual(s.unverified, s[k], name + " " + k);
   }
-  const css = readFileSync(new URL("../web/src/index.css", import.meta.url), "utf8");
+  const css = english("../web/src/index.css");
   const ambers = [...css.matchAll(/--amber: (#[0-9a-f]{6});/gi)].map((m) => m[1]);
   assert.equal(ambers.length, 2, "light and dark each define --amber");
   for (const a of ambers) { const hu = hue(hex(a)); assert.ok(hu >= 25 && hu <= 45, "web amber hue " + hu); }
   assert.ok(css.includes(".dot.amber { background: var(--amber); }"));
-  const web = readFileSync(new URL("../web/src/work.jsx", import.meta.url), "utf8");
+  const web = english("../web/src/work.jsx");
   assert.equal(LED_COLOR.unverified, "amber");
   assert.ok(web.includes("LED_COLOR[r().tone]") && web.includes("LED_COLOR[st().tone]"), "web draws a thread's dot from the canonical map");
   assert.ok(web.includes("mark={st().mark}"), "the card head takes the shared ✓");
   assert.ok(!/isVerified|startsWith\("VERIFIED"\)/.test(web), "web does not judge verified itself");
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-amber-"));
   try {
-    const root = new URL("../", import.meta.url).pathname;
+    const root = fileURLToPath(new URL("../", import.meta.url));
     stageMod(root, "spec01-panel", dir);
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
@@ -1205,15 +1212,15 @@ test("Unverified colours: an amber dot on every Herdr skin and the web, set apar
 });
 
 test("Threads: Live and Unverified open, Unverified behind +N older; Verified and Snoozed fold to one header row (panel and web)", () => {
-  const src = readFileSync(new URL("../mods/spec01-panel/main.js", import.meta.url), "utf8");
+  const src = english("../mods/spec01-panel/main.js");
   const body = src.match(/^  body\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
   const folded = body.match(/const foldedOrder = (\[[^\n]*\]);/)?.[1];
   assert.ok(folded, "foldedOrder found");
   assert.deepEqual(JSON.parse(folded).map(([k]) => k), ["verified", "snoozed"]);
   assert.ok(body.includes('this.deliverableSection("live", "Live", groups.live, now'));
-  assert.ok(body.includes('this.deliverableSection("unverified", "Unverified", groups.unverified, now, { first: !live, fresh: freshCount(groups.unverified, now) })'));
-  assert.ok(src.includes("+${rest} older"), "Herdr: one +N older row");
-  const web = readFileSync(new URL("../web/src/work.jsx", import.meta.url), "utf8");
+  assert.ok(body.includes('this.deliverableSection("unverified", "Unverified", groups.unverified, now, { first: !live && !groups.failed.length, fresh: freshCount(groups.unverified, now) })'));
+  assert.ok(src.includes('tr("+{0} older", rest)'), "Herdr: one +N older row");
+  const web = english("../web/src/work.jsx");
   const FOLDED = web.match(/^const FOLDED = (\[[^\n]*\]);/m)?.[1];
   assert.deepEqual(JSON.parse(FOLDED).map(([k]) => k), ["verified", "snoozed"]);
   assert.ok(web.includes('{section("unverified", "Unverified", false, freshCount(groups().unverified, props.act.now))}') && web.includes("+${slice().rest} older"), "web: Unverified open up to its fresh rows");

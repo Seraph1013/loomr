@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onSettled } from "solid-js";
 import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, Pencil, Plus, LoomrMark, LoomrWordmark, Settings, SquareTerminal, X } from "./icons.jsx";
 import { plain, clip, isPending, taskStatus, terminalState, leadState, LED_COLOR, age, handleOf, withLive, askEventOf, blockedTag, eventBodyText } from "../../core/view.js";
@@ -29,7 +30,7 @@ export function SyncState(props) {
   return (
     <span id="count" class="inline-flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] tabular-nums text-ink-3">
       <span class={cn("dot", props.error ? "red" : props.data ? "green" : "pulse")} />
-      {props.error ? "Feed error" : props.data ? props.data.total + " threads · synced" : "Syncing…"}
+      {props.error ? tr("Feed error") : props.data ? tr("{0} threads \u00b7 synced", props.data.total) : tr("Syncing…")}
     </span>
   );
 }
@@ -60,7 +61,7 @@ function NameField(props) {
   });
   return (
     <span class="relative flex min-w-0 flex-1 items-center">
-      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label="Lead name" title={props.error || undefined}
+      <input ref={(x) => { el = x; x.value = props.text; }} type="text" data-rename maxlength={NAME_MAX} placeholder={props.hint} aria-label={tr("Lead name")} title={props.error || undefined}
         aria-invalid={props.error ? "true" : undefined} autocomplete="off" spellcheck={false} enterkeyhint="done"
         onBlur={() => { if (document.activeElement !== el) end(true, false); }}
         class="h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-[560] text-ink outline-none placeholder:font-normal placeholder:text-ink-3 max-lg:text-[16px]" />
@@ -73,9 +74,9 @@ const OPEN_POLL_MS = 2_000, OPEN_WAIT_MS = 90_000;
 const workers = (n) => n + (n === 1 ? " worker" : " workers");
 const PEEK = "flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 hover:text-ink focus-visible:w-7 focus-visible:text-ink focus-visible:opacity-100 [@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100";
 const OPEN_HINT = {
-  recent: "Workspaces on this computer with no live Lead. Open starts a fresh Lead; Resume continues the last session.",
-  folder: "Starts a Lead in a folder on this computer. A git checkout keeps its repo name.",
-  new: "Makes a new folder under the workspace root with git and a Loomr contract, then starts its Lead.",
+  recent: tr("Workspaces on this computer with no live Lead. Open starts a fresh Lead; Resume continues the last session."),
+  folder: tr("Starts a Lead in a folder on this computer. A git checkout keeps its repo name."),
+  new: tr("Makes a new folder under the workspace root with git and a Loomr contract, then starts its Lead."),
 };
 
 function OpenWorkspace(props) {
@@ -83,7 +84,7 @@ function OpenWorkspace(props) {
   const [error, setError] = createSignal(""), [busy, setBusy] = createSignal(null);
   createEffect(() => props.open, (open) => { if (open) { setTab(props.recent.length ? "recent" : "folder"); setText(""); setError(""); setResume(false); } });
   const value = () => text().trim(), fresh = () => tab() === "new";
-  const bad = () => (!value() ? "" : fresh() ? (isValidWorkspaceSlug(value()) ? "" : "Use 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit") : value().startsWith("/") ? "" : "Give the absolute path, starting with /");
+  const bad = () => (!value() ? "" : fresh() ? (isValidWorkspaceSlug(value()) ? "" : tr("Use 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit")) : value().startsWith("/") ? "" : tr("Give the absolute path, starting with /"));
   const pick = (t) => { setTab(t); setText(""); setError(""); };
   const go = async (key, body) => {
     if (busy()) return;
@@ -98,15 +99,15 @@ function OpenWorkspace(props) {
     go("form", fresh() ? { create: true, slug: value() } : { dir: value(), ...(resume() ? { resume: true } : {}) });
   };
   return (
-    <Dialog open={props.open} onClose={() => props.onClose()} title="Open workspace" description={OPEN_HINT[tab()]}>
+    <Dialog open={props.open} onClose={() => props.onClose()} title={tr("Open workspace")} description={OPEN_HINT[tab()]}>
       <div data-open-workspace={tab()} class="flex min-w-0 flex-col gap-3">
-        <TabsList label="Open from" class="w-fit">
-          <TabsTrigger value="recent" active={tab() === "recent"} onSelect={pick}>Recent</TabsTrigger>
-          <TabsTrigger value="folder" active={tab() === "folder"} onSelect={pick}>Folder</TabsTrigger>
-          <TabsTrigger value="new" active={fresh()} onSelect={pick}>New</TabsTrigger>
+        <TabsList label={tr("Open from")} class="w-fit">
+          <TabsTrigger value="recent" active={tab() === "recent"} onSelect={pick}>{tr("Recent")}</TabsTrigger>
+          <TabsTrigger value="folder" active={tab() === "folder"} onSelect={pick}>{tr("Folder")}</TabsTrigger>
+          <TabsTrigger value="new" active={fresh()} onSelect={pick}>{tr("New")}</TabsTrigger>
         </TabsList>
         <Show when={tab() !== "recent"} fallback={
-          <Show when={props.recent.length} fallback={<p data-recent-empty class="text-[12.5px] leading-relaxed text-ink-3">Every workspace on this computer is open. Pick Folder or New to add one.</p>}>
+          <Show when={props.recent.length} fallback={<p data-recent-empty class="text-[12.5px] leading-relaxed text-ink-3">{tr("Every workspace on this computer is open. Pick Folder or New to add one.")}</p>}>
             <ul data-recent class="-mx-2 flex max-h-72 min-w-0 flex-col gap-px overflow-y-auto">
               <For each={props.recent} keyed={(w) => w.repo}>{(w) => (
                 <li data-recent-row={w().repo} class="flex min-w-0 items-center gap-1 rounded-lg py-1 pr-1 pl-2 transition-colors hover:bg-hover">
@@ -114,28 +115,28 @@ function OpenWorkspace(props) {
                     <span class="truncate text-[13px] font-[560] text-ink">{props.label(w().repo)}</span>
                     <span class="truncate font-mono text-[11.5px] text-ink-3" title={w().dir}>{w().dir}</span>
                   </span>
-                  <button type="button" data-recent-resume={w().repo} class="ghost h-7 max-lg:h-10" title="Continue the last Lead session" disabled={Boolean(busy())}
-                    onClick={() => go(w().repo, { repo: w().repo, resume: true })}>Resume</button>
-                  <button type="button" data-recent-open={w().repo} class="btn-soft h-7 max-lg:h-10" title="Start a fresh Lead" disabled={Boolean(busy())}
-                    onClick={() => go(w().repo, { repo: w().repo })}>{busy() === w().repo ? "Starting…" : "Open"}</button>
+                  <button type="button" data-recent-resume={w().repo} class="ghost h-7 max-lg:h-10" title={tr("Continue the last Lead session")} disabled={Boolean(busy())}
+                    onClick={() => go(w().repo, { repo: w().repo, resume: true })}>{tr("Resume")}</button>
+                  <button type="button" data-recent-open={w().repo} class="btn-soft h-7 max-lg:h-10" title={tr("Start a fresh Lead")} disabled={Boolean(busy())}
+                    onClick={() => go(w().repo, { repo: w().repo })}>{busy() === w().repo ? tr("Starting…") : tr("Open")}</button>
                 </li>
               )}</For>
             </ul>
           </Show>
         }>
           <form data-workspace-form={tab()} onSubmit={submit} class="flex min-w-0 flex-col gap-3">
-            <Input data-workspace-input aria-label={fresh() ? "Workspace name" : "Folder path"} placeholder={fresh() ? "my-app" : "/Users/you/code/app"} value={text()}
+            <Input data-workspace-input aria-label={fresh() ? tr("Workspace name") : tr("Folder path")} placeholder={fresh() ? "my-app" : "/Users/you/code/app"} value={text()}
               onInput={(e) => { setText(e.currentTarget.value); setError(""); }} autofocus spellcheck={false} autocomplete="off" class="font-mono" />
             <Show when={!fresh()}>
               <label class="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-ink-2">
                 <input type="checkbox" data-workspace-resume checked={resume()} onChange={(e) => setResume(e.currentTarget.checked)} class="size-3.5 cursor-pointer accent-current" />
-                Resume the last Lead session
+                {tr("Resume the last Lead session")}
               </label>
             </Show>
             <Show when={bad()}><p data-workspace-error role="alert" class="text-[12.5px] leading-relaxed break-words text-ink-2">{bad()}</p></Show>
             <div class="flex justify-end gap-2">
-              <button type="button" class="ghost h-8.5" onClick={() => props.onClose()}>Cancel</button>
-              <button type="submit" data-workspace-submit class="btn-soft disabled:pointer-events-none disabled:opacity-50" disabled={!value() || Boolean(bad()) || Boolean(busy())}>{busy() === "form" ? "Starting…" : fresh() ? "Create" : "Open"}</button>
+              <button type="button" class="ghost h-8.5" onClick={() => props.onClose()}>{tr("Cancel")}</button>
+              <button type="submit" data-workspace-submit class="btn-soft disabled:pointer-events-none disabled:opacity-50" disabled={!value() || Boolean(bad()) || Boolean(busy())}>{busy() === "form" ? tr("Starting…") : fresh() ? tr("Create") : tr("Open")}</button>
             </div>
           </form>
         </Show>
@@ -145,22 +146,22 @@ function OpenWorkspace(props) {
   );
 }
 
-const KEEPS = "Code on disk, threads and the Outline stay as they are.";
+const KEEPS = tr("Code on disk, threads and the Outline stay as they are.");
 function CloseAsk(props) {
   const n = () => props.w?.workers ?? 0, repo = () => props.w?.repo ?? "";
   return (
-    <Dialog open={Boolean(props.w)} onClose={() => props.onClose()} title={"Close " + repo() + "?"}
+    <Dialog open={Boolean(props.w)} onClose={() => props.onClose()} title={tr("Close ") + repo() + "?"}
       description={n() ? workers(n()) + " still running here. The Lead stops either way. " + KEEPS : "Stops its Lead terminal. " + KEEPS}>
       <Show when={n()} fallback={
         <div data-close-ask={repo()} class="flex justify-end gap-2">
-          <button type="button" data-close-cancel class="ghost h-8.5" onClick={() => props.onClose()}>Cancel</button>
-          <button type="button" data-close-confirm class="btn-soft" onClick={() => props.onPick(false)}>Close</button>
+          <button type="button" data-close-cancel class="ghost h-8.5" onClick={() => props.onClose()}>{tr("Cancel")}</button>
+          <button type="button" data-close-confirm class="btn-soft" onClick={() => props.onPick(false)}>{tr("Close")}</button>
         </div>
       }>
         <div data-close-ask={repo()} class="flex min-w-0 flex-col gap-2">
-          <button type="button" data-close-lead class="btn-soft justify-center" onClick={() => props.onPick(false)}>Close Lead only (keep {workers(n())})</button>
-          <button type="button" data-close-all class="btn-soft justify-center" onClick={() => props.onPick(true)}>Close &amp; stop {workers(n())}</button>
-          <button type="button" data-close-cancel class="ghost h-8.5 justify-center" onClick={() => props.onClose()}>Cancel</button>
+          <button type="button" data-close-lead class="btn-soft justify-center" onClick={() => props.onPick(false)}>{tr("Close Lead only (keep")}{" "}{workers(n())})</button>
+          <button type="button" data-close-all class="btn-soft justify-center" onClick={() => props.onPick(true)}>{tr("Close & stop")}{" "}{workers(n())}</button>
+          <button type="button" data-close-cancel class="ghost h-8.5 justify-center" onClick={() => props.onClose()}>{tr("Cancel")}</button>
         </div>
       </Show>
     </Dialog>
@@ -176,7 +177,7 @@ export function Sidebar(props) {
   const started = (j) => {
     setAdding(false);
     setOpening({ repo: j.repo, terminal: j.terminal, until: Date.now() + OPEN_WAIT_MS });
-    say(true, (j.created ? "Created " : j.resumed ? "Resuming " : "Opening ") + j.repo + " \u2192 " + j.terminal);
+    say(true, (j.created ? tr("Created ") : j.resumed ? tr("Resuming ") : tr("Opening ")) + j.repo + " \u2192 " + j.terminal);
   };
   const close = async (repo, stopWorkers) => {
     setAsking(null);
@@ -185,9 +186,9 @@ export function Sidebar(props) {
     try {
       const j = await closeWorkspace({ repo, stopWorkers });
       if (props.repo === repo) tree.scope("");
-      const crew = j.stoppedWorkers.length ? " \u00b7 stopped " + workers(j.stoppedWorkers.length) : j.keptWorkers.length ? " \u00b7 " + workers(j.keptWorkers.length) + " still running" : "";
-      say(true, "Closed " + repo + crew + (j.autoPaused ? " \u00b7 auto paused" : ""));
-    } catch (err) { say(false, "Not closed " + repo + " \u00b7 " + err.message); }
+      const crew = j.stoppedWorkers.length ? " \u00b7 stopped " + workers(j.stoppedWorkers.length) : j.keptWorkers.length ? " \u00b7 " + workers(j.keptWorkers.length) + tr(" still running") : "";
+      say(true, tr("Closed ") + repo + crew + (j.autoPaused ? tr(" · auto paused") : ""));
+    } catch (err) { say(false, tr("Not closed ") + repo + " \u00b7 " + err.message); }
     finally { setBusy(null); }
   };
   createEffect(opening, (w) => {
@@ -219,7 +220,7 @@ export function Sidebar(props) {
 
   const Row = (p) => {
     const r = () => rowLabel(p.x.t, { threads: byId(), orchs: orchIds() }), id = () => p.x.t.address;
-    const bare = () => r().label === "Session";
+    const bare = () => r().label === tr("Session");
     const left = () => (p.base ? "12px" : "var(--row-x)"), deep = () => Math.max(0, Math.min(p.x.depth, 3) - p.base) * 12 + "px";
     return (
       <button type="button" data-terminal={id()} data-depth={p.x.depth} data-role={r().role} title={r().tip} aria-current={here(id())}
@@ -233,7 +234,7 @@ export function Sidebar(props) {
     );
   };
   const Rows = (p) => <For each={p.rows} keyed={(x) => x.t.address}>{(x) => <Row x={x()} repo={p.repo} base={p.base} />}</For>;
-  const Inside = (p) => <Bang n={p.shut ? waiting(p.rows) : 0} title="Blocked inside" />;
+  const Inside = (p) => <Bang n={p.shut ? waiting(p.rows) : 0} title={tr("Blocked inside")} />;
 
   const Orch = (p) => {
     const id = () => p.o.id, active = () => tree.orchRow() === id(), key = () => foldKey.orch(id()), shut = () => tree.isShut(key());
@@ -249,14 +250,14 @@ export function Sidebar(props) {
       if (byKey) row?.querySelector(".srow-main")?.focus({ preventScroll: true, focusVisible: false });
       const name = text?.replace(/\s+/g, " ").trim();
       if (text === null || name === (p.o.name ?? "")) return;
-      try { await renameOrch(id(), name); } catch (err) { if (row?.isConnected && !edit()) rename(name, "Not saved · " + err.message); }
+      try { await renameOrch(id(), name); } catch (err) { if (row?.isConnected && !edit()) rename(name, tr("Not saved · ") + err.message); }
     };
     return (
       <div class="flex min-w-0 flex-col gap-px">
         <div ref={(el) => (row = el)} data-orch-row={id()} class={cn("srow srow-split group/orch", on(id()) && "on")}>
           <Show when={p.o.workers.length}>
-            <button type="button" class="srow-chev" data-fold={key()} aria-expanded={shut() ? "false" : "true"} title={shut() ? "Show workers" : "Hide workers"} onClick={() => tree.toggleFold(key())}
-              aria-label={(shut() ? "Show " : "Hide ") + p.o.workers.length + " workers" + (shut() && waiting(p.o.workers) ? ", " + waiting(p.o.workers) + " blocked inside" : "")}>
+            <button type="button" class="srow-chev" data-fold={key()} aria-expanded={shut() ? "false" : "true"} title={shut() ? tr("Show workers") : tr("Hide workers")} onClick={() => tree.toggleFold(key())}
+              aria-label={(shut() ? tr("Show ") : tr("Hide ")) + p.o.workers.length + " workers" + (shut() && waiting(p.o.workers) ? tr(", ") + waiting(p.o.workers) + tr(" blocked inside") : "")}>
               <ChevronRight class={cn("chev", !shut() && "open")} />
             </button>
           </Show>
@@ -264,7 +265,7 @@ export function Sidebar(props) {
             <div class={cn(main(), "cursor-text")}>
               <Dot led={led()} />
               <span data-row-label class={cn("tag", p.o.name && "font-medium text-ink-3")}>LEAD</span>
-              <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={"Default (" + engine() + ")"} onEnd={save} />
+              <NameField text={edit()?.text ?? ""} error={edit()?.error} hint={tr("Default (") + engine() + ")"} onEnd={save} />
             </div>
           }>
             <button type="button" class={main()} aria-current={here(id())} title={p.o.local ? undefined : rowLabel(p.o.t, { orchs: orchIds(), name: p.o.name }).tip}
@@ -281,7 +282,7 @@ export function Sidebar(props) {
               <Bang n={!p.o.local && led() === "blocked" ? 1 : 0} />
             </button>
             <Show when={!p.o.local}>
-              <button type="button" data-rename-orch aria-label={"Rename Lead " + (p.o.name ?? engine())} title="Rename" onClick={() => rename()}
+              <button type="button" data-rename-orch aria-label={tr("Rename Lead ") + (p.o.name ?? engine())} title={tr("Rename")} onClick={() => rename()}
                 class={cn("flex h-full w-0 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-ink-4 opacity-0 outline-none transition-[opacity,color] duration-150 group-hover/orch:w-6 group-hover/orch:opacity-100 hover:text-ink focus-visible:w-6 focus-visible:text-ink focus-visible:opacity-100",
                   active() && "[@media(hover:none)]:w-9 [@media(hover:none)]:opacity-100")}>
                 <Pencil class="size-3" />
@@ -304,8 +305,8 @@ export function Sidebar(props) {
       <div data-folder={p.r} class="branch mb-1.5">
         <For each={leads()} keyed={(o) => o.id}>{(o) => <Orch o={o()} repo={p.r} />}</For>
         <Rows rows={p.s.sessions} repo={p.r} base={0} />
-        <Show when={away().length}><p data-away class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"} under a Lead in {away().join(", ")}</p></Show>
-        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">No live agents</p></Show>
+        <Show when={away().length}><p data-away class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{p.s.away.length} {p.s.away.length === 1 ? "worker" : "workers"}{" "}{tr("under a Lead in")}{" "}{away().join(tr(", "))}</p></Show>
+        <Show when={!leads().length && !p.s.sessions.length && !away().length}><p class="pr-3 pl-[var(--row-x)] py-1.5 text-[12px] leading-relaxed text-ink-3">{tr("No live agents")}</p></Show>
       </div>
     );
   };
@@ -318,7 +319,7 @@ export function Sidebar(props) {
     return (
       <>
         <div data-space-row={p.r} class={cn("srow srow-space group/space h-8 text-[13.5px] max-lg:h-11", scoped() && "scoped font-[640] text-ink")}>
-          <button type="button" data-space-fold={p.r} class="srow-chev" aria-expanded={open() ? "true" : "false"} aria-label={(open() ? "Fold " : "Unfold ") + p.r} title={open() ? "Fold workspace" : "Unfold workspace"} onClick={() => tree.toggleSpace(p.r)}>
+          <button type="button" data-space-fold={p.r} class="srow-chev" aria-expanded={open() ? "true" : "false"} aria-label={(open() ? tr("Fold ") : tr("Unfold ")) + p.r} title={open() ? tr("Fold workspace") : tr("Unfold workspace")} onClick={() => tree.toggleSpace(p.r)}>
             <ChevronRight class={cn("chev", open() && "open")} />
           </button>
           <button type="button" data-space={p.r} data-scope={scoped() ? "true" : undefined} aria-current={scoped() ? "location" : undefined} class="srow-name" onClick={() => tree.scope(p.r)}>
@@ -329,7 +330,7 @@ export function Sidebar(props) {
             <Bang n={needs().get(p.r)?.size ?? 0} />
           </button>
           <Show when={known().get(p.r)?.active}>
-            <button type="button" data-close-space={p.r} aria-label={"Close " + p.r} aria-haspopup="dialog" title="Close workspace" disabled={busy() === p.r}
+            <button type="button" data-close-space={p.r} aria-label={tr("Close ") + p.r} aria-haspopup="dialog" title={tr("Close workspace")} disabled={busy() === p.r}
               onClick={() => setAsking(known().get(p.r))} class={cn(PEEK, "group-hover/space:w-7 group-hover/space:opacity-100 disabled:opacity-40")}>
               <X class="size-3.5" />
             </button>
@@ -342,11 +343,11 @@ export function Sidebar(props) {
   const Running = (p) => <Show when={p.n > 0}><span class="m inline-flex items-center gap-1.5 font-normal tabular-nums" title={p.n + " running"}><span class={cn("dot", LED_COLOR.working)} />{p.n}</span></Show>;
 
   return (
-    <aside aria-label="Projects and live terminals" class={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", props.class)}>
+    <aside aria-label={tr("Projects and live terminals")} class={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", props.class)}>
       <Show when={props.brand !== false}>
         <Brand class="mb-1.5 max-lg:h-10">
-          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label={"Lead mode" + (buried() ? ", " + buried() + " blocked in hidden workspaces" : "")} title={buried() ? buried() + " blocked in hidden workspaces · Show all" : tree.orchMode() ? "Show all workspaces" : "Only Leads and their workers"} class="ml-auto max-lg:h-10">Lead<Bang n={buried()} title="Blocked in a hidden workspace" /></Toggle>
-          <Show when={props.onCollapse}><button type="button" class="icon-btn size-7" onClick={() => props.onCollapse()} aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><PanelLeftClose /></button></Show>
+          <Toggle on={tree.orchMode()} onToggle={tree.toggleOrchMode} aria-label={tr("Lead mode") + (buried() ? tr(", ") + buried() + tr(" blocked in hidden workspaces") : "")} title={buried() ? buried() + tr(" blocked in hidden workspaces · Show all") : tree.orchMode() ? tr("Show all workspaces") : tr("Only Leads and their workers")} class="ml-auto max-lg:h-10">{tr("Lead")}<Bang n={buried()} title={tr("Blocked in a hidden workspace")} /></Toggle>
+          <Show when={props.onCollapse}><button type="button" class="icon-btn size-7" onClick={() => props.onCollapse()} aria-label={tr("Collapse sidebar")} aria-expanded="true" title={tr("Collapse sidebar")}><PanelLeftClose /></button></Show>
         </Brand>
       </Show>
       <ScrollArea class="min-h-0 flex-1">
@@ -354,20 +355,20 @@ export function Sidebar(props) {
           <button type="button" data-space="*" data-scope={props.repo ? undefined : "true"} aria-current={here("*")} onClick={() => tree.scope("")}
             class={cn("srow h-8 text-[13.5px] max-lg:h-11", !props.repo && "font-[560] text-ink", on("*") && "on")}>
             <Layers class="size-3.5 shrink-0 text-ink-3" />
-            <span class="min-w-0 flex-1 truncate">All Workspaces</span>
+            <span class="min-w-0 flex-1 truncate">{tr("All Workspaces")}</span>
             <Running n={tree.terms().filter((t) => !isShell(t) && termLed(t) === "working").length} />
             <Bang n={countNeeds(needs())} />
           </button>
           <div class="side-h mt-3">
-            <span class="min-w-0 flex-1 truncate">Workspaces</span>
-            <Show when={!tree.orchMode()}><Toggle on={tree.shells()} onToggle={tree.toggleShells} class="max-lg:py-2">Show shell{hidden() ? " " + hidden() : ""}</Toggle></Show>
-            <button type="button" data-workspace-add class="icon-btn size-6 max-lg:size-10" aria-label="Open workspace" aria-haspopup="dialog" title="Open workspace" onClick={() => setAdding(true)}><Plus class="size-3.5" /></button>
+            <span class="min-w-0 flex-1 truncate">{tr("Workspaces")}</span>
+            <Show when={!tree.orchMode()}><Toggle on={tree.shells()} onToggle={tree.toggleShells} class="max-lg:py-2">{tr("Show shell")}{hidden() ? " " + hidden() : ""}</Toggle></Show>
+            <button type="button" data-workspace-add class="icon-btn size-6 max-lg:size-10" aria-label={tr("Open workspace")} aria-haspopup="dialog" title={tr("Open workspace")} onClick={() => setAdding(true)}><Plus class="size-3.5" /></button>
           </div>
           <For each={tree.repos()}>{(r) => <Space r={r} />}</For>
           <Show when={tree.noOrch()}>
             <div data-no-orch class="flex min-w-0 flex-col items-start px-3 py-1.5">
-              <p class="text-[12px] leading-relaxed text-ink-3">No live Lead</p>
-              <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>Show all workspaces</button>
+              <p class="text-[12px] leading-relaxed text-ink-3">{tr("No live Lead")}</p>
+              <button type="button" class="ghost -ml-2" onClick={() => tree.toggleOrchMode()}>{tr("Show all workspaces")}</button>
             </div>
           </Show>
         </div>
@@ -378,14 +379,14 @@ export function Sidebar(props) {
       <div class="flex h-10 shrink-0 items-center gap-2 px-2 max-lg:h-12">
         <SyncState data={props.scoped} error={props.error} />
         <Show when={props.onSettings}>
-          <button type="button" data-settings-open class="icon-btn ml-auto max-lg:size-10" onClick={() => props.onSettings()} aria-label="Settings" title="Settings \u00b7 Lead, Worker and Autonomous fleet"><Settings /></button>
+          <button type="button" data-settings-open class="icon-btn ml-auto max-lg:size-10" onClick={() => props.onSettings()} aria-label={tr("Settings")} title={tr("Settings")}><Settings /></button>
         </Show>
       </div>
     </aside>
   );
 }
 
-const STEP_LABEL = { evidence: "Evidence", progress: "Progress" }, OBSERVED = { observe_ok: "Observed ok", observe_drift: "Observed drift" };
+const STEP_LABEL = { evidence: tr("Evidence"), progress: tr("Progress") }, OBSERVED = { observe_ok: tr("Observed ok"), observe_drift: tr("Observed drift") };
 const TL_DOT = { blocked: "red", evidence: "ink", decision: "ink", reply: "ink" };
 
 const Top = (props) => (
@@ -424,7 +425,7 @@ function Step(props) {
           <div class="mt-1.5 w-fit max-w-[88%] min-w-0 rounded-[18px_18px_18px_6px] bg-bubble px-3.5 py-2 text-[13.5px] leading-relaxed break-words text-ink"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm" /></div>
         </Match>
         <Match when={e().kind === "blocked"}>
-          <Top e={e()} act={props.act} action={props.open ? "Waiting on you · " + blockedTag(e().blocked_kind) : "Answered"} />
+          <Top e={e()} act={props.act} action={props.open ? tr("Waiting on you · ") + tr(blockedTag(e().blocked_kind)) : tr("Answered")} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
           <Show when={props.open && options().length}>
             <DecisionOptions choices={options()} disabled={props.act.busy} pick={pick} class="mt-1" />
@@ -432,11 +433,11 @@ function Step(props) {
           </Show>
         </Match>
         <Match when={e().kind === "decision" || e().kind === "reply"}>
-          <Top e={e()} act={props.act} action={e().kind === "reply" ? "Reply" : e().role === "orchestrator" ? "Lead decision" : "Decision"} />
+          <Top e={e()} act={props.act} action={e().kind === "reply" ? tr("Reply") : e().role === "orchestrator" ? tr("Lead decision") : tr("Decision")} />
           <div class="tl-txt"><Body e={e()} shown={e().body ?? ""} act={props.act} mdClass="md-sm text-ink-2" /></div>
         </Match>
         <Match when={OBSERVED[e().kind]}>
-          <Top e={e()} act={props.act} action={props.open ? "Waiting on you · " + blockedTag(props.th.blocked_kind) : OBSERVED[e().kind]} />
+          <Top e={e()} act={props.act} action={props.open ? tr("Waiting on you · ") + tr(blockedTag(props.th.blocked_kind)) : OBSERVED[e().kind]} />
           <div class="tl-txt"><Body e={e()} shown={eventBodyText(e())} act={props.act} mdClass="md-sm text-ink-2" /></div>
         </Match>
         <Match when={STEP_LABEL[e().kind]}>
@@ -477,18 +478,18 @@ export function WorkerView(props) {
   const name = () => term().name || (offline() && th()?.thread) || props.id;
 
   return (
-    <section aria-label="Worker view" data-worker={props.id} class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <section aria-label={tr("Worker view")} data-worker={props.id} class="flex min-h-0 min-w-0 flex-1 flex-col">
       <div class="flex h-13 shrink-0 items-center gap-2 px-3 lg:px-4">
         {props.lead}
-        <button type="button" onClick={() => props.onBack()} aria-label="Back to Chat" class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />Chat</button>
+        <button type="button" onClick={() => props.onBack()} aria-label={tr("Back to Chat")} class="ghost -ml-1 h-8 text-[12.5px] max-lg:h-10"><ArrowLeft />{tr("Chat")}</button>
         <span aria-hidden="true" class="shrink-0 text-ink-4 max-sm:hidden">/</span>
         <div class="flex min-w-0 flex-1 items-center gap-2" title={term().cwd ? name() + " · " + term().cwd : name()}>
           <span class="shrink-0 font-mono text-[12px] text-ink-2">@{props.id}</span>
           <span class="min-w-0 truncate text-[13px] text-ink-3">{name()}</span>
           <Show when={term().agent}><span class="hidden shrink-0 text-[12px] text-ink-3 sm:inline">· {agentOf(term().agent)}</span></Show>
         </div>
-        <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-[560] text-ink-2"><Dot led={st().tone} />{st().label}</span>
-        <Show when={!offline()}><button type="button" onClick={() => props.act.term(props.id)} class="ghost h-8 max-lg:h-10"><SquareTerminal />Terminal</button></Show>
+        <span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[12px] font-[560] text-ink-2"><Dot led={st().tone} />{tr(st().label)}</span>
+        <Show when={!offline()}><button type="button" onClick={() => props.act.term(props.id)} class="ghost h-8 max-lg:h-10"><SquareTerminal />{tr("Terminal")}</button></Show>
       </div>
 
       <ScrollArea ref={(el) => (view = el)} class="fade-y min-h-0 flex-1">
@@ -497,19 +498,19 @@ export function WorkerView(props) {
             <Show when={!reading()} fallback={<Waiting />}>
             <div data-process class="flex min-w-0 flex-col gap-4">
               <div class="flex min-w-0 flex-col gap-1.5">
-                <div class="kick"><Dot led={st().tone} /><b>{live()?.state ?? "offline"}</b><span class="sep">·</span><span>Process</span></div>
+                <div class="kick"><Dot led={st().tone} /><b>{live()?.state ?? "offline"}</b><span class="sep">·</span><span>{tr("Process")}</span></div>
                 <h2 class="min-w-0 truncate text-[18px] leading-snug font-[640] tracking-[-0.01em] text-ink">{term().name || term().address}</h2>
               </div>
               <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 rounded-xl bg-fill px-4 py-3.5 text-[13px]">
                 <For each={procRows()}>{([k, v]) => <><dt class="font-mono text-[12px] leading-5 text-ink-3">{k}</dt><dd class="min-w-0 truncate font-mono text-[12px] leading-5 text-ink" title={String(v)}>{String(v)}</dd></>}</For>
               </dl>
-              <p class="text-[12.5px] leading-relaxed text-ink-3">Runs on its own in Herdr Core, not bound to a Loomr thread. The box below types straight into its terminal; open Terminal for the raw screen.</p>
-              <Show when={!offline()}><button type="button" class="btn-soft w-fit" onClick={() => props.act.term(term().address)}><SquareTerminal />Terminal</button></Show>
+              <p class="text-[12.5px] leading-relaxed text-ink-3">{tr("Runs on its own in Herdr Core, not bound to a Loomr thread. The box below types straight into its terminal; open Terminal for the raw screen.")}</p>
+              <Show when={!offline()}><button type="button" class="btn-soft w-fit" onClick={() => props.act.term(term().address)}><SquareTerminal />{tr("Terminal")}</button></Show>
             </div>
             </Show>
           }>
             <div data-goal class="flex min-w-0 flex-col gap-2">
-              <div class="kick mb-0"><Show when={goal().mark} fallback={<span data-thread-state={goal().label} class={cn("dot", LED_COLOR[goal().tone])} />}><VerifiedMark mark={goal().mark} title={goal().label} status={goal().label} /></Show><b>Goal</b><span class="sep">·</span><span>{goal().label}</span></div>
+              <div class="kick mb-0"><Show when={goal().mark} fallback={<span data-thread-state={goal().label} class={cn("dot", LED_COLOR[goal().tone])} />}><VerifiedMark mark={goal().mark} title={goal().label} status={goal().label} /></Show><b>{tr("Goal")}</b><span class="sep">·</span><span>{goal().label}</span></div>
               <h2 class="text-[18px] leading-snug font-[640] tracking-[-0.01em] text-ink break-words [overflow-wrap:anywhere]">{th().title ?? th().thread}</h2>
               <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
                 <span class="font-mono text-ink-2">{th().thread}</span><span class="text-ink-4">·</span><span>#{th().repo}</span>
@@ -519,10 +520,10 @@ export function WorkerView(props) {
               <Show when={intent()?.body}><div class="mt-1.5 min-w-0 text-ink-2"><Body e={intent()} shown={intent().body} act={props.act} mdClass="md-sm" /></div></Show>
             </div>
             <section class="flex min-w-0 flex-col gap-3">
-              <div class="text-[12px] font-[560] text-ink-3">Timeline</div>
+              <div class="text-[12px] font-[560] text-ink-3">{tr("Timeline")}</div>
               <Show when={reading()}><Waiting /></Show>
-              <Show when={record()?.error}><p class="text-[12.5px] break-words text-ink-3">Could not read the events · {record().error}</p></Show>
-              <ol aria-label="Timeline" class="tl">
+              <Show when={record()?.error}><p class="text-[12.5px] break-words text-ink-3">{tr("Could not read the events ·")}{" "}{record().error}</p></Show>
+              <ol aria-label={tr("Timeline")} class="tl">
                 <For each={events().filter((e) => e !== intent())} keyed={(e) => e.id}>{(e) => <Step e={e()} th={th()} open={e() === open()} act={props.act} />}</For>
               </ol>
             </section>
@@ -532,8 +533,8 @@ export function WorkerView(props) {
 
       <div class="shrink-0 px-3 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:px-8 lg:pb-[18px]">
         <div class="mx-auto w-full max-w-[720px]">
-          <Show when={!offline()} fallback={<p data-offline-note class="py-2 text-center text-[12.5px] text-ink-3">@{props.id} is no longer live · read-only record</p>}>
-            <Composer label={"Message " + name()} placeholder={th() ? "Reply to " + th().thread + " · sent to the terminal and logged" : "Send to terminal " + props.id}
+          <Show when={!offline()} fallback={<p data-offline-note class="py-2 text-center text-[12.5px] text-ink-3">@{props.id}{" "}{tr("is no longer live · read-only record")}</p>}>
+            <Composer label={tr("Message ") + name()} placeholder={th() ? tr("Reply to ") + th().thread + tr(" · sent to the terminal and logged") : tr("Send to terminal ") + props.id}
               onSend={(text) => (th() ? props.act.send(th().thread, text) : props.act.sendTerm(props.id, text))} />
           </Show>
         </div>

@@ -1,6 +1,7 @@
-import { exec, hc, home, appHome, window, readTextFile, writeTextFile } from "herdr";
+import { exec, hc, home, appHome, window, shared, setShared, readTextFile, writeTextFile } from "herdr";
 import { agyLost, findAgyLog, recoverAgyLog } from "./core/agylog.js";
 import { bare } from "./core/herd.js";
+import { tr } from "./core/i18n.js";
 
 export const PROTOCOL = 1;
 export const sidecarPath = () => `${appHome()}/flockbook/bin/flockbook-modfeed`;
@@ -22,25 +23,34 @@ export function parseAnswer(stdout) {
 export async function call(cmd, args = []) {
   const argv = [cmd, ...args, "--home", appHome()];
   let r;
-  try { r = await exec(sidecarPath(), argv); }
-  catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: `The Flockbook sidecar could not start (${e}).` } }; }
+  try { r = await exec(sidecarPath(), argv, { timeout: 20_000 }); }
+  catch (e) { return { header: null, end: null, lines: [], error: { code: "no-sidecar", message: tr("The Flockbook sidecar could not start ({0}).", e) } }; }
   const a = parseAnswer(r && r.stdout);
   if (!a.header || !a.end) {
     const why = (r && (r.stderr || "").trim()) || `exit ${r ? r.code : "?"}`;
-    a.error = a.error || { code: r && r.code === 127 ? "no-sidecar" : "sidecar", message: `The Flockbook sidecar did not answer: ${why}` };
+    a.error = a.error || { code: r && r.code === 127 ? "no-sidecar" : "sidecar", message: tr("The Flockbook sidecar did not answer: {0}", why) };
     return a;
   }
   if (a.header.protocol !== PROTOCOL) {
-    a.error = { code: "protocol", message: `The sidecar speaks protocol ${a.header.protocol}; this mod needs ${PROTOCOL}. Update both together.` };
+    a.error = { code: "protocol", message: tr("The sidecar speaks protocol {0}; this mod needs {1}. Update both together.", a.header.protocol, PROTOCOL) };
   }
   return a;
 }
 
-let known = null;
+const KEY_COMMANDS = "loomr.helper.commands";
+let known = null, asking = null;
+async function askCommands() {
+  const r = await call("version");
+  if (r.error) return;
+  known = new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
+  if (window()?.platform === "windows" && JSON.stringify(shared(KEY_COMMANDS) ?? null) !== JSON.stringify([...known])) setShared(KEY_COMMANDS, [...known]);
+}
 export async function hasCommand(name) {
   if (!known) {
-    const r = await call("version");
-    if (!r.error) known = new Set(r.lines.find((l) => l.type === "version")?.commands ?? []);
+    const kept = window()?.platform === "windows" ? shared(KEY_COMMANDS) : null;
+    asking ??= askCommands().finally(() => { asking = null; });
+    if (Array.isArray(kept) && kept.length) return kept.includes(name);
+    await asking;
   }
   return Boolean(known?.has(name));
 }
@@ -88,10 +98,10 @@ export async function picture(log, pic, box = null) {
 }
 export async function openPicture(log, pic, run = exec, platform = window()?.platform) {
   const l = await picture(log, pic, null);
-  if (l?.ok !== true || typeof l.path !== "string" || !l.path.startsWith("/")) return { why: l?.why || "The picture could not be opened." };
+  if (l?.ok !== true || typeof l.path !== "string" || !l.path.startsWith("/")) return { why: l?.why || tr("The picture could not be opened.") };
   let r = null;
   try { r = await run(platform === "macos" ? "open" : "xdg-open", [l.path]); } catch { r = null; }
-  if (!r || r.code !== 0) return { why: platform === "macos" ? "No app opened the picture." : "No app opened the picture (xdg-open)." };
+  if (!r || r.code !== 0) return { why: platform === "macos" ? tr("No app opened the picture.") : tr("No app opened the picture (xdg-open).") };
   return { path: l.path };
 }
 export const status = (terminal) => call("status", ["--terminal", terminal, "--cache", cachePath()]);
@@ -116,7 +126,7 @@ export async function send(terminal, text, files = [], seen = null) {
   if (!seen?.path || a.error || a.lines.find((l) => l.type === "done")?.result !== "changed" || !(await unplaced(terminal))) return a;
   const found = await findAgyLog(local(terminal));
   if (!found) return a;
-  if (found.path !== seen.path) return { ...a, lines: a.lines.map((l) => (l.type === "done" ? { ...l, message: NEW_CONVERSATION } : l)) };
+  if (found.path !== seen.path) return { ...a, lines: a.lines.map((l) => (l.type === "done" ? { ...l, message: tr(NEW_CONVERSATION) } : l)) };
   return post(null);
 }
 

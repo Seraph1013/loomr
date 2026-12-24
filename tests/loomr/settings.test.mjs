@@ -41,7 +41,7 @@ const nodes = (el) => { const all = []; (function walk(n) { if (!n || typeof n !
 
 test("no config.json: every setting is its default, and nothing is written", async () => {
   await loadConfig();
-  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask" });
+  assert.deepEqual(DEFAULTS, { orchestrator_mode: true, text_size: "default", status_row: "show", remote_helper: "ask", language: "auto" });
   for (const [k, v] of Object.entries(DEFAULTS)) assert.equal(setting(k), v, k);
   assert.equal(configBad(), false);
   assert.equal(log.writes.length, 0, "opening Flockbook never creates the file");
@@ -70,7 +70,7 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
 test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in config.json", async () => {
   file = JSON.stringify({ mine: 1 });
   await loadConfig();
-  assert.equal(SECTIONS[0].parts[0][1][0], "orchestrator_mode");
+  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
   assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);
@@ -139,9 +139,9 @@ test("settings layout: one column (title and round close, sections, footer note)
   assert.equal(textOf(head), "Loomr Settings");
   const x = byId(head, "settings-close")._a;
   assert.deepEqual([x.size, x.rounded], [28, 14], "a round close button");
-  assert.equal(textOf(byId(el, "settings-foot")), `Saved in ${CONFIG}. Changes apply at once.`);
+  assert.equal(textOf(byId(el, "settings-foot")), "Saved by itself. Changes apply at once.");
   for (const n of nodes(el).filter((n) => /^set-(orchestrator_mode|text_size|status_row|remote_helper)-/.test(n._a?.id ?? ""))) assert.deepEqual([n._a.h, n._a.rounded], [26, 13], n._a.id);
-  assert.equal(nodes(el).filter((n) => n._a?.rounded === 15 && n._a.p === 2).length, 4, "each choice group is a pill around its pills");
+  assert.equal(nodes(el).filter((n) => n._a?.rounded === 15 && n._a.p === 2).length, 5, "each choice group is a pill around its pills");
   const pane = byId(el, "settings-root");
   assert.ok(byId(pane, "set-orchestrator_mode") && byId(pane, "set-text_size") && byId(pane, "set-status_row") && byId(pane, "set-remote_helper"));
   for (const h of ["CHAT", "OTHER MACHINES"]) assert.ok(nodes(pane).some((n) => n.kids?.[0] === h), `heading ${h}`);

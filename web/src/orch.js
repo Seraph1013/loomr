@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { postByline, ROLE_NAME } from "../../core/view.js";
 import { quoted } from "../../core/herd.js";
 
@@ -5,7 +6,7 @@ export const ORCH_POLL_MS = 2000, ORCH_LIST_MS = 15000, ORCH_FEED_LIMIT = 80, PE
 const SHORT = { "claude-code": "claude", antigravity: "agy" };
 export const orchAgent = (a) => SHORT[a] ?? (a || "?");
 export const orchLabel = (o) => o.terminal + " · " + orchAgent(o.agent);
-export const orchKind = (o) => (o?.orch ? "Lead" : "Session");
+export const orchKind = (o) => (o?.orch ? tr("Lead") : tr("Session"));
 export const repeatTags = (list, label) => {
   const same = new Map(), out = {};
   for (const o of list) { const l = label(o); same.set(l, [...(same.get(l) ?? []), o.terminal]); }
@@ -15,7 +16,7 @@ export const repeatTags = (list, label) => {
 export const orchNames = (list = []) => {
   const own = (o) => o.custom_name || (o.name !== o.terminal && o.name);
   const base = (o) => (o.orch && o.custom_name ? orchKind(o) + " " + o.custom_name : !o.orch && own(o) ? own(o) : orchKind(o) + " · " + orchAgent(o.agent));
-  const tags = repeatTags(list, (o) => (o.orch ? "Lead " + (o.custom_name || orchAgent(o.agent)) : base(o)));
+  const tags = repeatTags(list, (o) => (o.orch ? tr("Lead ") + (o.custom_name || orchAgent(o.agent)) : base(o)));
   return Object.fromEntries(list.map((o) => [o.terminal, base(o) + (tags[o.terminal] ? " " + tags[o.terminal] : "")]));
 };
 export const sharedKind = (list = []) => (new Set(list.map(orchKind)).size === 1 ? orchKind(list[0]) : null);
@@ -29,11 +30,11 @@ export const pickOrch = (list, ...want) => want.find((w) => w && list.some((o) =
 export const chatMode = (orch) => (!orch.repo ? "local" : !orch.loaded ? "loading" : orch.list.length ? "herdr" : "local");
 
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
-export const quietText = (q) => [q.notes && plural(q.notes, "note"), (q.tools || !q.notes) && plural(q.tools || 0, "quiet tool call")].filter(Boolean).join(" · ");
+export const quietText = (q) => [q.notes && plural(q.notes, "note"), (q.tools || !q.notes) && plural(q.tools || 0, tr("quiet tool call"))].filter(Boolean).join(" · ");
 export const quietDetail = (q) => [
-  q.tools ? plural(q.tools, "tool call") + " (read, edit, shell…) done without a reply" : null,
-  q.notes ? plural(q.notes, "collaboration note") + " from <loomr> / <hc> (worker evidence, idle nudges)" : null,
-  plural(q.count ?? 0, "folded row"),
+  q.tools ? plural(q.tools, "tool call") + tr(" (read, edit, shell…) done without a reply") : null,
+  q.notes ? plural(q.notes, tr("collaboration note")) + tr(" from <loomr> / <hc> (worker evidence, idle nudges)") : null,
+  plural(q.count ?? 0, tr("folded row")),
 ].filter(Boolean);
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -61,7 +62,7 @@ export const pendingOf = (rows, text, now = Date.now(), files = []) => {
     ...(files.length ? { files: files.map((f) => ({ path: f.path, url: f.url })), before: allUserIds(rows) } : { before: userIds(rows, kept) }) };
 };
 export const settled = (p, rows) => (p.files?.length ? allUserIds(rows) : userIds(rows, p.text)).some((id) => !p.before.includes(id));
-export const NO_ECHO = "No echo in the agent's chat after " + PENDING_TTL_MS / 60_000 + " min. Look at its terminal before you retry";
+export const NO_ECHO = tr("No echo in the agent's chat after ") + PENDING_TTL_MS / 60_000 + tr(" min. Look at its terminal before you retry");
 export const prunePending = (pending, rows, now = Date.now()) => {
   let changed = false;
   const out = [];
@@ -78,11 +79,11 @@ export const composing = (e) => Boolean(e?.isComposing || e?.keyCode === 229);
 
 export const UPLOAD_MAX = 10 * 1024 * 1024, ATTACH_MAX = 10, PICS_SHOWN = 6;
 export const IMAGE_MIME = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-export const attachError = (f) => (!IMAGE_MIME.includes(f?.type) ? "Only PNG, JPEG, WebP or GIF" : !(f.size > 0) ? "Empty file" : f.size > UPLOAD_MAX ? "Over 10 MB" : null);
+export const attachError = (f) => (!IMAGE_MIME.includes(f?.type) ? tr("Only PNG, JPEG, WebP or GIF") : !(f.size > 0) ? tr("Empty file") : f.size > UPLOAD_MAX ? tr("Over 10 MB") : null);
 export const picsOf = (row) => (Array.isArray(row?.pics) ? row.pics : []).filter((p) => p && typeof p.url === "string" && p.url.startsWith("/api/orch/pic?"));
 export const imageCount = (row) => Math.max(Number(row?.images) || 0, Array.isArray(row?.pics) ? row.pics.length : 0);
-export const imagesLabel = (n) => (n === 1 ? "1 image" : n + " images");
+export const imagesLabel = (n) => (n === 1 ? tr("1 image") : n + " images");
 export const withoutPaths = (text, paths) => paths.reduce((t, p) => t.split(quoted(p)).join(" ").split(p).join(" "), String(text ?? "")).replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").trim();
 
 export const orchStale = (orch, shown) => Boolean(orch.error && shown > 0);
-export const orchNote = (orch, shown) => orch.note || (orch.error && !(shown > 0) ? "Herdr feed unavailable · " + orch.error : "");
+export const orchNote = (orch, shown) => orch.note || (orch.error && !(shown > 0) ? tr("Herdr feed unavailable · ") + orch.error : "");

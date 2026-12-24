@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { AGENT_CHANGED } from "../../core/herd.js";
 
 export const isCardRow = (r) => r?.k === "question" || r?.k === "perm";
@@ -48,16 +49,16 @@ export function doneNote(out) {
   if (!out || out.sent) return "";
   const m = typeof out.message === "string" ? out.message : "";
   if (out.result === "changed" && /another agent/i.test(m)) return /some keys may already be in/i.test(m) ? m : AGENT_CHANGED;
-  if (out.result === "changed") return m || "It changed on screen. Here is what it shows now.";
-  if (out.result === "blocked") return m || "The terminal could not take this answer. Answer in the terminal.";
-  return m || "The keys did not go out" + (out.result ? " (" + out.result + ")" : "") + ".";
+  if (out.result === "changed") return m || tr("It changed on screen. Here is what it shows now.");
+  if (out.result === "blocked") return m || tr("The terminal could not take this answer. Answer in the terminal.");
+  return m || tr("The keys did not go out") + (out.result ? " (" + out.result + ")" : "") + ".";
 }
 
 export function questionSummary(row) {
   const q = row?.question ?? {}, answers = Array.isArray(q.answers) ? q.answers : [];
-  return (q.questions ?? []).map((x, i) => ({ text: String(x?.text || x?.header || "Question " + (i + 1)), answer: String(answers[i] ?? "").trim() }));
+  return (q.questions ?? []).map((x, i) => ({ text: String(x?.text || x?.header || tr("Question ") + (i + 1)), answer: String(answers[i] ?? "").trim() }));
 }
 export function permLine(row) {
-  const p = row?.perm ?? {}, title = String(row?.text || p.title || p.tool || "a tool").trim(), cmd = String(p.command ?? "").trim();
+  const p = row?.perm ?? {}, title = String(row?.text || p.title || p.tool || tr("a tool")).trim(), cmd = String(p.command ?? "").trim();
   return { title, command: cmd && cmd !== title && cmd !== p.tool ? cmd : "" };
 }

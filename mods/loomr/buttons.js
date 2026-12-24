@@ -1,14 +1,19 @@
 import { svg } from "gpui-kit";
-import { run, openOverlay, setShared, shared, notify, spaces, window } from "herdr";
+import { run, openOverlay, notify, window } from "herdr";
+import { setShared, shared, spaces } from "./snap.js";
 import { div, h_flex } from "./ui.js";
 import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
 import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";
 import { showScreen, showSettings } from "./state.js";
 import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
+import { tr, nameOf } from "./core/i18n.js";
 
 export const KEY_FILL = "loomr.composer.fill";
-export const openNewTab = () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 });
+export function openNewLead(space = spaces().find((s) => s.active) ?? null) {
+  return openOverlay({ mod: "loomr", props: { view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, kind: "dialog", modal: true, width: 560, height: 0.86 });
+}
+export const openNewTab = (at = "pointer") => openOverlay({ mod: "new-menu", kind: "popup", at, width: 250, height: 512 });
 
 export const listed = (place, name) => custom().buttons[place].includes(name);
 export const spec = (name) => buttonOf(custom(), name);
@@ -22,6 +27,7 @@ function act(a) {
   if (a.run) return run(...a.run);
   if (a.overlay) return openOverlay({ ...a.overlay, props: { ...a.overlay.props, space: spaces().find((s) => s.active)?.id ?? null } });
   if (a.loomr === "new-tab") return openNewTab();
+  if (a.loomr === "new-lead") return openNewLead();
   if (a.loomr === "panel") return togglePanel();
   if (a.loomr === "chat") return showScreen("chat");
   if (a.loomr === "panes") return showScreen("tab");
@@ -32,14 +38,14 @@ export const terminalArgv = (line, platform) => (platform === "windows"
   ? ["powershell.exe", "-NoLogo", "-NoExit", "-Command", line]
   : ["/bin/sh", "-c", `${line}\nexec "\${SHELL:-/bin/sh}"`]);
 
-export async function press(name) {
+export async function press(name, at = null) {
   const b = spec(name);
-  if (b.act) return act(b.act);
+  if (b.act) return b.act.loomr === "new-tab" && at ? openNewTab(at) : act(b.act);
   if (b.fill) { showScreen("chat"); return setShared(KEY_FILL, { text: b.fill, at: Date.now() }); }
   if (!b.command) return null;
   const now = await freshConfig(), line = now?.mine[name]?.["运行命令"] ?? null;
   if (!line || line !== b.command || needsPerson(line)) {
-    return notify({ title: `没有运行「${name}」`, body: "定制文件刚改过或有错，改好并保存后再点一次。", level: "warning", timeout: 5000 });
+    return notify({ title: tr("Not run: \"{0}\"", name), body: tr("The custom file changed just now or has an error. Fix and save it, then click again."), level: "warning", timeout: 5000 });
   }
   const folder = spaces().find((s) => s.active)?.folder;
   return run("terminal.open", { argv: terminalArgv(line, window()?.platform), place: "tab", ...(folder ? { folder } : {}) });
@@ -49,11 +55,11 @@ hooks.press = press;
 const stop = (_e, cx) => cx.stop_propagation();
 export function round(t, name, { id = `my-${name}`, tip = null, onClick = null, size = 28, child = null } = {}) {
   const b = spec(name);
-  return div().id(id).tooltip(b.label ?? b.tip ?? tip ?? name).size(size).flex_none().flex().items_center().justify_center().rounded(size / 2)
+  return div().id(id).tooltip(b.label ?? b.tip ?? tip ?? nameOf(name)).size(size).flex_none().flex().items_center().justify_center().rounded(size / 2)
     .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
     .on_click((e, cx) => (onClick ? onClick(e, cx) : cx.spawn(() => press(name)))).child(child ?? svg(iconPath(b.icon)).size(15));
 }
-export const menuItem = (name) => ({ label: labelOf(name, name), act: "press", args: { name } });
+export const menuItem = (name) => ({ label: labelOf(name, nameOf(name)), act: "press", args: { name } });
 export function menuItems(place, own) {
   const names = custom().buttons[place], flat = own.filter(([, item]) => Boolean(item));
   const out = names.flatMap((n) => {
@@ -66,8 +72,8 @@ export function menuItems(place, own) {
 
 export function panelButton(t, waiting) {
   return h_flex().id("panel-open").h(28).px(10).gap(6).items_center().rounded(14).text_size(12.5).text_color(t.muted)
-    .tooltip(waiting ? `右栏里有 ${waiting} 件事等你决定` : "打开右栏").hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
-    .child(labelOf("右栏", "右栏")).when(waiting > 0, (el) => el.child(alertMark("panel", waiting, t, `${waiting} 件事等你决定`)));
+    .tooltip(waiting ? tr("{0} things in the panel wait for your decision", waiting) : tr("Open the panel")).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
+    .child(labelOf("右栏", tr("Panel"))).when(waiting > 0, (el) => el.child(alertMark("panel", waiting, t, tr("{0} things wait for your decision", waiting))));
 }
 
 export function errorNote(t, id) {
@@ -76,5 +82,5 @@ export function errorNote(t, id) {
   return h_flex().id(id).w_full().px(12).py(8).gap(8).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
     .text_size(12).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
     .child(div().size(7).mt(5).flex_none().rounded(4).bg(t.blocked))
-    .child(div().flex_1().min_w(0).whitespace_normal().child(`定制文件有 ${errors.length} 处错，正在用${usingNow()}。${errorShort(errors[0])}`));
+    .child(div().flex_1().min_w(0).whitespace_normal().child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow()) + " " + errorShort(errors[0])));
 }

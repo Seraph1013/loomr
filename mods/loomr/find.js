@@ -1,3 +1,5 @@
+import { tr } from "./core/i18n.js";
+
 export const LIMIT = 500;
 
 export function newFind(q, gen = 0) {
@@ -43,8 +45,8 @@ export function progress(s) {
 
 export function label(s) {
   if (!s.q) return { count: "", searching: "" };
-  const searching = s.more ? `Searching… ${Math.floor(progress(s) * 100)}%` : "";
-  if (!s.matches.length) return { count: s.more ? "" : s.error ? "Search failed" : "No results", searching };
+  const searching = s.more ? tr("Searching… {0}%", Math.floor(progress(s) * 100)) : "";
+  if (!s.matches.length) return { count: s.more ? "" : s.error ? tr("Search failed") : tr("No results"), searching };
   const total = `${s.matches.length}${s.capped ? "+" : ""}`;
   const n = s.more || s.capped ? s.cur + 1 : s.matches.length - s.cur;
   return { count: `${n} / ${total}`, searching };

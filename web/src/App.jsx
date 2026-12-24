@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { Check, FolderGit2, Layers, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, Sun, X } from "./icons.jsx";
 import { clip, isPending, quoteTextFor } from "../../core/view.js";
@@ -19,14 +20,14 @@ import { chatMode, withPending } from "./orch.js";
 
 const TABS = ["chat", "pending", "deliverables"];
 const DESK_TABS = ["pending", "deliverables", "outline"];
-const TAB_LABEL = { chat: "Chat", pending: "Inbox", deliverables: "Threads", outline: "Outline" };
+const TAB_LABEL = { chat: tr("Chat"), pending: tr("Inbox"), deliverables: tr("Threads"), outline: tr("Outline") };
 const ALL = "__all__";
 const ANSWER_HOLD_MS = 60_000;
 const BODIES_KEPT = 32;
 
 const ScopeSelect = (props) => (
-  <Select label="Project scope" value={props.feed.repo() || ALL} onChange={(v) => props.onPick(v === ALL ? "" : v)} mono={Boolean(props.feed.repo()) && props.label(props.feed.repo()) === props.feed.repo()}
-    options={[{ value: ALL, label: "All" }, ...(props.feed.data()?.repos ?? []).map((r) => ({ value: r.repo, label: props.label(r.repo), hint: r.blocked > 0 ? r.blocked : undefined }))]}
+  <Select label={tr("Project scope")} value={props.feed.repo() || ALL} onChange={(v) => props.onPick(v === ALL ? "" : v)} mono={Boolean(props.feed.repo()) && props.label(props.feed.repo()) === props.feed.repo()}
+    options={[{ value: ALL, label: tr("All") }, ...(props.feed.data()?.repos ?? []).map((r) => ({ value: r.repo, label: props.label(r.repo), hint: r.blocked > 0 ? r.blocked : undefined }))]}
     icon={<Show when={props.feed.repo()} fallback={<Layers class="size-3.5 shrink-0 text-ink-3" />}><FolderGit2 class="size-3.5 shrink-0 text-ink-3" /></Show>}
     class={cn("h-8 rounded-[10px] bg-transparent px-2.5 text-[12.5px] font-[560] text-ink-2 hover:bg-soft hover:text-ink", props.class)} />
 );
@@ -122,13 +123,13 @@ export default function App() {
 
   const notify = (ok, text) => setToast({ ok, text, at: Date.now() });
   const hold = (to, on) => setSending((s) => { const n = new Set(s); if (on) n.add(to); else n.delete(to); return n; });
-  const held = (to) => { if (!sending().has(to)) return false; notify(false, "Still sending the last message → " + to); return true; };
-  const failed = (to, err) => "Failed " + (err.step || "http") + " → " + to + " · " + err.message;
-  const unlogged = (err) => "Delivered → " + err.sent + " · not logged: " + err.message;
+  const held = (to) => { if (!sending().has(to)) return false; notify(false, tr("Still sending the last message → ") + to); return true; };
+  const failed = (to, err) => tr("Failed ") + (err.step || "http") + " → " + to + " · " + err.message;
+  const unlogged = (err) => tr("Delivered → ") + err.sent + tr(" · not logged: ") + err.message;
   async function deliver(to, post, body, done) {
     body.text = String(body.text ?? "").trim();
     if (!body.text || held(to)) return false;
-    hold(to, true); notify(true, "Sending → " + to);
+    hold(to, true); notify(true, tr("Sending → ") + to);
     try { notify(true, done(await post(body))); delete drafts[to]; return true; }
     catch (err) {
       if (err.sent) { notify(false, unlogged(err)); delete drafts[to]; return true; }
@@ -136,7 +137,7 @@ export default function App() {
     }
     finally { hold(to, false); feed.reload(); }
   }
-  const replied = (thread) => (j) => "Delivered → " + (j.sent || thread) + " · logged as your reply";
+  const replied = (thread) => (j) => tr("Delivered → ") + (j.sent || thread) + tr(" · logged as your reply");
   const history = createThreadEvents((id) => setOpen((s) => without(s, id)));
   const act = {
     get now() { return feed.now(); },
@@ -154,10 +155,10 @@ export default function App() {
     },
     toggleGroup: (k) => setGroups((s) => toggled(s, k)),
     showSnoozed: () => { setGroups((s) => new Set(s).add("snoozed")); setQ(""); setTab("deliverables"); },
-    snooze: (t, ms, label) => { snz.snooze(t.thread, ms); notify(true, "Snoozed " + label + " → " + clip(t.title ?? t.thread, 24)); },
-    unsnooze: (t) => { snz.unsnooze(t.thread); notify(true, "Back in Inbox → " + clip(t.title ?? t.thread, 24)); },
+    snooze: (t, ms, label) => { snz.snooze(t.thread, ms); notify(true, tr("Snoozed ") + label + " → " + clip(t.title ?? t.thread, 24)); },
+    unsnooze: (t) => { snz.unsnooze(t.thread); notify(true, tr("Back in Inbox → ") + clip(t.title ?? t.thread, 24)); },
     cite: (t) => {
-      if (!chat.repo) { notify(false, "Pick a project in Chat first, then quote"); return false; }
+      if (!chat.repo) { notify(false, tr("Pick a project in Chat first, then quote")); return false; }
       setFocus(null); if (!wide()) setTab("chat");
       setQuote({ text: quoteTextFor(t), at: Date.now() });
       return true;
@@ -165,7 +166,7 @@ export default function App() {
     async expand(id) {
       if (id in bodies()) return setBodies(({ [id]: _, ...rest }) => rest);
       try { const j = await api("/api/body?id=" + encodeURIComponent(id)); setBodies((b) => Object.fromEntries([...Object.entries(b), [id, j.body]].slice(-BODIES_KEPT))); }
-      catch (err) { notify(false, "Expand failed " + id + " · " + err.message); }
+      catch (err) { notify(false, tr("Expand failed ") + id + " · " + err.message); }
     },
     send: (thread, text) => deliver(thread, (b) => write("/api/reply", b), { thread, text }, replied(thread)),
     async answer(t, text) {
@@ -178,7 +179,7 @@ export default function App() {
       catch (err) {
         if (err.sent) { notify(false, unlogged(err)); return true; }
         setAnswered((m) => { const n = new Map(m); n.delete(thread); return n; });
-        notify(false, err.stale ? "Not sent → " + thread + " · the question changed, here is the new one (" + err.message + ")" : failed(thread, err));
+        notify(false, err.stale ? tr("Not sent → ") + thread + tr(" · the question changed, here is the new one (") + err.message + ")" : failed(thread, err));
         return false;
       } finally { hold(thread, false); feed.reload(); }
     },
@@ -188,10 +189,10 @@ export default function App() {
       hold(thread, true);
       setDismissErr(({ [thread]: _, ...rest }) => rest);
       setAnswered((m) => new Map(m).set(thread, Date.now()));
-      try { await write("/api/reply", { thread, dismiss: true, ...questionPin(t) }); notify(true, "Dismissed → " + clip(t.title ?? thread, 24)); return true; }
+      try { await write("/api/reply", { thread, dismiss: true, ...questionPin(t) }); notify(true, tr("Dismissed → ") + clip(t.title ?? thread, 24)); return true; }
       catch (err) {
         setAnswered((m) => { const n = new Map(m); n.delete(thread); return n; });
-        setDismissErr((m) => ({ ...m, [thread]: "Dismiss failed · " + (err.stale ? "the question changed, here is the new one" : err.message) }));
+        setDismissErr((m) => ({ ...m, [thread]: tr("Dismiss failed · ") + (err.stale ? tr("the question changed, here is the new one") : err.message) }));
         return false;
       } finally { hold(thread, false); feed.reload(); }
     },
@@ -200,10 +201,10 @@ export default function App() {
       if (!w?.rev || held(thread)) return false;
       hold(thread, true);
       setAnswered((m) => new Map(m).set(thread, Date.now()));
-      try { await write("/api/reply", { thread, workspace: verdict, rev: w.rev }); notify(true, (verdict === "confirm" ? "Confirmed → " : "Declined → ") + clip(w.slug, 24)); return true; }
+      try { await write("/api/reply", { thread, workspace: verdict, rev: w.rev }); notify(true, (verdict === "confirm" ? tr("Confirmed → ") : tr("Declined → ")) + clip(w.slug, 24)); return true; }
       catch (err) {
         setAnswered((m) => { const n = new Map(m); n.delete(thread); return n; });
-        notify(false, err.stale ? "Not sent → " + thread + " · the question changed (" + err.message + ")" : failed(thread, err));
+        notify(false, err.stale ? tr("Not sent → ") + thread + tr(" · the question changed (") + err.message + ")" : failed(thread, err));
         return false;
       } finally { hold(thread, false); feed.reload(); }
     },
@@ -215,8 +216,8 @@ export default function App() {
         el?.focus?.({ preventScroll: true });
       }, 80);
     },
-    sendTerm: (id, text) => deliver(id, (b) => api("/api/terminal/send", b), { id, text }, () => "Delivered → " + id),
-    copy: (text) => copyText(text).then(() => notify(true, "Copied " + text), (err) => notify(false, "Copy failed · " + err.message)),
+    sendTerm: (id, text) => deliver(id, (b) => api("/api/terminal/send", b), { id, text }, () => tr("Delivered → ") + id),
+    copy: (text) => copyText(text).then(() => notify(true, tr("Copied ") + text), (err) => notify(false, tr("Copy failed · ") + err.message)),
   };
 
   const threads = () => d()?.threads ?? [];
@@ -235,7 +236,7 @@ export default function App() {
   );
   const expandBtn = () => (
     <Show when={wide() && !sideOpen()}>
-      <button type="button" class="icon-btn -ml-1 mr-1" onClick={() => setSide(true)} aria-label="Expand sidebar" aria-expanded="false" title="Expand sidebar"><PanelLeftOpen /></button>
+      <button type="button" class="icon-btn -ml-1 mr-1" onClick={() => setSide(true)} aria-label={tr("Expand sidebar")} aria-expanded="false" title={tr("Expand sidebar")}><PanelLeftOpen /></button>
     </Show>
   );
   const cols = () => (sideOpen() ? 3 : 2);
@@ -243,14 +244,14 @@ export default function App() {
   const chatThreads = createMemo(() => (feed.all()?.threads ?? []).filter((t) => t.repo === chat.repo));
   const chatView = () => <Chat chat={chat} orch={orch} threads={chatThreads()} act={act} repos={d()?.repos ?? []} label={tree.label} quote={quote()} onQuoted={() => setQuote(null)} lead={expandBtn()} phone={!wide()} picker={wide() && !sideOpen()} focus={chatFocus()} onToggleFocus={() => setChatFocus((f) => !f)} onShowAll={() => setChatFocus(false)} />;
   const center = () => <Show when={focus()} keyed fallback={chatView()}>{(f) => <WorkerView id={f.id ?? f} thread={f.thread} data={feed.all()} onBack={() => setFocus(null)} act={act} lead={expandBtn()} />}</Show>;
-  const here = () => { const r = (tab() === "chat" && !focus() && chat.repo) || feed.repo(); return r ? tree.label(r) : "All"; };
+  const here = () => { const r = (tab() === "chat" && !focus() && chat.repo) || feed.repo(); return r ? tree.label(r) : tr("All"); };
   const themeBtn = () => (
-    <button type="button" class="icon-btn max-lg:size-10" onClick={() => theme.toggle()} aria-label={theme.dark() ? "Light mode" : "Dark mode"} title={theme.dark() ? "Light mode" : "Dark mode"}>
+    <button type="button" class="icon-btn max-lg:size-10" onClick={() => theme.toggle()} aria-label={theme.dark() ? tr("Light mode") : tr("Dark mode")} title={theme.dark() ? tr("Light mode") : tr("Dark mode")}>
       <Show when={theme.dark()} fallback={<Moon />}><Sun /></Show>
     </button>
   );
   const settingsBtn = () => (
-    <button type="button" data-settings-open class="icon-btn max-lg:size-10" onClick={() => setSettings(true)} aria-label="Settings" title="Settings \u00b7 Lead, Workers and Autonomous fleet"><Settings /></button>
+    <button type="button" data-settings-open class="icon-btn max-lg:size-10" onClick={() => setSettings(true)} aria-label={tr("Settings")} title={tr("Settings")}><Settings /></button>
   );
   const sidebar = (extra) => <Sidebar data={feed.all()} scoped={d()} error={feed.error()} repo={feed.repo()} chat={chat} orch={orch} tree={tree} workspaces={orchs.workspaces()} onNotice={notify} onSettings={() => setSettings(true)} {...extra} />;
   const openThread = (t) => {
@@ -283,9 +284,9 @@ export default function App() {
     if (d) {
       if (d.repo) tree.pickOrch(d.repo, d.terminal);
       if (!wide()) setTab("chat");
-      return notify(true, "Sent to the Lead " + (d.terminal ? "\u2192 " + d.terminal : "\u00b7 " + d.repo + " Chat"));
+      return notify(true, tr("Sent to the Lead ") + (d.terminal ? "\u2192 " + d.terminal : "\u00b7 " + d.repo + " Chat"));
     }
-    notify(false, "No Lead took it \u00b7 " + j.reason + " \u00b7 the request is in the composer");
+    notify(false, tr("No Lead took it · ") + j.reason + tr(" · the request is in the composer"));
     const text = "Configure loomr with me: run loomr config --schema, show me my current setup and options, then apply what I ask with loomr config apply." + (j.path ? " Config file: " + j.path : "");
     requestAnimationFrame(() => setQuote({ text, at: Date.now() }));
   };
@@ -314,17 +315,17 @@ export default function App() {
           <div class="relative min-w-0">
             <Search class="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-ink-3" />
             <input ref={(el) => (search = el)} type="search" value={q()} onInput={(e) => setQ(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape" && q()) { e.preventDefault(); setQ(""); } }}
-              placeholder="Search threads…" enterkeyhint="search" autocomplete="off" aria-label="Search threads"
+              placeholder={tr("Search threads…")} enterkeyhint="search" autocomplete="off" aria-label={tr("Search threads")}
               class="h-9 w-full min-w-0 rounded-full bg-fill pr-9 pl-9 text-[13px] text-ink outline-none transition-[background-color,box-shadow] placeholder:text-ink-3 focus:bg-[var(--focus)] focus:shadow-[var(--shadow-focus)] [&::-webkit-search-cancel-button]:appearance-none max-lg:h-10 max-lg:text-[14px]" />
             <Show when={q()} fallback={<kbd class="kbd pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 max-lg:hidden">/</kbd>}>
-              <button type="button" onClick={() => setQ("")} aria-label="Clear search" class="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
+              <button type="button" onClick={() => setQ("")} aria-label={tr("Clear search")} class="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-fill hover:text-ink"><X class="size-3" /></button>
             </Show>
           </div>
         </div>
       </Show>
       <ScrollArea ref={(el) => board.viewport(el)} class="fade-top min-h-0 flex-1">
         <div ref={(el) => board.content(el)} role="tabpanel" data-panel={wtab()} class="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3.5 px-3 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] max-lg:pb-7">
-          <Show when={feed.error()}><div class="flex min-w-0 items-center gap-2 rounded-xl bg-sheet px-3.5 py-2.5 text-[12.5px] text-ink-2 shadow-[var(--shadow-card)]"><span class="dot red" /><span class="min-w-0 break-words">Feed read failed · {feed.error()}</span></div></Show>
+          <Show when={feed.error()}><div class="flex min-w-0 items-center gap-2 rounded-xl bg-sheet px-3.5 py-2.5 text-[12.5px] text-ink-2 shadow-[var(--shadow-card)]"><span class="dot red" /><span class="min-w-0 break-words">{tr("Feed read failed ·")}{" "}{feed.error()}</span></div></Show>
           <Show when={d()} fallback={<For each={[0, 1, 2]}>{() => <div class="card gap-3"><div class="flex gap-2"><Skeleton class="h-4 w-16" /><Skeleton class="h-4 w-24" /></div><Skeleton class="h-4 w-3/4" /><Skeleton class="h-10 w-full" /></div>}</For>}>
             <Show when={wtab() === "pending"} fallback={<Deliverables feed={feed} threads={threads()} verified={d().verified_total} repo={feed.repo()} q={q()} act={act} />}>
               <Pending threads={threads()} act={act} away={away()} />
@@ -342,7 +343,7 @@ export default function App() {
           <button type="button" data-refresh-build aria-busy={refreshing() ? "true" : "false"} disabled={refreshing()} onClick={() => { setRefreshing(true); feed.hardReload(); }}
             class="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-ink px-4 text-[14px] font-[620] whitespace-nowrap text-sheet outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default disabled:opacity-70 lg:h-9 lg:text-[13px]">
             <RotateCw class={cn("size-4 shrink-0", refreshing() && "animate-spin")} />
-            <span aria-live="polite">{refreshing() ? "Refreshing…" : "New version \u00b7 Refresh"}</span>
+            <span aria-live="polite">{refreshing() ? tr("Refreshing…") : tr("New version · Refresh")}</span>
           </button>
         </div>
       </Show>
@@ -351,7 +352,7 @@ export default function App() {
         <Show when={phoneOutline()}><div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overflow-x-hidden rounded-[16px] bg-sheet">{outlineView("phone")}</div></Show>
         <div class={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden overflow-x-hidden", phoneOutline() && "hidden")}>
           <div data-topbar class="grid h-13 min-w-0 shrink-0 grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-center gap-1 px-1.5">
-            <button type="button" aria-label="Open workspaces" title="Workspaces" onClick={() => setDrawer(true)} class="icon-btn relative size-10 rounded-[12px] text-ink-2">
+            <button type="button" aria-label={tr("Open workspaces")} title={tr("Workspaces")} onClick={() => setDrawer(true)} class="icon-btn relative size-10 rounded-[12px] text-ink-2">
               <Menu class="size-[18px]" /><Show when={(d()?.repos ?? []).some((r) => r.blocked > 0)}><span class="dot red absolute top-2 right-2" /></Show>
             </button>
             <Brand class="h-10 justify-center gap-2 px-0">
@@ -389,11 +390,11 @@ export default function App() {
           showFocus={radialFocusShown()} focus={chatFocus()} hiddenCount={chatHiddenCount()} onToggleFocus={() => setChatFocus((f) => !f)}
           dark={theme.dark()} onToggleTheme={() => theme.toggle()} />
       </Show>
-      <Drawer open={!wide() && drawer()} onClose={() => setDrawer(false)} title="Workspaces">
+      <Drawer open={!wide() && drawer()} onClose={() => setDrawer(false)} title={tr("Workspaces")}>
         {sidebar({ class: "min-h-0 flex-1 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]", onPicked: () => { setDrawer(false); setTab("chat"); }, onSettings: () => { setDrawer(false); setSettings(true); } })}
       </Drawer>
       <TerminalSheet id={peek()} onClose={() => setPeek(null)} />
-      <SettingsSheet open={settings()} onClose={() => setSettings(false)} onSaved={() => notify(true, "Settings saved")} onLead={askLead} theme={wide() ? null : themeBtn} />
+      <SettingsSheet open={settings()} onClose={() => setSettings(false)} onSaved={() => notify(true, tr("Settings saved"))} onLead={askLead} theme={wide() ? null : themeBtn} />
       <For each={toast() ? [toast()] : []}>{(t) => (
         <div role="status" aria-live="polite" class="fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 rounded-full bg-sheet px-4 py-2 text-[13px] text-ink shadow-[var(--shadow-pop),0_0_0_1px_var(--hair)] animate-in fade-in-0 slide-in-from-bottom-2 lg:top-16 lg:bottom-auto lg:px-3.5 lg:py-1.5 lg:text-[12.5px] lg:slide-in-from-top-1">
           <Show when={t.ok} fallback={<span class="dot red" />}><Check class="size-3.5 shrink-0 text-ink-3" /></Show>

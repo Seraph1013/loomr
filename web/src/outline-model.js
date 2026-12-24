@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { addChild, blank, hasChildren, indexOf, nextSibling, outdent, put, shift, subtreeEnd, visibleRows } from "../../core/outline.js";
 
 export const isSent = (nodes, id) => Boolean(nodes[indexOf(nodes, id)]?.promoted);
@@ -106,7 +107,7 @@ export function contextCount(nodes, id) {
   const i = indexOf(nodes, id);
   if (i < 0) return { sub: 0, label: "" };
   const sub = nodes.slice(i + 1, subtreeEnd(nodes, i)).filter((n) => n.text.trim()).length;
-  return { sub, label: "1 node" + (sub ? " + " + sub + " sub-item" + (sub === 1 ? "" : "s") : "") };
+  return { sub, label: tr("1 node") + (sub ? " + " + sub + " sub-item" + (sub === 1 ? "" : "s") : "") };
 }
 export const queuedCount = (nodes) => nodes.filter((n) => n.queued && !n.promoted).length;
 const fill = (n) => ({ ...blank(n.id, n.depth), ...n, collapsed: Boolean(n.collapsed), queued: n.queued ?? null, promoted: n.promoted ?? null });

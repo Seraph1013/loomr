@@ -1,9 +1,10 @@
 import { svg, image } from "gpui-kit";
 import { fixed } from "./ui.js";
 import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { run, shared, setShared, appHome, notify } from "herdr";
+import { run, shared, setShared, appHome, notify, machines, watchFolder } from "herdr";
 import { theme } from "./paper.js";
-import { currentAgent, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
+import { oneLook } from "./snap.js";
+import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -23,16 +24,20 @@ import { HelperUI, isRemoteProblem } from "./helpercard.js";
 import { KEY_JUMP, KEY_INPUT_H, term } from "./resources.js";
 import { openViewer } from "./viewer.js";
 import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./core/herd.js";
-import { sideHidden, sideButton } from "./loomr.js";
+import { sideHidden, sideButton, KEY_QUOTE } from "./loomr.js";
 import { pureOn } from "./leads.js";
-import { round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
+import { KEY_FILL, round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
 import { fit, panelAway } from "./fit.js";
 import { custom } from "./custom.js";
+import { gateAt, startAt, onWindows } from "./desk.js";
+import { gateCard, failCard, engineName } from "./gatecard.js";
 import { pendingCount, pollPending } from "./pending.js";
+import { tr, trn, sayRow } from "./core/i18n.js";
 const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
 export const POLL_MS = 2000;
+const QUIET_MS = 8000, BUSY_AFTER_MS = 12_000, LOG_MS = 250, END_PX = 24, STUCK_MS = 6000;
 export const READ_MS = 15000;
 const CHECK_MS = 400;
 const AUTO_OLDER = 5, FILL_PX = 400;
@@ -58,7 +63,8 @@ export function chipIcon(symbol) {
 
 export function spaceKey(e) {
   const m = e?.modifiers ?? {};
-  if (!(m.platform || m.cmd) || !m.alt || m.shift || m.control) return null;
+  const main = onWindows() ? m.control && !m.platform : (m.platform || m.cmd) && !m.control;
+  if (!main || !m.alt || m.shift) return null;
   return e.key === "up" ? "space.prev" : e.key === "down" ? "space.next" : null;
 }
 
@@ -121,7 +127,7 @@ export class ChatView {
     this.jumped = j?.at && Date.now() - j.at < JUMP_WAIT_MS ? null : j?.at ?? null;
     if (viewOnScreen("chat") !== false && windowUp()) cx.timer.after(0, (cx) => this.poll(cx));
     cx.timer.every(CHECK_MS, (cx) => this.tick(cx));
-    cx.timer.every(FIND_KEY_MS, (cx) => this.findBar.keys(cx));
+    cx.timer.every(onWindows() ? 250 : FIND_KEY_MS, (cx) => this.findBar.keys(cx));
     cx.spawn(async () => { if (await loadTiming()) cx.timer.every(1000, () => flush()); });
   }
 
@@ -200,9 +206,37 @@ export class ChatView {
     this.scroll.scroll_to_item(i + 1, "top");
   }
 
+  pace() {
+    const a = currentAgent(), beat = a ? `${a.address}:${a.status}:${a.since}` : "", f = this.feed();
+    if (beat !== this.beat) { this.beat = beat; this.lastPoll = 0; this.composer.statusAt = 0; this.quietAt = Date.now(); }
+    if (!onWindows() || a?.status === "working" || !f?.rows.length || Date.now() - (this.quietAt ?? 0) < BUSY_AFTER_MS || this.composer.receiptsOf(this.address).length) return POLL_MS;
+    return QUIET_MS;
+  }
+
+  watchLog(cx) {
+    const f = this.feed(), path = onWindows() ? f?.path : null, dir = path ? path.replace(/[\\/][^\\/]*$/, "") : null;
+    if (!dir || this.watching === dir) return;
+    this.watching = dir;
+    cx.spawn(async (cx) => {
+      while (this.watching === dir) {
+        let ch = null;
+        try { ch = await watchFolder(dir); } catch { }
+        if (!ch?.length) { if (this.watching === dir) this.watching = null; return; }
+        const name = String(this.feed()?.path ?? "").split(/[\\/]/).pop();
+        if (ch.some((p) => String(p).endsWith(name) || String(p) === dir)) { this.quietAt = Date.now(); this.lastPoll = Math.min(this.lastPoll, Date.now() - POLL_MS + LOG_MS); }
+      }
+    });
+  }
+
+  unstick() {
+    const f = this.feed(), t = Date.now();
+    if (!f || f.loaded) { this.waitAt = null; return; }
+    this.waitAt ??= t;
+    if (t - this.waitAt > STUCK_MS && t - this.lastPoll > STUCK_MS) { this.busy = 0; this.lastPoll = 0; sidecar.forgetCommands(); }
+  }
+
   tick(cx) {
-    const a = currentAgent()?.address ?? null;
-    if (a !== this.address) { this.switchTo(a); this.lastPoll = 0; cx.notify(); }
+    this.follows(cx); this.unstick();
     if ([this.over, this.code].some((h) => h && h.off !== this.scrollY())) this.clearHover(cx);
     const placed = viewOnScreen("chat"), up = windowUp();
     const screen = placed === null ? shownScreen() : placed ? "chat" : "away";
@@ -229,7 +263,8 @@ export class ChatView {
     if (this.wantOlder) { this.wantOlder = false; cx.spawn((cx) => this.loadOlder(cx)); }
     if (this.wantNewer) { this.wantNewer = false; cx.spawn((cx) => this.loadNewer(cx)); }
     cx.spawn((cx) => this.pictures.tick(() => cx.notify()));
-    if (Date.now() - this.lastPoll >= POLL_MS) return this.poll(cx);
+    this.watchLog(cx);
+    if (Date.now() - this.lastPoll >= this.pace()) return this.poll(cx);
   }
 
   showJump(cx) {
@@ -238,7 +273,7 @@ export class ChatView {
     if (!f.loaded || f.path === null) {
       if (Date.now() - p.since < JUMP_WAIT_MS) return;
       this.pendingJump = null;
-      notify({ title: "Could not show the message", body: "The chat could not read this agent's conversation.", level: "info", timeout: 4000 });
+      notify({ title: tr("Could not show the message"), body: tr("The chat could not read this agent's conversation."), level: "info", timeout: 4000 });
       return;
     }
     if (this.olderBusy) return;
@@ -260,8 +295,8 @@ export class ChatView {
     }
     this.pendingJump = null;
     notify(back === null
-      ? { title: "Message not found", body: "Could not find this message in the chat's conversation.", level: "info", timeout: 4000 }
-      : { title: "Message not loaded", body: "This message is older than what the chat has loaded. Scroll up to load older messages, then try again.", level: "info", timeout: 4000 });
+      ? { title: tr("Message not found"), body: tr("Could not find this message in the chat's conversation."), level: "info", timeout: 4000 }
+      : { title: tr("Message not loaded"), body: tr("This message is older than what the chat has loaded. Scroll up to load older messages, then try again."), level: "info", timeout: 4000 });
   }
 
   async loadOlder(cx) {
@@ -294,6 +329,11 @@ export class ChatView {
     } finally { this.newerBusy = false; cx.notify(); }
   }
 
+  atEnd() {
+    const all = this.scroll.content_size?.()?.height, seen = this.scroll.viewport_size?.()?.height;
+    return !(all > 0 && seen > 0) || all - seen - this.scrollY() < END_PX;
+  }
+  place() { const it = this.itemUnder(0); return it ? { row: it.row.id, cut: Math.max(0, Math.round(this.scrollY() - it.top)) } : { row: this.firstRow(), cut: 0 }; }
   firstRow() { return this.shownRows()[this.rowAt(this.rangeStart ?? 0)]?.id ?? null; }
 
   async poll(cx) {
@@ -362,26 +402,26 @@ export class ChatView {
           .child(v_flex().max_w(bubbleWidth(this.colWidth())).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(16).bg(t.raised).text_color(t.foreground)
             .child(md(row.text, bubbleTextWidth(this.colWidth())))
             .when(showsPictures(row), (el) => el.child(h_flex().w_full().justify_end().child(this.strip(row, t, stripLayout(row.pics, bubbleTextWidth(this.colWidth()))))))
-            .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(row.images === 1 ? "1 image" : `${row.images} images`))));
+            .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(trn(row.images, "1 image", "{0} images")))));
       case "assistant":
         return div().w_full().py(ROW_PAD_Y).text_color(t.foreground).child(md(row.text));
       case "fold": return this.fold(row, t);
       case "tools": return this.tools(row, t);
       case "sep":
-        return h_flex().w_full().h(SEP_H).items_center().justify_center().text_size(11.5).text_color(t.dim).child(row.text || "");
+        return h_flex().w_full().h(SEP_H).items_center().justify_center().text_size(11.5).text_color(t.dim).child(sayRow(row.text));
       case "footer":
-        return div().w_full().h(FOOTER_H).pt(2).text_size(11.5).text_color(t.dim).child(row.text || "");
+        return div().w_full().h(FOOTER_H).pt(2).text_size(11.5).text_color(t.dim).child(sayRow(row.text));
       case "status":
-        return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(12).text_color(t.muted).child(row.text || "");
+        return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(12).text_color(t.muted).child(sayRow(row.text));
       case "perm": {
-        const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || "a tool";
+        const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || tr("a tool");
         const pending = row.perm?.state === "pending";
         return h_flex().w_full().h(CARD_ROW_H).items_center().child(chip(t)
           .child(pending ? svg(icon("spinner")).size(11).text_color(t.working).spin(SPIN_MS) : svg(icon("check")).size(12).text_color(t.dim))
-          .child(div().max_w(Math.floor(this.colWidth() * 0.8)).truncate().child(pending ? `Running · ${what}` : what)));
+          .child(div().max_w(Math.floor(this.colWidth() * 0.8)).truncate().child(pending ? tr("Running · {0}", what) : what)));
       }
       case "question":
-        return this.note(t, row.question?.state === "pending" ? "The agent asks a question" : "Question answered");
+        return this.note(t, row.question?.state === "pending" ? tr("The agent asks a question") : tr("Question answered"));
       default:
         return div().h(OTHER_H);
     }
@@ -417,9 +457,9 @@ export class ChatView {
     if (!open) return pics ? box.child(pics) : box;
     const calls = chips.flatMap((c) => c.calls || []);
     return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(8).items_center().text_size(12)
-      .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || "tool"))
+      .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || tr("tool")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(oneLine(k.summary)))
-      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded(3).bg(t.blocked)).child("failed")
+      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded(3).bg(t.blocked)).child(tr("failed"))
         : k.done ? svg(icon("check")).size(12).flex_none().text_color(t.dim)
         : svg(icon("spinner")).size(11).flex_none().text_color(t.working).spin(SPIN_MS)))))
       .when(Boolean(pics), (el) => el.child(pics));
@@ -433,7 +473,7 @@ export class ChatView {
       const el = div().absolute().left(tile.x).top(tile.y).w(tile.w).h(tile.h).rounded(6).overflow_hidden().bg(t.chrome);
       if (s.src) return el.child(image(s.src).w(tile.w).h(tile.h));
       el.border(1).border_color(t.border);
-      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(4).text_size(10.5).text_color(t.dim).child(div().truncate().child("Picture not available")) : el;
+      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(4).text_size(10.5).text_color(t.dim).child(div().truncate().child(tr("Picture not available"))) : el;
     });
     const m = layout.more;
     if (m) tiles.push(div().absolute().left(m.x).top(m.y).w(m.w).h(m.h).rounded(6).bg(t.chrome).flex().items_center().justify_center()
@@ -474,15 +514,15 @@ export class ChatView {
     const z = appZoom(), lp = e?.local_position;
     const cut = part2 && this.split?.id === key ? this.split.cut : 0;
     const hit = lp && showsPictures(row) ? this.pictureAt(row, lp.x / z, lp.y / z + cut) : null;
-    const pic = hit?.i != null ? { label: "Open picture", act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
+    const pic = hit?.i != null ? { label: tr("Open picture"), act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
     if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu(menuItems("消息菜单", [["打开图片", pic]])) : null;
     const items = pic ? [["打开图片", pic]] : [];
     const at = textBox(row, this.colWidth(), this.open.has(row.id));
     const code = at && typeof y0 === "number" ? codeBlockAt(row.text || "", at.w, y0 - at.y, textScale(), appZoom()) : null;
-    if (code !== null) items.push(["复制代码", { label: "Copy code", act: "copy", args: { text: code } }]);
-    items.push(["复制消息", { label: "Copy message", act: "copy", args: { text: row.text || "" } }]);
+    if (code !== null) items.push(["复制代码", { label: tr("Copy code"), act: "copy", args: { text: code } }]);
+    items.push(["复制消息", { label: tr("Copy message"), act: "copy", args: { text: row.text || "" } }]);
     const q = rowQuote(row);
-    if (q.anchor && this.address) items.push(["引用", { label: "Quote", act: "quote", args: { address: this.address, ...q } }]);
+    if (q.anchor && this.address) items.push(["引用", { label: tr("Quote"), act: "quote", args: { address: this.address, ...q } }]);
     return openMenu(menuItems("消息菜单", items));
   }
 
@@ -555,7 +595,7 @@ export class ChatView {
     const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
     if (!b) return b;
     const mine = extras("消息悬停"), quote = listed("消息悬停", "引用") && div().id(`quote-${id}`).size(QUOTE).flex().items_center().justify_center().rounded(QUOTE / 2)
-      .bg(t.background).text_color(t.dim).tooltip(labelOf("引用", "Quote")).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .bg(t.background).text_color(t.dim).tooltip(labelOf("引用", tr("Quote"))).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.quoteRow(id, cx))
       .child(svg(iconPath(iconOf("引用", "quote"))).size(12));
     if (!mine.length) return quote && quote.absolute().left(b.x).top(b.y);
@@ -612,26 +652,28 @@ export class ChatView {
       .text_size(11.5).text_color(done ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.copyCode(at, box.text, cx))
       .child(svg(icon(done ? "check" : "copy")).size(12).flex_none())
-      .child(done ? "Copied" : "Copy");
+      .child(done ? tr("Copied") : tr("Copy"));
   }
 
   problem(t, err) {
     if (isRemoteProblem(err)) return this.helper.problem(t, err, machineOf(this.address), this.refresh);
-    if (err.code === "remote-off") return this.center(t, err.message || "Loomr does not run its helper on other machines. To change it: Loomr settings.");
+    if (err.code === "remote-off") return this.center(t, err.message || tr("Loomr does not run its helper on other machines. To change it: Loomr settings."));
     const say = {
-      "not-agent": "This terminal runs no agent.",
-      "no-terminal": "This agent's terminal is gone.",
-      "no-core": "herdr-core is not running.",
-      core: "herdr-core did not answer. Trying again.",
-      locate: "This agent's conversation was not found yet.",
-      read: "This agent's conversation could not be read.",
-      "no-sidecar": "The Flockbook helper is missing. Get it from github.com/minchenlee/flockbook/releases.",
-      protocol: "The Flockbook helper does not match this version. Install both again.",
-    }[err.code] ?? "The conversation could not be loaded.";
+      "not-agent": tr("This terminal runs no agent."),
+      "no-terminal": tr("This agent's terminal is gone."),
+      "no-core": tr("herdr-core is not running."),
+      core: tr("herdr-core did not answer. Trying again."),
+      locate: tr("This agent's conversation was not found yet."),
+      read: tr("This agent's conversation could not be read."),
+      "no-sidecar": tr("The Flockbook helper is missing. Get it from github.com/minchenlee/flockbook/releases."),
+      protocol: tr("The Flockbook helper does not match this version. Install both again."),
+    }[err.code] ?? tr("The conversation could not be loaded.");
     return v_flex().size_full().items_center().justify_center().gap(6).px(32)
       .child(div().text_size(13.5).text_color(t.foreground).child(say))
       .child(div().max_w(560).text_size(11.5).text_color(t.dim).truncate().child(err.message || ""));
   }
+
+  middle(card) { return v_flex().size_full().items_center().justify_center().px(24).child(card); }
 
   center(t, text) {
     return v_flex().size_full().items_center().justify_center().px(24).text_size(13).text_color(t.muted).child(text);
@@ -649,13 +691,14 @@ export class ChatView {
       .on_mouse_down("left", (e) => { const p = e?.local_position, z = appZoom(); this.press = p ? { x: p.x / z, y: p.y / z, at: Date.now() } : null; })
       .on_scroll_wheel((e, cx) => {
         const up = e?.delta?.y > 0;
+        this.touched = true;
         this.clearHover(cx);
         if (this.follow && up) { this.follow = false; cx.notify(); }
         if (up && this.topSeen && olderFrom(f) !== null) this.wantOlder = true;
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else this.follow = true; }
+        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !this.olderBusy && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
@@ -684,12 +727,12 @@ export class ChatView {
     if (f.win) box.child(h_flex().absolute().top(6).left(0).right(0).justify_center()
       .child(h_flex().id("window").h(28).px(12).gap(6).items_center().rounded(14).bg(t.raised).border(1).border_color(t.border).shadow_sm()
         .text_size(12).text_color(t.muted)
-        .child("Showing an older part of the conversation ·")
-        .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child("Back to newest"))));
+        .child(tr("Showing an older part of the conversation ·"))
+        .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child(tr("Back to newest")))));
     if (this.olderBusy) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
       .child(h_flex().id("older").h(26).px(12).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
         .text_size(12).text_color(t.muted)
-        .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child("Loading earlier messages")));
+        .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child(tr("Loading earlier messages"))));
     return box;
   }
 
@@ -700,20 +743,41 @@ export class ChatView {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panelButton(t, pendingCount()) : round(t, n))));
   }
 
+  hear(cx) {
+    const asks = [KEY_FIND, KEY_QUOTE, KEY_FILL].map((k) => shared(k)?.at ?? 0).join();
+    if (asks === this.heard) return;
+    this.heard = asks;
+    cx.timer?.after?.(0, (cx) => { this.findBar.keys(cx); this.composer.asks?.(cx); });
+  }
+
+  follows(cx, drawing = false) {
+    const a = currentAgent()?.address ?? null;
+    if (a === this.address) return;
+    this.switchTo(a); this.lastPoll = 0; this.busy = 0; this.waitAt = null; if (!drawing) cx.notify();
+    if (a && viewOnScreen("chat") !== false && windowUp()) cx.timer?.after?.(0, (cx) => this.poll(cx));
+  }
+
   render(cx) {
     const t0 = now();
-    try { return this.draw(cx); } finally { record("chat.render", now() - t0); }
+    this.follows(cx, true);
+    if (onWindows()) this.hear(cx);
+    try { return oneLook(() => this.draw(cx)); } finally { record("chat.render", now() - t0); }
   }
 
   draw(cx) {
     const t = theme();
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
+    const tab = activeTab(), at = this.address ?? tabTerminal(tab), gate = gateAt(at), started = startAt(at);
     let main;
-    if (!f) main = this.center(t, "No agent to show. Start one with +.");
+    if (started?.failed) main = this.middle(failCard(t, started, tab));
+    else if (gate && !f?.rows.length) main = this.middle(gateCard(t, gate, at));
+    else if (!f && started) main = this.center(t, tr("Starting {0}…", engineName(started.agent)));
+    else if (!f && (machines?.() ?? []).some((m) => m.name === null && m.layout === "loading")) main = this.center(t, tr("Loading…"));
+    else if (!f) main = this.center(t, tr("No agent to show. Start one with +."));
     else if (f.error && !f.rows.length) main = this.problem(t, f.error);
-    else if (!f.loaded) main = this.center(t, "Loading…");
-    else if (!f.rows.length) main = this.center(t, f.path ? "No messages yet." : "Loomr has not found this agent's log yet. A new agent writes one after its first message.");
+    else if (!f.loaded) main = this.center(t, this.waitAt && Date.now() - this.waitAt > STUCK_MS ? tr("Still reading this conversation. Trying again.") : tr("Loading…"));
+    else if (!f.rows.length) main = this.center(t, f.path ? tr("No messages yet.") : tr("Loomr has not found this agent's log yet. A new agent writes one after its first message."));
     else main = this.list(t, f);
     if (this.rough && !this.settling) {
       this.settling = true;
@@ -724,7 +788,7 @@ export class ChatView {
     const top = this.topBar(t), note = errorNote(t, "custom-bad");
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
-      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; cx.notify(); } })
+      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; if (this.follow) this.toNewest(); cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       .when(Boolean(top), (el) => el.child(top))
@@ -737,7 +801,7 @@ export class ChatView {
       .when(Boolean(this.helper.removeCard(t, this.refresh)), (el) => el.child(h_flex().w_full().px(16).pt(8).justify_center()
         .on_mouse_down("left", stop).child(this.helper.removeCard(t, this.refresh))))
       .when(Boolean(f) && f.error?.code !== "not-agent" && !isRemoteProblem(f.error), (el) => {
-        const card = this.cards.view(this.address, t, "chat-card");
+        const card = gate && f.rows.length && !(gate.kind === "permission" && this.cards.card(this.address)) ? gateCard(t, gate, this.address, "chat-gate") : this.cards.view(this.address, t, "chat-card");
         if (card) el.child(this.appear.wrap(h_flex().w_full().px(16).pt(8).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
         return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change(noteInputHeight).child(this.composer.render(currentAgent(), t)));
       })

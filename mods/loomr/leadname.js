@@ -1,9 +1,11 @@
 import { Input, InputState } from "gpui-base";
 import { div, h_flex } from "./ui.js";
-import { checking, notify } from "herdr";
+import { checking, notify, shared } from "herdr";
 import { LEAD } from "./core/herd.js";
 import { renameLead, leadById } from "./leads.js";
-import { takeLeadRename } from "./menu.js";
+import { takeLeadRename, KEY_LEAD_RENAME } from "./menu.js";
+import { onWindows } from "./desk.js";
+import { tr } from "./core/i18n.js";
 
 const CONTEXT = "LoomrLeadName", CLOSE = "loomr_lead_name_close";
 const SETTLE_MS = 500;
@@ -26,8 +28,10 @@ export class LeadNames {
     this.input.on("change", (_e, cx) => cx?.notify?.());
     this.input.on("submit", (_e, cx) => this.end(true, cx));
     this.input.on("blur", (_e, cx) => { if (this.id && Date.now() - this.at < SETTLE_MS) this.input.focus(); else this.end(true, cx); });
-    if (!checking()) cx?.timer?.every?.(150, (cx) => this.ask(cx));
+    if (!checking()) cx?.timer?.every?.(onWindows() ? 1000 : 150, (cx) => this.ask(cx));
   }
+
+  hear(cx) { if (onWindows() && shared(KEY_LEAD_RENAME)?.at) cx?.timer?.after?.(0, (cx) => this.ask(cx)); }
 
   ask(cx) {
     const id = takeLeadRename(), lead = id ? leadById(id) : null;
@@ -35,7 +39,7 @@ export class LeadNames {
   }
 
   open(id, { name = "", engine = null } = {}, cx, text = name, error = null) {
-    Object.assign(this, { id, was: name, engine, hint: engine ? `Default (${engine})` : "Default", error, at: Date.now() });
+    Object.assign(this, { id, was: name, engine, hint: engine ? tr("Default ({0})", engine) : tr("Default"), error, at: Date.now() });
     this.input.set_value(text);
     this.input.focus();
     try { this.input.set_selected_range({ start: 0, end: text.length }); } catch { }
@@ -51,7 +55,7 @@ export class LeadNames {
     if (!save || name === was) return;
     const why = await renameLead(id, name);
     if (!why) return;
-    notify({ title: "Lead name not saved", body: why, level: "info", timeout: 4000 });
+    notify({ title: tr("Lead name not saved"), body: why, level: "info", timeout: 4000 });
     if (!this.id) this.open(id, { name: was, engine }, cx, name, why);
   }
 

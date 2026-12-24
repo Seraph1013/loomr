@@ -1,18 +1,21 @@
 import { svg } from "gpui-kit";
 import { Textarea, TextareaState } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
-import { agents, panes, exec, hc, window } from "herdr";
+import { agents, panes, exec, hc, run, window, pickFiles } from "herdr";
 import { icon, SPIN_MS } from "./state.js";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
 import { round, spec, iconPath } from "./buttons.js";
 import { custom } from "./custom.js";
+import { gateAt, onWindows } from "./desk.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
 import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
+import { tr, live } from "./core/i18n.js";
 
 export const STATUS_MS = 5000;
+const STATUS_QUIET_MS = 30_000;
 export const WENT_OUT = ["sent", "unconfirmed", "unsubmitted"];
 export const UNSUBMITTED = "The text is in the agent's box but did not go. Press Enter in the terminal.";
 export const NOT_SENT = "The message was not sent.";
@@ -25,7 +28,7 @@ const CLEAR_KEYS = [...Array(24).fill("ctrl+k"), ...Array(24).fill("ctrl+u")], C
 async function clearBox(address) {
   try { return (await hc(["keys", bare(address), ...CLEAR_KEYS]))?.code === 0; } catch { return false; }
 }
-const asksNow = (address) => (agents() ?? []).find((x) => x.address === address)?.status === "blocked";
+const asksNow = (address) => (agents() ?? []).find((x) => x.address === address)?.status === "blocked" || Boolean(gateAt(address));
 export const RECEIPT_ROWS = 3;
 
 export function paneOf(address) {
@@ -39,29 +42,35 @@ export function tagsFor(agent, status) {
     .map((t) => ({ kind: t.kind, text: t.text, warn: Boolean(t.warn) }));
 }
 
-export const canPick = () => (window()?.platform ?? "macos") === "macos";
+export const canPick = () => ["macos", "windows"].includes(window()?.platform ?? "macos");
 
 export async function chooseFiles() {
+  if (onWindows()) {
+    try { return { files: (await pickFiles({ multiple: true })) ?? [], error: null }; }
+    catch { return { files: [], error: tr("The file dialog did not open. Drop the files on the chat instead.") }; }
+  }
   const script = ['set l to choose file with prompt "Attach files" with multiple selections allowed',
     'set o to ""', "repeat with f in l", "set o to o & POSIX path of f & linefeed", "end repeat", "return o"];
   try {
     const r = await exec("osascript", script.flatMap((s) => ["-e", s]));
-    if (r.code !== 0) return { files: [], error: /-128/.test(r.stderr) ? null : "The file dialog did not open. Drop the files on the chat instead." };
+    if (r.code !== 0) return { files: [], error: /-128/.test(r.stderr) ? null : tr("The file dialog did not open. Drop the files on the chat instead.") };
     return { files: r.stdout.split("\n").map((s) => s.trim()).filter(Boolean), error: null };
   } catch {
     return { files: [], error: "The file dialog closes after 30 seconds. Drop the files on the chat instead." };
   }
 }
 
-const base = (p) => p.split("/").pop();
+const base = (p) => p.split(/[\\/]/).pop();
 
 export const PASTE_ACTION = "flockbook_paste";
 export const PASTE_CONTEXT = "FlockbookComposer";
+const SPACE_KEYS = { "ctrl-alt-up": ["loomr_space_prev", "space.prev"], "ctrl-alt-down": ["loomr_space_next", "space.next"] };
 let pasteBound = false;
 function bindPaste(cx) {
   if (pasteBound || typeof cx?.bind_keys !== "function") return;
   try {
-    cx.bind_keys([{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` }]);
+    cx.bind_keys([{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` },
+      ...(onWindows() ? Object.entries(SPACE_KEYS).map(([keystroke, [action]]) => ({ keystroke, action, context: `${PASTE_CONTEXT} > Input` })) : [])]);
     pasteBound = true;
   } catch { }
 }
@@ -112,11 +121,11 @@ export function screenNote(list, screens, text) {
   const m = /^\/(\S+)$/.exec(String(text ?? "").trim());
   if (!m) return null;
   const name = m[1];
-  if ((screens ?? []).includes(name)) return `/${name} opens a screen in the terminal. Use it there.`;
+  if ((screens ?? []).includes(name)) return tr("/{0} opens a screen in the terminal. Use it there.", name);
   const c = (list ?? []).find((x) => x.name === name && x.screen);
   if (!c) return null;
   const example = argItems(c.args)[0]?.name || c.hint || "";
-  return `/${name} opens a menu in the terminal. Add a value, like /${name} ${example}.`;
+  return tr("/{0} opens a menu in the terminal. Add a value, like /{0} {1}.", name, example);
 }
 
 export function windowTop(top, pick, n, rows = SLASH_ROWS) {
@@ -146,29 +155,11 @@ export function withoutEnter(now, before) {
 
 export class Composer {
   constructor(_cx) {
-    this.input = TextareaState.new({ placeholder: "Reply to the agent", rows: 1 });
-    this.input.set_auto_grow?.(1, 8);
     bindPaste(_cx);
     bindSlash(_cx);
-    this.input.on("paste_other", (_e, cx) => cx.spawn((cx) => this.paste(cx, undefined)));
-    this.input.on("submit", (e, cx) => {
-      if (e?.shift) return;
-      cx.spawn((cx) => this.submit(cx));
-    });
     this.empty = true;
     this.typed = ["", ""];
-    this.input.on("change", (_e, cx) => {
-      const v = this.input.value();
-      const entered = withoutEnter(v, this.typed[1]) !== v;
-      if (v !== this.typed[1]) this.typed = [this.typed[1], v];
-      const e = !v.trim(); if (e !== this.empty) { this.empty = e; cx.notify(); }
-      if (!entered) {
-        if (this.slashClosed !== null && v !== this.slashClosed) this.slashClosed = null;
-        this.pick = 0; this.top = 0; this.wheel = 0;
-      }
-      if (slashToken(v, this.cursor()) || argQuery(v) !== null) cx.spawn((cx) => this.loadCommands(cx));
-      cx.notify();
-    });
+    live(this, "input", () => TextareaState.new({ placeholder: tr("Reply to the agent"), rows: 1 }), (input) => this.wire(input));
     this.cmds = new Map();
     this.cmdsBusy = false;
     this.agent = null;
@@ -192,6 +183,27 @@ export class Composer {
     this.receiptSeq = 0;
     this.lanes = new Map();
     watchComposerQuote(this, _cx);
+  }
+
+  wire(input) {
+    input.set_auto_grow?.(1, 8);
+    input.on("paste_other", (_e, cx) => cx.spawn((cx) => this.paste(cx, undefined)));
+    input.on("submit", (e, cx) => {
+      if (e?.shift) return;
+      cx.spawn((cx) => this.submit(cx));
+    });
+    input.on("change", (_e, cx) => {
+      const v = input.value();
+      const entered = withoutEnter(v, this.typed[1]) !== v;
+      if (v !== this.typed[1]) this.typed = [this.typed[1], v];
+      const e = !v.trim(); if (e !== this.empty) { this.empty = e; cx.notify(); }
+      if (!entered) {
+        if (this.slashClosed !== null && v !== this.slashClosed) this.slashClosed = null;
+        this.pick = 0; this.top = 0; this.wheel = 0;
+      }
+      if (slashToken(v, this.cursor()) || argQuery(v) !== null) cx.spawn((cx) => this.loadCommands(cx));
+      cx.notify();
+    });
   }
 
   setQuote(address, q, cx) {
@@ -307,7 +319,7 @@ export class Composer {
 
   async pollStatus(cx) {
     const a = this.address;
-    if (!a || this.statusBusy || Date.now() - this.statusAt < STATUS_MS) return;
+    if (!a || this.statusBusy || Date.now() - this.statusAt < (onWindows() && this.status.get(a) && this.agent?.status !== "working" ? STATUS_QUIET_MS : STATUS_MS)) return;
     this.statusBusy = true; this.statusAt = Date.now();
     try {
       const r = await sidecar.status(a);
@@ -324,18 +336,20 @@ export class Composer {
     this.files = this.files.concat(add); this.note = null; cx.notify();
   }
 
+  putText(text, cx) { this.input.replace(text); const v = this.input.value(); this.typed = [v, v]; this.empty = !v.trim(); cx.notify(); }
+
   async paste(cx, text) {
     const a = this.address;
     const r = await sidecar.pasteImage();
     if (this.address !== a) return;
     const files = r.error ? [] : pastedFiles(r.lines);
     if (files.length) return this.addFiles(files, cx);
-    if (text) { this.input.replace(text); const v = this.input.value(); this.typed = [v, v]; this.empty = !v.trim(); }
+    if (text) this.putText(text, cx);
     else if (r.error) this.note = { text: r.error.message, bad: true };
     cx.notify();
   }
 
-  async pick(cx) {
+  async attach(cx) {
     const r = await chooseFiles();
     if (r.error) this.note = { text: r.error, bad: true };
     this.addFiles(r.files, cx);
@@ -365,11 +379,11 @@ export class Composer {
   sendReceipt(a, r, cx, clear = false) {
     r.state = clear ? "clearing" : "sending"; r.note = null; r.code = null;
     cx?.notify?.();
-    const run = (this.lanes.get(a) ?? Promise.resolve()).then(() => this.deliverReceipt(a, r, cx, clear));
-    const tail = run.catch(() => {});
+    const sent = (this.lanes.get(a) ?? Promise.resolve()).then(() => this.deliverReceipt(a, r, cx, clear));
+    const tail = sent.catch(() => {});
     this.lanes.set(a, tail);
     tail.then(() => { if (this.lanes.get(a) === tail) this.lanes.delete(a); });
-    return run;
+    return sent;
   }
 
   async deliverReceipt(a, r, cx, clear = false) {
@@ -448,7 +462,7 @@ export class Composer {
       .text_color(strong ? t.foreground : t.muted).when(strong, (el) => el.bg(t.raised).font_weight(600)).when(Boolean(tip), (el) => el.tooltip(tip)).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => fn(cx)).child(label);
     const again = (r) => (cx) => cx.spawn((cx) => this.retryReceipt(address, r.id, cx));
-    const drop = (r) => act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), "Dismiss");
+    const drop = (r) => act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), tr("Dismiss"));
     const one = (r) => {
       const stuck = receiptStuck(r), full = boxFull(r), asks = agentAsks(r), wide = full || asks, files = filesLabel(r.files), text = receiptPreview(r.text);
       return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(4).py(6)
@@ -460,24 +474,24 @@ export class Composer {
           .when(r.state === "sending" || r.state === "clearing", (el) => el.child(svg(icon("spinner")).size(10).text_color(t.dim).spin(SPIN_MS)))
           .child(h_flex().min_w(0).gap(6).items_center()
             .when(stuck, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))
-            .child(div().min_w(0).when(!wide, (el) => el.truncate()).child(stuck ? r.note || NOT_SENT : RECEIPT_STATE[r.state] ?? "")))
-          .when(stuck && !wide, (el) => el.child(act(`receipt-retry-${r.id}`, "Retry", again(r))).child(drop(r)))
+            .child(div().min_w(0).when(!wide, (el) => el.truncate()).child(stuck ? tr(r.note || NOT_SENT) : tr(RECEIPT_STATE[r.state] ?? ""))))
+          .when(stuck && !wide, (el) => el.child(act(`receipt-retry-${r.id}`, tr("Retry"), again(r))).child(drop(r)))
           .when(wide, (el) => el.child(h_flex().gap(4).items_center()
-            .child(full ? act(`receipt-clear-${r.id}`, "Clear and resend", again(r), "Erases the text in the agent's box, then sends this message", true)
-              : act(`receipt-retry-${r.id}`, "Retry", again(r), "Sends it once the agent's question is answered"))
-            .child(act(`receipt-terminal-${r.id}`, "Open terminal", () => revealTerminal(address)))
+            .child(full ? act(`receipt-clear-${r.id}`, tr("Clear and resend"), again(r), tr("Erases the text in the agent's box, then sends this message"), true)
+              : act(`receipt-retry-${r.id}`, tr("Retry"), again(r), tr("Sends it once the agent's question is answered")))
+            .child(act(`receipt-terminal-${r.id}`, tr("Open terminal"), () => revealTerminal(address)))
             .child(drop(r)))));
     };
     return v_flex().id("receipts").w_full().gap(0)
       .when(all.length > shown.length, (el) => el.child(h_flex().id("receipts-more").w_full().justify_end().h(18).text_size(11).text_color(t.dim)
-        .child(`+${all.length - shown.length} earlier`)))
+        .child(tr("+{0} earlier", all.length - shown.length))))
       .children(shown.map(one));
   }
 
   tools(t, branch, empty) {
     const names = custom().buttons["输入框"], right = names.findIndex((n) => n === "分支" || n === "发送");
     const one = (n) => {
-      if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: "Attach files", onClick: (_e, cx) => cx.spawn((cx) => this.pick(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(15) }) : null;
+      if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: tr("Attach files"), onClick: (_e, cx) => cx.spawn((cx) => this.attach(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(15) }) : null;
       if (n === "分支") return branch ? h_flex().id("branch").min_w(0).gap(4).items_center().text_size(12).text_color(t.muted)
         .child(svg(iconPath(spec(n).icon ?? "branch")).size(12).flex_none()).child(div().max_w(200).truncate().child(spec(n).label ?? branch)) : null;
       if (n === "发送") return div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
@@ -504,10 +518,10 @@ export class Composer {
       .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child(s.kind === "arg" ? c.name : `/${c.name}`))
       .when(Boolean(c.hint), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(c.hint)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(c.description || ""))
-      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("needs a value")));
+      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(tr("needs a value"))));
     const more = s && s.items.length > SLASH_ROWS
       ? div().id("slash-more").w_full().px(10).pt(2).text_size(11).text_color(t.dim)
-        .child(`${s.top + 1}–${s.top + shown.length} of ${s.items.length}`)
+        .child(tr("{0}–{1} of {2}", s.top + 1, s.top + shown.length, s.items.length))
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
     const quote = this.quoteOf(this.address);
@@ -520,16 +534,17 @@ export class Composer {
         .on_click((_e, cx) => { this.files = this.files.filter((f) => f !== p); cx.notify(); }).child("×"));
     return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center()
       .key_context(PASTE_CONTEXT)
-      .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); cx.spawn((cx) => this.paste(cx, text)); })
+      .on_action(SPACE_KEYS["ctrl-alt-up"][0], () => run("space.prev")).on_action(SPACE_KEYS["ctrl-alt-down"][0], () => run("space.next"))
+      .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); if (text && onWindows()) return this.putText(text, cx); cx.spawn((cx) => this.paste(cx, text)); })
       .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
       .when(Boolean(quote), (el) => el.child(h_flex().id("quote").w_full().max_w(800).px(12).gap(6).items_center().text_size(12)
-        .child(div().flex_none().text_color(t.dim).child("Re"))
+        .child(div().flex_none().text_color(t.dim).child(tr("Re")))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`"${clipAnchor(quote.anchor, quote.selected ? 60 : 40)}"`))
         .child(div().id("quote-x").size(18).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim)
-          .tooltip("Remove quote").hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(tr("Remove quote")).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.clearQuote(this.address, cx)).child("×"))))
       .child(v_flex().id("box").w_full().max_w(800).rounded(16).bg(t.raised).border(1).border_color(t.border).shadow_sm().px(12).pt(10).pb(8).gap(6)
         .when(this.files.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(this.files.map(fileChip))))
@@ -539,7 +554,7 @@ export class Composer {
           .on_action(SLASH.down, (_e, cx) => this.slashKey("down", cx))
           .on_action(SLASH.complete, (_e, cx) => this.slashKey("complete", cx))
           .on_action(SLASH.close, (_e, cx) => this.slashKey("close", cx))
-          .child(Textarea.new(b.input).w_full()))
+          .child(Textarea.new(b.input).w_full().text_size(16)))
         .child(this.tools(t, branch, empty)))
       .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(12)
         .text_color(this.note.bad ? t.foreground : t.muted).child(this.note.text)));

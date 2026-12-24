@@ -1,3 +1,5 @@
+import { tr } from "./i18n.js";
+
 export const NODE_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 export const newId = (rand, now) => "n" + now.toString(36) + Math.floor(rand() * 36 ** 5).toString(36).padStart(5, "0");
@@ -85,9 +87,9 @@ export const REF_RE = /(^|[^\w#])#(tmx[a-z0-9]{3,40})(?![\w-])/gi;
 export const threadRefs = (text) => [...new Set([...String(text ?? "").matchAll(REF_RE)].map((m) => m[2]))];
 export function promoteError(message, repo) {
   const m = String(message ?? "");
-  if (/no live lead/i.test(m)) return "No live Lead for " + repo;
-  if (/not a live lead/i.test(m)) return "That Lead is no longer live for " + repo;
-  return m || "Send failed";
+  if (/no live lead/i.test(m)) return tr("No live Lead for {0}", repo);
+  if (/not a live lead/i.test(m)) return tr("That Lead is no longer live for {0}", repo);
+  return m || tr("Send failed");
 }
 export const toSave = (nodes) => nodes.map(({ id, text, depth, collapsed }) => ({ id, text, depth, collapsed }));
 export const sameMark = (a, b) => (a === b) || (Boolean(a) && Boolean(b) && JSON.stringify(a) === JSON.stringify(b));

@@ -2,10 +2,11 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
 import { theme } from "./paper.js";
-import { currentAgent, machineOf, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
+import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
 import { bare } from "./core/herd.js";
 import * as sidecar from "./sidecar.js";
 import { GUTTER, columnWidth } from "./estimate.js";
+import { tr, trn } from "./core/i18n.js";
 
 export const KEY_DATA = "flockbook.res.data";
 export const KEY_ON = "flockbook.res.on";
@@ -159,24 +160,24 @@ export function ago(ms, now = Date.now()) {
   if (!ms) return "";
   const s = Math.max(0, (now - ms) / 1000);
   if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
+  if (s < 3600) return tr("{0}m", Math.floor(s / 60));
+  if (s < 86400) return tr("{0}h", Math.floor(s / 3600));
+  return tr("{0}d", Math.floor(s / 86400));
 }
 
 export function openPlan(item, address, platform = window()?.platform) {
-  if (!item) return { why: "Nothing to open." };
-  if (item.kind === "cmd") return typeof item.target === "string" && item.target ? { copy: item.target } : { why: "Nothing to copy." };
+  if (!item) return { why: tr("Nothing to open.") };
+  if (item.kind === "cmd") return typeof item.target === "string" && item.target ? { copy: item.target } : { why: tr("Nothing to copy.") };
   if (item.kind !== "doc") {
-    return /^https?:\/\//i.test(item.target ?? "") ? { url: item.target } : { why: "Only web addresses open from here." };
+    return /^https?:\/\//i.test(item.target ?? "") ? { url: item.target } : { why: tr("Only web addresses open from here.") };
   }
   const path = String(item.target ?? "");
   const m = machineOf(address);
-  if (m) return { why: `This file is on ${m}. Open it there.` };
-  if (!path.startsWith("/")) return { why: "Not a full path." };
+  if (m) return { why: tr("This file is on {0}. Open it there.", m) };
+  if (!path.startsWith("/")) return { why: tr("Not a full path.") };
   const ext = (path.split("/").pop().split(".").pop() ?? "").toLowerCase();
-  if (!OPENS.includes(ext)) return { why: "Flockbook does not open this kind of file." };
-  if (item.exists !== true) return { why: "File not found." };
+  if (!OPENS.includes(ext)) return { why: tr("Flockbook does not open this kind of file.") };
+  if (item.exists !== true) return { why: tr("File not found.") };
   return { cmd: platform === "macos" ? "open" : "xdg-open", args: [path] };
 }
 
@@ -185,11 +186,11 @@ export async function openItem(item, address, cx, run = exec) {
   if (p.url) { cx?.open_url?.(p.url); return p; }
   if (p.copy) { cx?.write_to_clipboard?.(p.copy); return p; }
   if (!p.cmd) return p;
-  if (!(await sidecar.hasCommand("open-check"))) return { why: "Update the Flockbook helper to open files." };
+  if (!(await sidecar.hasCommand("open-check"))) return { why: tr("Update the Flockbook helper to open files.") };
   const a = await sidecar.openCheck(p.args[0]);
   const o = a.lines?.find((l) => l.type === "openable");
-  if (a.error || !o) return { why: a.error?.message ?? "Could not look at the file." };
-  if (o.ok !== true || typeof o.path !== "string" || !o.path.startsWith("/")) return { why: o.why || "Flockbook does not open this file." };
+  if (a.error || !o) return { why: a.error?.message ?? tr("Could not look at the file.") };
+  if (o.ok !== true || typeof o.path !== "string" || !o.path.startsWith("/")) return { why: o.why || tr("Flockbook does not open this file.") };
   const plan = { cmd: p.cmd, args: [o.path] };
   run(plan.cmd, plan.args);
   return plan;
@@ -330,7 +331,7 @@ export const panelOpen = () => Boolean(shared(KEY_OPEN)) && shared(KEY_RUN) === 
 
 export function resourcesButton(t, cur, button) {
   const on = panelOpen(), n = badgeFor(cur.address);
-  return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, "Resources (⌘⇧R)").relative()
+  return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, tr("Resources ({0})", hint("mod+shift+r"))).relative()
     .when(on, (b) => b.bg(t.selected).text_color(t.accent))
     .when(n > 0, (b) => b.child(div().id("resources-badge").absolute().top(2).right(1).min_w(15).h(15).px(3).rounded(8).flex().items_center().justify_center()
       .bg(t.accent).text_color(t.background).text_size(9.5).font_weight(600).child(n > 99 ? "99+" : String(n))));
@@ -345,18 +346,18 @@ export function toggleResources() {
 }
 
 export function emptyText(address, error = null, d = undefined) {
-  const m = machineOf(address) ?? "this machine";
-  if (!address) return ["No agent here", "Open an agent's tab to see what it pointed you to."];
-  if (error === "old") return ["Helper too old", `The Flockbook helper on ${m} is too old to list resources. Update it to see them here.`];
-  if (error === "missing") return ["No helper there", `${m} has no Flockbook helper yet. Install it from the chat to see resources here.`];
-  if (error === "nolog") return ["Can't find this chat's log", "Resources show up here once the agent's conversation has a log."];
-  if (error === "unreadable") return ["Can't read this chat's log", "Flockbook could not open the agent's log. It tries again in a moment."];
-  if (d?.loading) return ["Reading this chat…", loadingText(d.loading)];
-  if (d === null) return ["Reading this chat…", "Docs, artifacts and links show up here as they are found."];
-  return ["No resources yet", "Docs, artifacts and links the agent mentions in its replies show up here."];
+  const m = machineOf(address) ?? tr("this machine");
+  if (!address) return [tr("No agent here"), tr("Open an agent's tab to see what it pointed you to.")];
+  if (error === "old") return [tr("Helper too old"), tr("The Flockbook helper on {0} is too old to list resources. Update it to see them here.", m)];
+  if (error === "missing") return [tr("No helper there"), tr("{0} has no Flockbook helper yet. Install it from the chat to see resources here.", m)];
+  if (error === "nolog") return [tr("Can't find this chat's log"), tr("Resources show up here once the agent's conversation has a log.")];
+  if (error === "unreadable") return [tr("Can't read this chat's log"), tr("Flockbook could not open the agent's log. It tries again in a moment.")];
+  if (d?.loading) return [tr("Reading this chat…"), loadingText(d.loading)];
+  if (d === null) return [tr("Reading this chat…"), tr("Docs, artifacts and links show up here as they are found.")];
+  return [tr("No resources yet"), tr("Docs, artifacts and links the agent mentions in its replies show up here.")];
 }
 
-export const loadingText = (loading) => `Loading earlier… ${Math.min(99, Math.floor((loading.read * 100) / loading.size))}%`;
+export const loadingText = (loading) => tr("Loading earlier… {0}%", Math.min(99, Math.floor((loading.read * 100) / loading.size)));
 
 export class ResourcesView {
   constructor(cx) {
@@ -420,24 +421,24 @@ export class ResourcesView {
       .on_mouse_down("left", stop).on_click((e, cx) => { cx?.stop_propagation?.(); action(e, cx); }).child(svg(icon(name)).size(13));
 
     const header = h_flex().id("res-head").h(46).flex_none().px(14).gap(8).items_center()
-      .child(div().text_size(13).font_weight(600).text_color(t.foreground).child("Resources"))
-      .child(div().id("res-scope").h(22).px(8).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child("This agent"))
+      .child(div().text_size(13).font_weight(600).text_color(t.foreground).child(tr("Resources")))
+      .child(div().id("res-scope").h(22).px(8).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child(tr("This agent")))
       .child(div().flex_1())
       .child(div().id("res-count").flex_none().text_size(11.5).text_color(t.muted)
-        .child(`${items.length} item${items.length === 1 ? "" : "s"}${hidden ? ` · ${hidden} removed` : ""}`))
-      .child(iconBtn("res-close", "close", "Close (Esc)", () => this.closeSelf()));
+        .child(trn(items.length, "{0} item", "{0} items") + (hidden ? tr(" · {0} removed", hidden) : "")))
+      .child(iconBtn("res-close", "close", tr("Close (Esc)"), () => this.closeSelf()));
 
     const row = (it) => {
       const gone = it.kind === "doc" && it.exists !== true;
       const fresh = isNew(it, this.seenAtOpen);
-      const sub = gone ? `${it.detail} · File not found` : it.detail;
+      const sub = gone ? tr("{0} · File not found", it.detail) : it.detail;
       return h_flex().id(`res-${it.id}`).relative().px(10).py(7).mx(4).gap(10).items_start().rounded(8)
         .hover((s) => s.bg(t.hover))
         .on_hover((inside, cx) => { const was = this.hover; this.hover = inside ? it.id : this.hover === it.id ? null : this.hover; if (was !== this.hover) cx?.notify?.(); })
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => {
           const pending = openItem(it, address, cx);
-          cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: "Copied.", ok: true } : null; acx?.notify?.(); });
+          cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: tr("Copied."), ok: true } : null; acx?.notify?.(); });
         })
         .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(6).rounded(3).bg(t.accent)))
         .child(div().size(22).flex_none().mt(1).rounded(6).bg(t.raised).flex().items_center().justify_center()
@@ -450,9 +451,9 @@ export class ResourcesView {
           .child(div().truncate().text_size(11.5).text_color(t.muted).when(it.kind === "doc" || it.kind === "cmd", (el) => el.font_family("mono")).child(sub || it.target))
           .when(this.note?.id === it.id, (el) => el.child(div().text_size(11.5).text_color(this.note.ok ? t.muted : t.foreground).child(this.note.text))))
         .when(this.hover === it.id, (el) => el.child(h_flex().id(`res-acts-${it.id}`).gap(2).flex_none()
-          .child(iconBtn(`res-jump-${it.id}`, ACT_ICONS.jump, "Show in chat", () => jumpTo(it, tk)))
-          .when(it.kind !== "cmd", (a) => a.child(iconBtn(`res-copy-${it.id}`, ACT_ICONS.copy, "Copy", (_e, cx) => cx?.write_to_clipboard?.(it.target))))
-          .child(iconBtn(`res-remove-${it.id}`, ACT_ICONS.remove, "Remove from list", (_e, cx) => { removeItem(it, tk); cx?.notify?.(); }))));
+          .child(iconBtn(`res-jump-${it.id}`, ACT_ICONS.jump, tr("Show in chat"), () => jumpTo(it, tk)))
+          .when(it.kind !== "cmd", (a) => a.child(iconBtn(`res-copy-${it.id}`, ACT_ICONS.copy, tr("Copy"), (_e, cx) => cx?.write_to_clipboard?.(it.target))))
+          .child(iconBtn(`res-remove-${it.id}`, ACT_ICONS.remove, tr("Remove from list"), (_e, cx) => { removeItem(it, tk); cx?.notify?.(); }))));
     };
 
     const title = (g) => h_flex().id(`res-group-head-${g.id}`).px(10).mx(4).pt(8).pb(3).gap(4).items_center().rounded(6)
@@ -466,7 +467,7 @@ export class ResourcesView {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx?.stop_propagation?.(); this.expanded.add(g.id); cx?.notify?.(); })
-      .child(`Show ${g.rest} more`);
+      .child(tr("Show {0} more", g.rest));
     const body = items.length
       ? v_flex().id("res-list").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(layoutGroups(items, shared(KEY_COLLAPSED), [...this.expanded]).map((g) => v_flex().id(`res-group-${g.id}`)
         .child(title(g))

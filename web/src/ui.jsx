@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { Show, omit, onSettled } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { clsx } from "clsx";
@@ -132,7 +133,7 @@ export const Dialog = (props) => (
       <p class="text-[13px] leading-relaxed text-muted-foreground">{props.description}</p>
     </div>
     {props.children}
-    <button type="button" onClick={() => props.onClose()} class="absolute top-4 right-4 cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X class="size-4" /><span class="sr-only">Close</span></button>
+    <button type="button" onClick={() => props.onClose()} class="absolute top-4 right-4 cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X class="size-4" /><span class="sr-only">{tr("Close")}</span></button>
   </Modal>
 );
 

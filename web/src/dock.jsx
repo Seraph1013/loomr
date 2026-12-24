@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { Show } from "solid-js";
 import { Inbox, Layers, ListTree, MessagesSquare } from "./icons.jsx";
 import { TabsList } from "./ui.jsx";
@@ -6,9 +7,9 @@ const ICON = { chat: MessagesSquare, pending: Inbox, deliverables: Layers };
 
 export function PhoneDock(props) {
   const at = () => Math.max(0, props.tabs.indexOf(props.tab));
-  const name = (t) => props.labels[t] + (t === "pending" && props.pending ? ", " + props.pending + " pending" : "");
+  const name = (t) => props.labels[t] + (t === "pending" && props.pending ? tr(", ") + props.pending + " pending" : "");
   return (
-    <nav data-dock aria-label="Views" class="pd" style={{ "--pd-i": at() }}>
+    <nav data-dock aria-label={tr("Views")} class="pd" style={{ "--pd-i": at() }}>
       <TabsList class="pd-bar">
         <span aria-hidden="true" class="pd-pill" />
         {props.tabs.map((t) => {
@@ -23,7 +24,7 @@ export function PhoneDock(props) {
           );
         })}
       </TabsList>
-      <button type="button" data-outline-open aria-label="Outline" aria-pressed={props.outline ? "true" : "false"} title={props.keys ? "Outline \u00b7 " + props.keys : "Outline"}
+      <button type="button" data-outline-open aria-label={tr("Outline")} aria-pressed={props.outline ? "true" : "false"} title={props.keys ? tr("Outline · ") + props.keys : tr("Outline")}
         onClick={() => props.onOutline()} class="pd-key">
         <span class="pd-ico"><ListTree /><Show when={props.queued}><span class="dot hollow pd-alert" /></Show></span>
       </button>

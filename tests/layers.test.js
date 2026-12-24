@@ -1,8 +1,9 @@
 import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative as nativeRelative } from "node:path";
+import { dirname, join, relative as between, sep } from "node:path";
 
-const relative = (from, to) => nativeRelative(from, to).replaceAll("\\", "/");
+const relative = (a, b) => between(a, b).split(sep).join("/");
+
 const ROOT = join(import.meta.dir, "..");
 const read = (f) => readFileSync(join(ROOT, f), "utf8");
 const scanners = { js: new Bun.Transpiler({ loader: "js" }), jsx: new Bun.Transpiler({ loader: "jsx" }) };

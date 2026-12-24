@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { LED_COLOR } from "../../core/view.js";
 import { Moon, Sun } from "./icons.jsx";
@@ -57,8 +58,8 @@ export function RadialSwitcher(props) {
       <Show when={props.open}><div data-radial-catch class="rs-catch" onPointerDown={() => props.onOpen(false)} /></Show>
       <button type="button" ref={(el) => (dock = el)} data-radial-dock data-focus-on={focusOn() ? "true" : undefined}
         aria-expanded={props.open ? "true" : "false"}
-        aria-label={(caps().length ? "Switch workspace and controls" : "Quick controls") + (props.alert ? ", another workspace is blocked" : "")}
-        title={caps().length ? "Workspaces & controls" : "Quick controls"}
+        aria-label={(caps().length ? tr("Switch workspace and controls") : tr("Quick controls")) + (props.alert ? tr(", another workspace is blocked") : "")}
+        title={caps().length ? tr("Workspaces & controls") : tr("Quick controls")}
         style={{ left: geo().pivot.x - 22 + "px", top: geo().pivot.y - 22 + "px" }} class="rs-dock"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onLostPointerCapture={cancel} onClick={click}>
         <span class="rs-glyph" />
@@ -68,7 +69,7 @@ export function RadialSwitcher(props) {
         const p = () => geo().points[i()] ?? { x: 0, y: 0 };
         return (
           <button type="button" data-radial-cap={c().repo} data-target={target() === i() ? "" : undefined} aria-current={c().current ? "true" : undefined}
-            aria-label={"Switch to " + c().label} title={c().label} tabindex={props.open ? 0 : -1}
+            aria-label={tr("Switch to ") + c().label} title={c().label} tabindex={props.open ? 0 : -1}
             style={{ left: geo().pivot.x + "px", top: geo().pivot.y + "px", "--x": p().x + "px", "--y": p().y + "px", "--i": i() }}
             class="rs-cap" onClick={() => props.onPick(c().repo)}>
             <span class={cn("dot", LED_COLOR[c().tone])} />
@@ -76,26 +77,26 @@ export function RadialSwitcher(props) {
           </button>
         );
       }}</For>
-      <div data-radial-actions role="group" aria-label="Quick controls"
+      <div data-radial-actions role="group" aria-label={tr("Quick controls")}
         style={{ top: geo().actions.top + "px", right: geo().actions.right + "px" }} class="rs-actions">
         <Show when={props.showFocus}>
           <button type="button" data-chat-focus-toggle aria-pressed={props.focus ? "true" : "false"}
-            aria-label={props.focus ? "Focus on \u00b7 show all" : "Focus: hide background updates"}
-            title={props.focus ? "Focus on \u00b7 show all" : "Focus: hide background updates"}
+            aria-label={props.focus ? tr("Focus on · show all") : tr("Focus: hide background updates")}
+            title={props.focus ? tr("Focus on · show all") : tr("Focus: hide background updates")}
             tabindex={props.open ? 0 : -1}
             onClick={() => props.onToggleFocus?.()}
             class={cn("rs-act", props.focus && "rs-act-on")}>
             <FocusRingIcon active={props.focus} class="size-[15px] shrink-0" />
-            <span>Focus</span>
+            <span>{tr("Focus")}</span>
             <Show when={props.focus && props.hiddenCount > 0}>
               <span data-focus-hidden class="font-mono text-[11px] leading-none font-[600] tabular-nums">{props.hiddenCount}</span>
             </Show>
           </button>
         </Show>
-        <button type="button" data-radial-theme aria-label={props.dark ? "Light mode" : "Dark mode"} title={props.dark ? "Light mode" : "Dark mode"}
+        <button type="button" data-radial-theme aria-label={props.dark ? tr("Light mode") : tr("Dark mode")} title={props.dark ? tr("Light mode") : tr("Dark mode")}
           tabindex={props.open ? 0 : -1} onClick={() => props.onToggleTheme?.()} class="rs-act">
           <Show when={props.dark} fallback={<Moon class="size-[15px] shrink-0" />}><Sun class="size-[15px] shrink-0" /></Show>
-          <span>{props.dark ? "Light" : "Dark"}</span>
+          <span>{props.dark ? tr("Light") : tr("Dark")}</span>
         </button>
       </div>
     </div>

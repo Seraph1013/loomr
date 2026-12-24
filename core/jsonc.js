@@ -1,3 +1,5 @@
+import { tr } from "./i18n.js";
+
 const WIDE = { "“": '"', "”": '"', "‘": '"', "’": '"', "，": ",", "：": ":", "｛": "{", "｝": "}", "【": "[", "】": "]", "［": "[", "］": "]" };
 
 export class JsoncError extends Error {
@@ -13,28 +15,28 @@ export function parseJsonc(source) {
   };
   const wrong = (want) => {
     const c = s[i];
-    if (c === undefined) fail(`文件在这里就结束了，还缺${want}`);
-    if (WIDE[c]) fail(`这里用了中文标点 ${c}，要换成英文的 ${WIDE[c]}`);
-    fail(`这里应该是${want}，现在是 ${c}`);
+    if (c === undefined) fail(tr("the file ends here; still missing {0}", want));
+    if (WIDE[c]) fail(tr("a full-width {0} is here; use {1} instead", c, WIDE[c]));
+    fail(tr("expected {0} here, found {1}", want, c));
   };
   const skip = () => {
     for (;;) {
       while (i < s.length && /\s/.test(s[i])) i++;
       if (s.startsWith("//", i)) { const e = s.indexOf("\n", i); i = e < 0 ? s.length : e; }
-      else if (s.startsWith("/*", i)) { const e = s.indexOf("*/", i + 2); if (e < 0) fail("这段 /* 注释没有用 */ 结束"); i = e + 2; }
+      else if (s.startsWith("/*", i)) { const e = s.indexOf("*/", i + 2); if (e < 0) fail(tr("this /* comment has no closing */")); i = e + 2; }
       else return;
     }
   };
   const string = () => {
     const start = i++;
     while (i < s.length && s[i] !== '"') {
-      if (s[i] === "\n") fail("这个文字没有用英文双引号 \" 结束", start);
+      if (s[i] === "\n") fail(tr("this text has no closing \" quote"), start);
       i += s[i] === "\\" ? 2 : 1;
     }
-    if (i >= s.length) fail("这个文字没有用英文双引号 \" 结束", start);
+    if (i >= s.length) fail(tr("this text has no closing \" quote"), start);
     i++;
     try { return JSON.parse(s.slice(start, i)); }
-    catch { fail("这段文字里的反斜杠写法不对，路径里的 \\ 要写成 \\\\ 或 /", start); }
+    catch { fail(tr("a backslash in this text is wrong; in a path write \\\\ or /"), start); }
   };
   const value = () => {
     skip();
@@ -46,17 +48,17 @@ export function parseJsonc(source) {
       for (;;) {
         skip();
         if (s[i] === "}") { i++; return { value: out, members, start, end: i }; }
-        if (s[i] !== '"') wrong("用英文双引号括起来的名字，或 }");
+        if (s[i] !== '"') wrong(tr("a name in double quotes, or }"));
         const keyStart = i, key = string();
-        if (key in out) fail(`「${key}」写了两遍，只留一个`, keyStart);
+        if (key in out) fail(tr("\"{0}\" is written twice; keep one", key), keyStart);
         skip();
-        if (s[i] !== ":") wrong("英文冒号 :");
+        if (s[i] !== ":") wrong(tr("a colon :"));
         i++;
         const node = value();
         out[key] = node.value; members.push({ key, keyStart, node });
         skip();
         if (s[i] === ",") i++;
-        else if (s[i] !== "}") wrong("英文逗号 , 或 }");
+        else if (s[i] !== "}") wrong(tr("a comma , or }"));
       }
     }
     if (c === "[") {
@@ -68,11 +70,11 @@ export function parseJsonc(source) {
         items.push(value());
         skip();
         if (s[i] === ",") i++;
-        else if (s[i] !== "]") wrong("英文逗号 , 或 ]");
+        else if (s[i] !== "]") wrong(tr("a comma , or ]"));
       }
     }
     const word = /^(?:true|false|null|-?\d+(?:\.\d+)?)(?![\w.#])/.exec(s.slice(i, i + 40))?.[0];
-    if (word === undefined) wrong("一个值（文字要用英文双引号括起来，或写数字、true、false）");
+    if (word === undefined) wrong(tr("a value (text in double quotes, a number, true or false)"));
     i += word.length;
     return { value: JSON.parse(word), start, end: i };
   };
@@ -80,7 +82,7 @@ export function parseJsonc(source) {
   if (i >= s.length) return { value: Object.create(null), members: [], start: 0, end: 0, blank: true };
   const root = value();
   skip();
-  if (i < s.length) wrong("文件结尾");
+  if (i < s.length) wrong(tr("the end of the file"));
   return root;
 }
 

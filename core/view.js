@@ -1,3 +1,5 @@
+import { tr } from "./i18n.js";
+
 export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export const STREAM_LIMIT = 40, POST_LIMIT = 120, POST_CHARS = 240, SUMMARY_CHARS = 130, RECEIPT_MS = 3000, HISTORY_PAGE = 10, HISTORY_STEP = 20;
@@ -33,6 +35,14 @@ export const isReady = (t) => !t.retired && !t.shell && t.status === "OPEN" && t
 export const isStale = (t) => !t.retired && t.status === "STALE";
 export const pendingOf = (threads) => threads.filter(isPending);
 export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: String(o.label), recommended: o.recommended === true }));
+
+export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {
+  const at = new Map(threads.filter((t) => t.terminal && !t.retired).map((t) => [t.terminal, t])), out = [];
+  for (const [id, g] of Object.entries(gates)) { const t = at.get(id) ?? null; if (!t || !isPending(t)) out.push({ terminal: id, kind: g.kind, agent: g.agent ?? leads[id]?.agent ?? null, thread: t, repo: t?.repo ?? leads[id]?.repo ?? null, name: t?.title ?? leads[id]?.name ?? leads[id]?.repo ?? null }); }
+  for (const t of threads) if (t.terminal && !gates[t.terminal] && !t.retired && !isPending(t) && (t.terminal_status === "blocked" || t.terminal_status === "error")) out.push({ terminal: t.terminal, kind: t.terminal_status === "error" ? "error" : "permission", agent: null, thread: t, repo: t.repo, name: t.title });
+  return out;
+};
+export const waitingIn = (threads, desk) => [...pendingOf(threads), ...stuckOf(threads, desk)];
 
 const lowKey = (s) => String(s ?? "").trim().toLowerCase();
 export function scopeRepo(space, repos = []) {
@@ -76,14 +86,30 @@ export const leadState = ({ mode, status = null, waiting = false, link = "idle" 
 export const STATES = Object.freeze({
   live: Object.freeze({ label: "Live", tone: "working" }),
   unverified: Object.freeze({ label: "Unverified", tone: "unverified" }),
+  failed: Object.freeze({ label: "Failed", tone: "blocked" }),
+  gone: Object.freeze({ label: "Worker gone", tone: "blocked" }),
+  own: Object.freeze({ label: "Verified · own check", tone: "done", mark: "✓", own: true }),
   observing: Object.freeze({ label: "Observing", tone: "unverified" }),
   verified: Object.freeze({ label: "Verified", tone: "done", mark: "✓" }),
 });
+const JUDGES = new Set(["evidence", "verify", "dispatch"]);
+export function troubleOf(t, events = []) {
+  if (!t || t.retired || isWorking(t) || isVerified(t) || t.observing || isPending(t)) return null;
+  if (t.trouble) return t.trouble;
+  const last = events.findLast((e) => JUDGES.has(e.kind) && (e.kind === "dispatch" || (e.evidence && e.evidence.exit != null)));
+  const own = t.verify?.head && t.evidence_head && (!t.verify.thread || t.verify.thread === t.thread) && t.verify.head.slice(0, 7) === t.evidence_head.slice(0, 7) ? t.verify : null;
+  if (own && own.exit !== 0 && !(last && last.ts > own.ts)) return { kind: "failed", exit: own.exit };
+  if (last && last.kind !== "dispatch" && last.evidence.exit !== 0) return { kind: "failed", exit: last.evidence.exit };
+  return t.status === "STALE" && t.terminal && !t.evidence_head ? { kind: "gone" } : null;
+}
+const failedIn = (t, events) => { const x = troubleOf(t, events); return x?.kind === "failed" ? x : null; };
+export const basisOf = (t, events = []) => t?.basis ?? events.findLast((e) => e.kind === "verify" && e.evidence?.exit === 0)?.evidence?.basis ?? null;
+export const unconfinedOf = (t, events = []) => t?.unconfined === true || events.findLast((e) => e.kind === "dispatch")?.assignee?.unconfined === true;
 export const isWorking = (t) => t?.terminal_status === "working";
 export const isVerified = (t) => t?.verified === true && !t.observing;
 export const threadState = (t) => (isWorking(t) ? "live" : isVerified(t) ? "verified" : "unverified");
 export const terminalBlocked = (t) => toneOf(t?.terminal_status) === "blocked";
-export const terminalAlert = (t) => (t.terminal_status === "error" ? "Terminal error: @" + (t.terminal ?? "?") : "Terminal blocked: @" + (t.terminal ?? "?") + " waits on a prompt");
+export const terminalAlert = (t) => (t.terminal_status === "error" ? tr("Terminal error: @{0}", t.terminal ?? "?") : tr("Terminal blocked: @{0} waits on a prompt", t.terminal ?? "?"));
 export function taskStatus(t) {
   if (isPending(t)) return { label: "Blocked", tone: "blocked" };
   if (terminalBlocked(t)) return { label: "Blocked", tone: "blocked", terminal: true };
@@ -92,7 +118,9 @@ export function taskStatus(t) {
 export function cardStatus(c, group, now) {
   const grp = group ?? c.group ?? null;
   if (grp === "snoozed" && c.snoozedUntil) return { label: snoozeLeft(c.snoozedUntil, now), tone: "offline" };
-  return taskStatus(c.thread);
+  if (c.trouble) return STATES[c.trouble.kind];
+  const st = taskStatus(c.thread);
+  return st === STATES.verified && c.basis === "own" ? STATES.own : st;
 }
 const SETTLED_RE = /^(VERIFIED|WITHDRAWN|SUPERSEDED)/;
 export function rowTerminal(t, e = null) {
@@ -106,11 +134,11 @@ export function pastWorker(t, e = null, events = []) {
   const name = t?.worker || (by ? handleOf(by) : null);
   return name && name !== "?" ? name : null;
 }
-export const COMPACT_GROUPS = new Set(["unverified", "verified", "snoozed"]);
+export const COMPACT_GROUPS = new Set(["failed", "unverified", "verified", "snoozed"]);
 export const isCompactGroup = (g) => COMPACT_GROUPS.has(g);
 export function compactRow(c, group, now) {
   const t = c.thread, grp = group ?? c.group ?? null, st = cardStatus(c, grp, now);
-  return { title: t.title ?? t.thread, label: st.label, tone: st.tone, time: grp === "snoozed" && c.snoozedUntil ? st.label : age(t.updated, now), mark: st.mark ?? null };
+  return { title: t.title ?? t.thread, label: st.label, tone: st.tone, time: grp === "snoozed" && c.snoozedUntil ? st.label : age(t.updated, now), mark: st.mark ?? null, own: st.own === true };
 }
 export const BLOCKED_TAG = Object.freeze({ awaiting_approval: "Approval", needs_input: "Needs input", observe_breaker: "Drifted twice", observe_timeout: "Observation overdue" });
 export const blockedTag = (k) => BLOCKED_TAG[k] ?? BLOCKED_TAG.needs_input;
@@ -139,14 +167,14 @@ export function viewedThreads(threads, extra = []) {
   return want;
 }
 const parsed = (r) => { if (r.code !== 0) throw new Error(firstLine(r.stderr || r.stdout) || "feed exit " + r.code); return JSON.parse(r.stdout); };
-export async function loadFeed(feed, cache = new Map(), extra = []) {
-  const view = parsed(await feed(["view", "--json", ...(extra.length ? ["--threads", extra.join(",")] : [])]));
+export async function loadFeed(feed, cache = new Map(), extra = [], { desk = false } = {}) {
+  const view = parsed(await feed(["view", "--json", ...(desk ? ["--desk"] : []), ...(extra.length ? ["--threads", extra.join(",")] : [])]));
   const byId = new Map(view.threads.map((t) => [t.thread, t]));
   const entries = Object.entries(view.events).map(([id, events]) => {
     const t = byId.get(id), stamp = t.updated + "|" + t.events, hit = cache.get(id);
     return [id, hit?.stamp === stamp ? hit : { stamp, events }];
   });
-  return { threads: view.threads, events: new Map(entries) };
+  return { threads: view.threads, events: new Map(entries), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {} } : {}) };
 }
 
 const MD_HINT = /[`~#>\-*+[_]/;
@@ -208,7 +236,7 @@ export function summaryOf(text, max = SUMMARY_CHARS) {
 export const fullPostText = (e) => (e.kind === "dispatch" ? ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)] : e.kind === "intent" ? [plain(e.title), plain(e.body)] : [plain(e.body)]).filter(Boolean).join(" · ");
 export const postText = (e) => clip(fullPostText(e), POST_CHARS);
 export const handleOf = (e) => e.terminal || String(e.author ?? "?").split(":").at(-1);
-export const postByline = (e) => (e.role === "human" ? "You" : e.role === "system" ? "System" : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
+export const postByline = (e) => (e.role === "human" ? tr("You") : e.role === "system" ? tr("System") : e.role === "orchestrator" ? (handleOf(e) === "?" ? "Lead" : `Lead ${handleOf(e)}`) : handleOf(e));
 
 const THREAD_POSTS_CACHE = new WeakMap();
 export function postsOf(threads, events, limit = POST_LIMIT) {
@@ -244,7 +272,7 @@ export function evidenceUrl(ev) {
   const hit = (ev.summary?.includes("http") && ev.summary.match(EV_LINK)) || (ev.cmd?.includes("http") && ev.cmd.match(EV_LINK));
   return hit ? hit[0].replace(/[.,;:!?]+$/, "") : null;
 }
-export const foldHint = (e) => (e.body_ref ? `⋯ +${e.body_ref.bytes}B · feed body ${e.id}` : null);
+export const foldHint = (e) => (e.body_ref ? "⋯ " + tr("+{0}B · feed body {1}", e.body_ref.bytes, e.id) : null);
 
 export function eventsFor(events, threadId) {
   if (!events) return [];
@@ -255,9 +283,9 @@ export function eventsFor(events, threadId) {
 const isObservation = (e) => e.kind === "observe_ok" || e.kind === "observe_drift";
 export function eventBodyText(e) {
   if (!e) return "";
-  if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && "dead end: " + plain(e.dead_end)].filter(Boolean).join(" · ");
+  if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && tr("dead end: {0}", plain(e.dead_end))].filter(Boolean).join(" · ");
   if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)].filter(Boolean).join(" · ");
-  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? "Moved under " + e.parent_thread : "Detached from parent");
+  if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? tr("Moved under {0}", e.parent_thread) : tr("Detached from parent"));
   return plain(e.body);
 }
 export const isNoiseEvent = (e) => !e || (e.role === "system" && e.kind === "progress") || (!plain(e.body) && !e.evidence && !isObservation(e) && e.kind !== "dispatch" && e.kind !== "intent" && e.kind !== "reparent");
@@ -384,13 +412,13 @@ export function nextSnoozeExpiry(map, now) {
 }
 export function snoozeLeft(untilMs, now) {
   const rem = Math.max(0, Number(untilMs) - now);
-  if (rem < 60_000) return "due now";
+  if (rem < 60_000) return tr("due now");
   const mins = Math.ceil(rem / 60_000);
-  if (mins < 60) return `in ${mins}m`;
+  if (mins < 60) return tr("in {0}m", mins);
   const hrs = Math.floor(rem / 3600_000);
-  if (hrs < 24) return `in ${hrs}h`;
+  if (hrs < 24) return tr("in {0}h", hrs);
   const days = Math.floor(hrs / 24), remH = hrs % 24;
-  return remH ? `in ${days}d ${remH}h` : `in ${days}d`;
+  return remH ? tr("in {0}d {1}h", days, remH) : tr("in {0}d", days);
 }
 export function quoteTextFor(t) {
   const title = plain(t?.title) || t?.thread || "";
@@ -440,6 +468,7 @@ export function compactThread(t, list = [], hit = null) {
     thread: t.thread, title: t.title, repo: t.repo, status: t.status, terminal: t.terminal, updated: t.updated, event_count: list.length || t.events || 0,
     needs: t.needs, needs_open: t.needs_open, verified: isVerified(t) || null, observing: t.observing || null, verify: isVerified(t) && t.verify ? { ts: t.verify.ts, exit: t.verify.exit } : null,
     blocked_kind: t.blocked_kind, blocked_at: t.blocked_at, blocked_options: t.blocked_options, blocked_event_id: t.blocked_event_id, blocked_head: t.blocked_head, ask: ask && present({ id: ask.id, body: ask.body ?? eventBodyText(ask), body_ref: refOf(ask) }),
+    trouble: failedIn(t, list), evidence_head: t.evidence_head?.slice(0, 7), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) || null,
     artifacts: artifactsOf(t, list).filter((a) => a.url !== shown).slice(0, 2).map((a) => present({ url: a.url, label: a.label || null })), past_worker: t.terminal ? null : pastWorker(t, null, list), latest, hit: compactEvent(hit),
   });
 }
@@ -449,18 +478,18 @@ export const activityMs = (t) => Math.max(parseMs(t.updated), isVerified(t) && t
 export const byActivity = (a, b) => activityMs(b) - activityMs(a) || (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0);
 
 export function deliverableGroups(threads, events, { now, snoozed = {}, query = "" }) {
-  const out = { needsYou: [], snoozed: [], live: [], unverified: [], verified: [] };
+  const out = { needsYou: [], snoozed: [], live: [], failed: [], unverified: [], verified: [] };
   for (const c of streamCards(threads, events, query)) {
     const t = c.thread, list = eventsFor(events, t.thread);
     const actMs = Math.max(activityMs(t), parseMs(c.latest?.ts));
     const snoozedUntil = snoozeUntilOf(snoozed, t.thread);
-    const base = { ...c, artifacts: artifactsOf(t, list.length || !t.latest ? list : [t.latest]), actMs, snoozedUntil: null, group: "" };
+    const base = { ...c, artifacts: artifactsOf(t, list.length || !t.latest ? list : [t.latest]), actMs, snoozedUntil: null, group: "", trouble: troubleOf(t, list), basis: isVerified(t) ? basisOf(t, list) : null, unconfined: unconfinedOf(t, list) };
     if (isPending(t) && snoozedUntil > now) { base.snoozedUntil = snoozedUntil; base.group = "snoozed"; }
-    else base.group = isPending(t) ? "needsYou" : threadState(t);
+    else base.group = isPending(t) ? "needsYou" : base.trouble ? "failed" : threadState(t);
     out[base.group].push(base);
   }
   const newest = (a, b) => b.actMs - a.actMs || (a.thread.updated < b.thread.updated ? 1 : a.thread.updated > b.thread.updated ? -1 : 0);
-  out.unverified.sort(newest); out.verified.sort(newest);
+  out.failed.sort(newest); out.unverified.sort(newest); out.verified.sort(newest);
   out.snoozed.sort((a, b) => a.snoozedUntil - b.snoozedUntil || (a.thread.updated < b.thread.updated ? 1 : a.thread.updated > b.thread.updated ? -1 : 0));
   const total = Object.values(out).reduce((n, l) => n + l.length, 0);
   return { ...out, total, query: String(query ?? "").trim() };
@@ -483,5 +512,5 @@ export const focusCommand = (terminal, { agents = [], panes = [] } = {}) =>
   panes.some((p) => p.terminal === terminal) ? ["pane.focus", { terminal }] : agents.some((a) => a.address === terminal) ? ["agent.focus", { terminal }] : ["terminal.peek", { terminal }];
 export function age(ts, now) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
-  return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d";
+  return s < 60 ? tr("{0}s", s) : s < 3600 ? tr("{0}m", Math.floor(s / 60)) : s < 86400 ? tr("{0}h", Math.floor(s / 3600)) : tr("{0}d", Math.floor(s / 86400));
 }

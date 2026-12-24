@@ -1,8 +1,8 @@
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, skin, custom, CLOSE_TIP } from "./ui.js";
+import { div, v_flex, h_flex, skin, custom, passOn, winHost, agentStates } from "./ui.js";
 import { buttonOf } from "./core/custom.js";
-import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
+import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, shared, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { INK, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove, txt, flexCenter, softFill } from "./kit/tokens.js";
 import {
   feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY,
@@ -10,14 +10,18 @@ import {
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, terminalAlert,
   blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt,
-  openTarget, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
+  openTarget, stuckOf, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
 } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
+import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
+import { tr, trn, live, langNow, relabel } from "./core/i18n.js";
 
+const starts = () => shared("loomr.lead.starts");
+const isPendingNow = (t) => String(t.status).startsWith("BLOCKED");
 const receiptNow = (ok, text) => receiptOf(ok, text, Date.now());
 
-const TICK_MS = 1000, REFRESH_MS = 5000, ROW_CHARS = 280, GROUP_STEP = 25;
+const TICK_MS = 1000, REFRESH_MS = 5000, QUIET_MS = 10_000, OWN_TOUCH_MS = 700, ROW_CHARS = 280, GROUP_STEP = 25;
 const BAR_H = 56;
 const TERM_ALERT = "#e5484d";
 const LIVE_GREEN = "#16865a", LIVE_GREEN_DARK = "#3fb37f";
@@ -37,9 +41,8 @@ export default class Spec01Panel extends View {
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
     this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Set();
     this.loaded = false; this.loading = false; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
-    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map();
-    this.search = InputState.new({ placeholder: "Search threads…" });
-    this.search.on("change", (_e, cx) => cx.notify());
+    this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map(); this.sentPicks = new Map();
+    live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
     if (checking()) return;
     this.loadSnooze(cx);
@@ -59,7 +62,7 @@ export default class Spec01Panel extends View {
         const touched = stateChange(ch);
         if (touched.snooze) this.loadSnooze(cx);
         if (touched.outline) { this.outliner.refresh(cx); this.watchOutlines(cx); }
-        if (touched.feed) { this.dirty = true; this.tick(cx); }
+        if (touched.feed && !(winHost() && (this.loading || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
       }
     });
     this.watchOutlines(cx);
@@ -90,10 +93,11 @@ export default class Spec01Panel extends View {
     this.search.set_value("");
     this.streamKey = this.repo + "|";
     const now = Date.now(), groups = deliverableGroups(inScope(this.threads, this.repo), this.events, { now, snoozed: this.snoozed, query: "" });
-    const key = ["needsYou", "live", "unverified", "verified", "snoozed"].find((k) => groups[k].some((c) => c.thread.thread === threadId));
+    const key = ["needsYou", "live", "failed", "unverified", "verified", "snoozed"].find((k) => groups[k].some((c) => c.thread.thread === threadId));
     if (key === "needsYou") { this.tab = "pending"; cx.notify(); return; }
     const at = groups[key]?.findIndex((c) => c.thread.thread === threadId) ?? -1;
-    if (key === "unverified") { if (at >= freshCount(groups.unverified, now)) this.groupLimits.set(key, true); }
+    if (key === "failed") this.groupLimits.set(key, at + 1);
+    else if (key === "unverified") { if (at >= freshCount(groups.unverified, now)) this.groupLimits.set(key, true); }
     else if (key === "verified" || key === "snoozed") { this.openSections.add(key); if (at >= this.groupLimitOf(key)) this.groupLimits.set(key, at + 1); }
     if (key !== "live") this.unfolded.add(threadId);
     if (!this.expanded.has(threadId)) this.toggleExpand(threadId, cx);
@@ -130,24 +134,24 @@ export default class Spec01Panel extends View {
       try { await writeTextFile(path, text, this.snoozeRaw ?? null); this.snoozeRaw = text; }
       catch {
         try { const cur = await readTextFile(path); await writeTextFile(path, text, cur ?? null); this.snoozeRaw = text; }
-        catch (err) { this.receipt = receiptNow(false, "Snooze save failed · " + firstLine(err?.message ?? err)); cx.notify(); }
+        catch (err) { this.receipt = receiptNow(false, tr("Snooze save failed · {0}", firstLine(err?.message ?? err))); cx.notify(); }
       }
     });
   }
 
   snoozeThread(t, ms, label, cx) {
     const now = Date.now(), next = setSnoozeEntry(pruneSnooze(this.snoozed, now), t.thread, now + ms);
-    this.saveSnooze(next, cx, `Snoozed ${label} → ${clip(t.title ?? t.thread, 24)}`);
+    this.saveSnooze(next, cx, tr(label === "1d" ? "Snoozed 1 day → {0}" : "Snoozed 3 days → {0}", clip(t.title ?? t.thread, 24)));
   }
 
   unsnoozeThread(t, cx) {
     const now = Date.now(), next = setSnoozeEntry(pruneSnooze(this.snoozed, now), t.thread, 0);
-    this.saveSnooze(next, cx, `Back in Inbox → ${clip(t.title ?? t.thread, 24)}`);
+    this.saveSnooze(next, cx, tr("Back in Inbox → {0}", clip(t.title ?? t.thread, 24)));
   }
 
   citeThread(t, cx) {
     setShared(QUOTE_SHARED_KEY, { text: quoteTextFor(t), thread: t.thread, at: Date.now() });
-    this.receipt = receiptNow(true, "Quoted into composer → " + clip(t.title ?? t.thread, 24));
+    this.receipt = receiptNow(true, tr("Quoted into composer → {0}", clip(t.title ?? t.thread, 24)));
     cx.notify();
   }
 
@@ -156,15 +160,15 @@ export default class Spec01Panel extends View {
     if (this.confirmWithdraw !== t.thread) { this.confirmWithdraw = t.thread; cx.notify(); return; }
     this.confirmWithdraw = null;
     this.withdrawing.add(t.thread);
-    this.receipt = receiptNow(true, "Withdrawing → " + clip(t.title ?? t.thread, 24));
+    this.receipt = receiptNow(true, tr("Withdrawing → {0}", clip(t.title ?? t.thread, 24)));
     cx.notify();
     cx.spawn(async (cx) => {
       try {
         const r = await this.feed(["withdraw", t.thread, "--role", "human", "withdrawn from the Threads panel"]);
-        if (r.code !== 0) this.receipt = receiptNow(false, "Withdraw failed · " + (firstLine(r.stderr || r.stdout) || "exit " + r.code));
-        else { this.receipt = receiptNow(true, "Withdrawn → " + clip(t.title ?? t.thread, 24)); this.dirty = true; }
+        if (r.code !== 0) this.receipt = receiptNow(false, tr("Withdraw failed · {0}", firstLine(r.stderr || r.stdout) || tr("exit {0}", r.code)));
+        else { this.receipt = receiptNow(true, tr("Withdrawn → {0}", clip(t.title ?? t.thread, 24))); this.dirty = true; }
       } catch (err) {
-        this.receipt = receiptNow(false, "Withdraw failed · " + firstLine(err?.message ?? err));
+        this.receipt = receiptNow(false, tr("Withdraw failed · {0}", firstLine(err?.message ?? err)));
       } finally {
         this.withdrawing.delete(t.thread);
         cx.notify();
@@ -180,6 +184,7 @@ export default class Spec01Panel extends View {
 
   tick(cx) {
     const now = Date.now();
+    if (this.inputLang !== langNow()) { this.inputLang = langNow(); relabel(); for (const [k, i] of [...this.inputs]) if (!i.value()) { i.release(); this.inputs.delete(k); } this.syncInputs(); cx.notify(); }
     if (this.nextWake && now >= this.nextWake) {
       this.snoozed = pruneSnooze(this.snoozed, now);
       this.nextWake = nextSnoozeExpiry(this.snoozed, now);
@@ -190,15 +195,19 @@ export default class Spec01Panel extends View {
     if (this.receipt && !liveReceipt(this.receipt, now)) { this.receipt = null; cx.notify(); }
     if (this.outliner.follow(cx)) cx.notify();
     if (this.tab === "outline" && this.outliner.stale(now) && window()?.visible !== false) this.outliner.refresh(cx);
-    if (now - this.lastLoad > REFRESH_MS) this.dirty = true;
+    const states = winHost() ? agentStates() : null, moved = states !== this.states;
+    this.states = states;
+    if ((winHost() && moved) || now - this.lastLoad > (winHost() && !this.hurry(now) ? QUIET_MS : REFRESH_MS)) this.dirty = true;
     if (!this.dirty || this.loading || window()?.visible === false) return;
     this.dirty = false; this.loading = true;
     cx.spawn(async (cx) => {
-      try { const { threads, events } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded]); this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
+      try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; this.loading = false; this.lastLoad = Date.now(); cx.notify();
     });
   }
+
+  hurry(now) { return Object.keys(this.desk?.gates ?? {}).length > 0 || (starts() ?? []).some((s) => !s.up && now - s.at < 90_000); }
 
   syncInputs() {
     const now = Date.now();
@@ -210,7 +219,7 @@ export default class Spec01Panel extends View {
   }
   input(id) {
     if (!this.inputs.has(id)) {
-      const i = InputState.new({ placeholder: "Reply · Enter to send" });
+      const i = InputState.new({ placeholder: tr("Reply · Enter to send") });
       i.on("change", (_e, cx) => cx.notify()); i.on("submit", (_e, cx) => this.send(id, cx));
       this.inputs.set(id, i);
     }
@@ -252,21 +261,21 @@ export default class Spec01Panel extends View {
   answer(id, text, cx, input = null) {
     const thread = this.threads.find((t) => t.thread === id);
     if (!thread || !text.trim()) return;
-    input?.set_value(""); this.receipt = receiptNow(true, "Sending → " + (thread.terminal ?? thread.thread)); cx.notify();
+    input?.set_value(""); this.receipt = receiptNow(true, tr("Sending → {0}", thread.terminal ?? thread.thread)); cx.notify();
     cx.spawn(async (cx) => {
       const r = await deliverReply((a) => this.feed(a), thread, text).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
-      if (!r?.ok) input?.set_value(text); else if (this.reply === id) { this.reply = null; this.syncInputs(); }
-      this.receipt = r?.ok ? receiptNow(true, "Sent → " + r.target) : receiptNow(false, `Send failed · ${r.step} → ${r.target} · ${r.note}`);
+      if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
+      this.receipt = r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
       this.dirty = true; cx.notify();
     });
   }
 
   openArtifact(url, cx) {
     const target = openTarget(url, home());
-    this.receipt = target ? receiptNow(true, "Opened → " + target) : receiptNow(false, "Can't open · " + url); cx.notify();
-    if (target) cx.spawn(async (cx) => { if ((await exec("open", [target]))?.code) { this.receipt = receiptNow(false, "Open failed · " + target); cx.notify(); } });
+    this.receipt = target ? receiptNow(true, tr("Opened → {0}", target)) : receiptNow(false, tr("Can't open · {0}", url)); cx.notify();
+    if (target) cx.spawn(async (cx) => { if ((await exec("open", [target]))?.code) { this.receipt = receiptNow(false, tr("Open failed · {0}", target)); cx.notify(); } });
   }
-  focus(terminal, cx) { run(...focusCommand(terminal, { agents: agents(), panes: panes() })); this.receipt = receiptNow(true, "Focused → " + terminal); cx.notify(); }
+  focus(terminal, cx) { run(...focusCommand(terminal, { agents: agents(), panes: panes() })); this.receipt = receiptNow(true, tr("Focused → {0}", terminal)); cx.notify(); }
   meta(text, color = INK.dim) { return div().flex_none().text_size(10).font_family(MONO).text_color(color).child(text); }
 
   badge(id, terminal) {
@@ -281,7 +290,7 @@ export default class Spec01Panel extends View {
     if (!text) return null;
     return v_flex().gap(4).w_full()
       .child(div().w_full().whitespace_normal().text_size(size).line_height("21px").text_color(color).child(text))
-      .when(s.clipped, (el) => el.child(div().id(id).self_start().px(6).py(2).ml(-6).rounded(7).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((st) => st.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.toggleSet(this.fullBodies, key, cx))).child(open ? "Show less" : "Show more")));
+      .when(s.clipped, (el) => el.child(div().id(id).self_start().px(6).py(2).ml(-6).rounded(7).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((st) => st.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.toggleSet(this.fullBodies, key, cx))).child(open ? tr("Show less") : tr("Show more"))));
   }
 
   tabKey(id, label, led) { return hwSegment(label, this.tab === id, led).id("ptab-" + id).cursor_pointer().on_click((_e, cx) => { this.tab = id; cx.notify(); }); }
@@ -289,8 +298,8 @@ export default class Spec01Panel extends View {
   word(name, fallback) { return this.button(name).label ?? fallback; }
   on(name) { return custom().buttons["右栏卡片"].includes(name); }
   tabs(pending, queued) {
-    const own = { "收件箱": () => this.cleanTab("pending", this.word("收件箱", "Inbox"), pending, pending > 0), "线程": () => this.cleanTab("stream", this.word("线程", "Threads")),
-      "大纲": () => this.cleanTab("outline", this.word("大纲", "Outline"), queued) };
+    const own = { "收件箱": () => this.cleanTab("pending", this.word("收件箱", tr("Inbox")), pending, pending > 0), "线程": () => this.cleanTab("stream", this.word("线程", tr("Threads"))),
+      "大纲": () => this.cleanTab("outline", this.word("大纲", tr("Outline")), queued) };
     return custom().buttons["右栏页签"].map((n) => {
       if (own[n]) return own[n]();
       const b = this.button(n), path = /\.svg$/.test(b.icon ?? "") ? "loomr-user/icons/" + b.icon : "mods/loomr/icons/" + (b.icon ?? "tool") + ".svg";
@@ -299,7 +308,7 @@ export default class Spec01Panel extends View {
     });
   }
   closeKey() {
-    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(14).text_color(INK.muted).tooltip(CLOSE_TIP).hover((s) => s.bg(INK.hover).text_color(INK.foreground))
+    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(14).text_color(INK.muted).tooltip(tr("Close the panel")).hover((s) => s.bg(INK.hover).text_color(INK.foreground))
       .on_click(() => { setShared("loomr.panel.peek", null); closeOverlay(props().overlay); }).child("×");
   }
   cleanTab(id, label, count = 0, alert = false) {
@@ -313,11 +322,12 @@ export default class Spec01Panel extends View {
     const p = this.picks.get(t.thread);
     return p && p.at === t.blocked_at && choicesOf(t).some((c) => c.label === p.label) ? p.label : null;
   }
-  pick(t, label, cx) { this.picks.set(t.thread, { at: t.blocked_at, label }); cx.notify(); }
+  sentPick(t) { const s = this.sentPicks.get(t.thread); return Boolean(s) && s.at === t.blocked_at; }
+  pick(t, label, cx) { if (this.sentPick(t)) return; this.picks.set(t.thread, { at: t.blocked_at, label }); cx.notify(); }
   confirmPick(t, cx) {
     const label = this.pickedOf(t);
-    if (label == null) return;
-    this.picks.delete(t.thread);
+    if (label == null || this.sentPick(t)) return;
+    this.sentPicks.set(t.thread, { at: t.blocked_at, label });
     this.answer(t.thread, label, cx);
   }
 
@@ -328,13 +338,13 @@ export default class Spec01Panel extends View {
 
   choices(t, list) {
     const picked = this.pickedOf(t), group = v_flex().id("choices-" + t.thread).role("radio_group").w_full();
-    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · Recommended" : ""))
+    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · " + tr("Recommended") : ""))
       .items_start().w_full().cursor_pointer().on_click((_e, cx) => this.pick(t, c.label, cx)).child(this.radio(on));
     if (!INK.clean) return group.gap(6).children(list.map((c, i) => {
       const on = c.label === picked;
       return option(c, i, on).gap(8).min_h(28).px(10).py(5).rounded(4).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(c.label))
-        .when(c.recommended, (el) => el.child(txt("Recommended", 10.5, INK.muted)));
+        .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 10.5, INK.muted)));
     }));
     const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome;
     return group.gap(8).children(list.map((c, i) => {
@@ -342,16 +352,16 @@ export default class Spec01Panel extends View {
       return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(12)
         .bg(on ? INK.well : fill).when(needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(c.label))
-        .when(c.recommended, (el) => el.child(txt("Recommended", 11.5, INK.dim).line_height("19px")));
+        .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 11.5, INK.dim).line_height("19px")));
     }));
   }
 
   confirmKey(t) {
-    const ready = this.pickedOf(t) != null, clean = INK.clean;
-    return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label("Confirm")
+    const sent = this.sentPick(t), ready = !sent && this.pickedOf(t) != null, clean = INK.clean;
+    return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label(tr("Confirm"))
       .h(clean ? 30 : 26).px(clean ? 16 : 12).rounded(clean ? 15 : 4).text_size(12.5).font_medium()
       .when(ready, (el) => el.cursor_pointer().bg(clean ? INK.foreground : INK.solid).text_color(clean ? INK.chrome : INK.solidForeground).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.confirmPick(t, cx)))
-      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child("Confirm"));
+      .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child(sent ? tr("Answer sent. Waiting for the agent.") : tr("Confirm")));
   }
 
   cleanReplyBox(sendId, threadId, input) {
@@ -361,7 +371,7 @@ export default class Spec01Panel extends View {
       .child(Input.new(input).flex_1().h(28).bg("#00000000").border_0().text_color(INK.foreground).text_size(12.5))
       .child(div().id(sendId).flex_none().h(28).px(12).flex().items_center().rounded(10).text_size(12)
         .when(has, (el) => el.cursor_pointer().bg(INK.accent).text_color(INK.accentForeground).font_medium().hover((s) => s.opacity(0.88)))
-        .when(!has, (el) => el.bg(INK.chrome).text_color(INK.dim)).on_click(stop((cx) => { if (has) this.send(threadId, cx); })).child("Send"));
+        .when(!has, (el) => el.bg(INK.chrome).text_color(INK.dim)).on_click(stop((cx) => { if (has) this.send(threadId, cx); })).child(tr("Send")));
   }
 
   pendingCard(t, now, first = false) {
@@ -370,28 +380,38 @@ export default class Spec01Panel extends View {
     const footer = clean
       ? h_flex().items_center().gap(4).w_full()
           .child(h_flex().flex_1().min_w(0).items_center().gap(2).ml(-7)
-            .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", "Quote"), (cx) => this.citeThread(t, cx), INK.dim, true))))
+            .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true))))
           .child(h_flex().flex_none().items_center().gap(2).mr(-7)
-            .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", "1d"), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx), INK.dim, true)))
-            .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", "3d"), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx), INK.dim, true))))
+            .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", tr("Snooze 1 day")), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx), INK.dim, true).tooltip(tr("Leaves the Inbox and comes back in 1 day"))))
+            .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", tr("Snooze 3 days")), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx), INK.dim, true).tooltip(tr("Leaves the Inbox and comes back in 3 days")))))
       : h_flex().items_center().gap(10).w_full().pt(2)
-          .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", "Quote"), (cx) => this.citeThread(t, cx))))
+          .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx))))
           .child(div().flex_1())
-          .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", "1d"), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx))))
-          .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", "3d"), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx))));
+          .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", tr("Snooze 1 day")), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx))))
+          .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", tr("Snooze 3 days")), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx))));
     const base = clean
       ? v_flex().id("pending-" + t.thread).gap(12).w_full().px(18).pt(first ? 6 : 20).pb(20)
         .child(v_flex().gap(5).w_full()
-          .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? "(untitled)"))
-          .child(h_flex().items_center().gap(6).w_full().child(txt(blockedTag(t.blocked_kind), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(txt(age(t.updated, now))).when(this.repo === null, (el) => el.child(txt("· " + t.repo))).child(div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal)))))
+          .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? tr("(untitled)")))
+          .child(h_flex().items_center().gap(6).w_full().child(txt(tr(blockedTag(t.blocked_kind)), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(txt(age(t.updated, now))).when(this.repo === null, (el) => el.child(txt("· " + t.repo))).child(div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal)))))
         .when(Boolean(reason), (el) => el.child(reason))
       : v_flex().id("pending-" + t.thread).gap(8).w_full().px(14).py(12).border_b(1).border_color(INK.hair)
-        .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? "(untitled)")).child(this.meta(age(t.updated, now))))
-        .child(h_flex().items_center().gap(6).w_full().child(this.meta(blockedTag(t.blocked_kind), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(MONO).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
+        .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? tr("(untitled)"))).child(this.meta(age(t.updated, now))))
+        .child(h_flex().items_center().gap(6).w_full().child(this.meta(tr(blockedTag(t.blocked_kind)), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(MONO).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
         .child(div().w_full().whitespace_normal().text_size(13).line_height("20px").text_color(INK.foreground).child(t.blocked_reason ?? ""));
     return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)).child(this.confirmKey(t)))
       .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
       .child(footer);
+  }
+
+  stuck(threads) { return stuckOf(threads, this.desk).filter((x) => !this.repo || x.repo === this.repo); }
+  stuckCard(x, first) {
+    const id = "stuck-" + x.terminal;
+    return v_flex().id(id).gap(8).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
+      .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(tr(GATE_TITLE[x.kind], x.agent ?? "@" + x.terminal)))
+      .child(h_flex().items_center().gap(6).w_full().child(txt(tr(GATE_SHORT[x.kind]), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.dim).child(x.name ?? "@" + x.terminal)))
+      .child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(tr(GATE_SAY[x.kind])))
+      .child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(30).px(14).rounded(15).cursor_pointer().text_size(12.5).font_medium().bg(INK.foreground).text_color(INK.chrome).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.focus(x.terminal, cx)).child(tr("Open terminal"))));
   }
 
   linkPill(idPrefix, url, label = "") {
@@ -419,20 +439,20 @@ export default class Spec01Panel extends View {
     }
     const ok = ev.exit === 0 || ev.exit == null, fill = softFill();
     const mainText = [ev.summary ? calmText(ev.summary) : null, ev.cmd ? "$ " + calmText(ev.cmd) : null].filter(Boolean).join(" · ");
-    const meta = [!ok && ev.exit != null ? "exit " + ev.exit : null, ev.head ? ev.head.slice(0, 7) : null].filter(Boolean).join(" · ");
+    const meta = [!ok && ev.exit != null ? tr("exit {0}", ev.exit) : null, ev.head ? ev.head.slice(0, 7) : null].filter(Boolean).join(" · ");
     return v_flex().gap(4).w_full()
       .when(Boolean(mainText || meta), (el) => el.child(h_flex().w_full().px(10).py(6).gap(6).items_center().rounded(10).bg(fill)
         .child(txt(ok ? "✓" : "✗", 11.5, ok ? (tinted() ? INK.working : INK.muted) : INK.blocked).font_medium())
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.muted).child(mainText || "Verified"))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.muted).child(mainText || tr("Verified")))
         .when(Boolean(meta), (el) => el.child(div().flex_none().text_size(10.5).font_family(MONO).text_color(INK.dim).child(meta)))))
       .when(Boolean(url), (el) => el.child(this.linkPill(idPrefix, url)));
   }
 
   statusBadge(t, custom = null) {
     const hot = INK.alert ?? TERM_ALERT;
-    const { label, tone, terminal } = custom ?? taskStatus(t), fill = softFill();
-    if (terminal) {
-      const tip = terminalAlert(t);
+    const { tone, terminal, ...said } = custom ?? taskStatus(t), label = tr(said.label), fill = softFill();
+    if (terminal || (tone === "blocked" && !isPendingNow(t))) {
+      const tip = terminal ? terminalAlert(t) : label;
       if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(hot).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
       return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(hot, "24")).border(1).border_color(alpha(hot, "66")).tooltip(tip)
         .child(div().size(6).flex_none().rounded_full().bg(hot)).child(div().text_size(11).font_semibold().text_color(hot).child(label));
@@ -451,20 +471,20 @@ export default class Spec01Panel extends View {
 
   timeline(t, events, now) {
     const clean = INK.clean;
-    if (!events.length && this.loadingThreads.has(t.thread)) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child("Loading history…");
+    if (!events.length && this.loadingThreads.has(t.thread)) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
     const { items, rest } = historySlice(events, this.historyLimitOf(t.thread));
-    const needs = t.needs.length ? "needs " + t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",") : null, header = [t.status, needs].filter(Boolean).join(" · ");
+    const needs = t.needs.length ? tr("needs {0}", t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",")) : null, header = [t.status, needs].filter(Boolean).join(" · ");
     return v_flex().gap(clean ? 10 : 8).w_full().mt(clean ? 8 : 4).pl(12).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
       .children(items.map((e) => {
         const tone = e.kind === "blocked" ? (tinted() ? INK.blocked : INK.foreground) : e.role === "human" && tinted() ? INK.working : INK.muted;
         const raw = eventBodyText(e), text = raw ? clip(clean ? calmText(raw) : raw, ROW_CHARS) : "", fold = foldHint(e);
         return v_flex().gap(clean ? 4 : 2).w_full()
-          .child(clean ? h_flex().items_center().gap(5).w_full().child(txt(postByline(e), 11, INK.muted).font_medium()).child(dot(11)).child(txt(ACTION[e.kind] ?? e.kind, 11, e.kind === "blocked" ? tone : INK.dim)).child(dot(11)).child(txt(age(e.ts, now), 11))
-            : h_flex().items_center().gap(6).w_full().child(txt(ROLE_NAME[e.role] ?? e.role, 11, tone).font_medium()).child(txt(ACTION[e.kind] ?? e.kind, 11, tone)).child(div().flex_1()).child(this.meta(age(e.ts, now))))
+          .child(clean ? h_flex().items_center().gap(5).w_full().child(txt(postByline(e), 11, INK.muted).font_medium()).child(dot(11)).child(txt(tr(ACTION[e.kind] ?? e.kind), 11, e.kind === "blocked" ? tone : INK.dim)).child(dot(11)).child(txt(age(e.ts, now), 11))
+            : h_flex().items_center().gap(6).w_full().child(txt(tr(ROLE_NAME[e.role] ?? e.role), 11, tone).font_medium()).child(txt(tr(ACTION[e.kind] ?? e.kind), 11, tone)).child(div().flex_1()).child(this.meta(age(e.ts, now))))
           .when(Boolean(text), (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height(clean ? "19px" : "18px").when(clean, (x) => x.text_color(INK.foreground)).child(text)))
           .when(Boolean(fold), (el) => el.child(this.meta(fold))).when(Boolean(e.evidence), (el) => el.child(this.evidenceBar(e.evidence, `tl-${t.thread}-${e.id}`)));
       }))
-      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(`Older (${rest} more)`)));
+      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(tr("Older ({0} more)", rest))));
   }
 
   action(id, label, onClick, color = INK.dim, pill = false) {
@@ -473,22 +493,30 @@ export default class Spec01Panel extends View {
       .when(!pill, (el) => el.hover((s) => s.text_color(INK.foreground))).on_click(stop(onClick)).child(label);
   }
 
-  pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip("Terminal no longer live").child(past); }
+  pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip(tr("Terminal no longer live")).child(past); }
   collapseKey(t) {
-    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label("Collapse").size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
-      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip("Collapse").on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
+    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label(tr("Collapse")).size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(tr("Collapse")).on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
+  }
+
+  basisTip(c) { return c.basis === "own" ? "Verified by a command the worker or Lead picked, not by the check this repo agreed on." : c.basis === "contract" ? "Verified by the repo's agreed check." : null; }
+  troubleLine(c) { return c.trouble?.kind === "failed" ? tr("Its command exited {0}.", c.trouble.exit) : c.trouble ? tr("The worker's terminal closed before it delivered. Ask the Lead to dispatch it again.") : null; }
+  bareTag(t) {
+    return div().id("bare-" + t.thread).flex_none().h(20).px(7).flex().items_center().rounded(10).border(1).border_color(INK.unverified).text_size(11).font_medium().text_color(INK.unverified)
+      .tooltip(tr("This worker runs without a sandbox: it can write anywhere you can, and an approval in this repo's ledger may not be yours.")).child(tr("Not isolated"));
   }
 
   foldedRow(c, now, first = false, group = null) {
     const t = c.thread, r = compactRow(c, group, now), click = (_e, cx) => this.toggleUnfold(t.thread, cx);
     if (!INK.clean) return h_flex().id("row-" + t.thread).w_full().h(30).px(14).gap(8).items_center().border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(click)
-      .child(r.mark ? div().id("rowmark-" + t.thread).flex_none().text_size(11).text_color(INK.dim).tooltip(r.label).child(r.mark) : hwLed(r.tone, r.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(12.5).child(r.title)).child(this.meta(r.time));
+      .child(r.mark ? div().id("rowmark-" + t.thread).flex_none().text_size(11).text_color(INK.dim).tooltip(tr(r.label)).child(r.mark) : hwLed(r.tone, r.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(12.5).child(r.title)).child(this.meta(r.time));
     return h_flex().id("row-" + t.thread).w_full().h(36).px(18).mt(first ? 2 : 0).gap(8).items_center().cursor_pointer().hover((s) => s.bg(alpha(INK.hover, "55"))).on_click(click)
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(INK.foreground).child(r.title))
       .child(h_flex().flex_none().items_center().gap(6)
+        .when(c.unconfined, (el) => el.child(this.bareTag(t)))
         .child(r.mark
-          ? div().id("rowmark-" + t.thread).flex_none().text_size(11.5).text_color(INK.dim).tooltip(r.label).child(r.mark)
-          : div().id("rowdot-" + t.thread).size(6).flex_none().rounded_full().bg(INK[r.tone] ?? INK.dim).tooltip(r.label))
+          ? div().id("rowmark-" + t.thread).flex_none().text_size(11.5).text_color(r.own ? INK.unverified : INK.dim).tooltip(tr(this.basisTip(c) ?? r.label)).child(r.own ? "✓ " + tr("own check") : r.mark)
+          : c.trouble ? this.statusBadge(t, cardStatus(c, group, now)) : div().id("rowdot-" + t.thread).size(6).flex_none().rounded_full().bg(INK[r.tone] ?? INK.dim).tooltip(tr(r.label)))
         .child(txt(r.time, 11.5, INK.dim)));
   }
 
@@ -497,9 +525,9 @@ export default class Spec01Panel extends View {
     const grp = group ?? c.group ?? null, compact = isCompactGroup(grp);
     if (compact && !this.unfolded.has(t.thread)) return this.foldedRow(c, now, first, grp);
     const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
-    const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil), withdrawable = grp === "unverified" && this.on("撤回");
+    const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil), withdrawable = (grp === "unverified" || grp === "failed") && this.on("撤回");
     const badgeOverride = cardStatus(c, grp, now);
-    const prefix = e ? [postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
+    const prefix = e ? [postByline(e), tr(ACTION[e.kind] ?? e.kind)].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
     const line = prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody;
     const bodyKey = e ? `s:${t.thread}:${e.id}` : `s:${t.thread}`;
@@ -509,20 +537,22 @@ export default class Spec01Panel extends View {
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread, busyWithdraw = this.withdrawing.has(t.thread);
     const rightActions = h_flex().flex_none().items_center().gap(2).mr(-7)
-      .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", "Quote"), (cx) => this.citeThread(t, cx), INK.dim, true)))
+      .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true)))
       .when(withdrawable, (el) => el
         .when(confirming, (x) => x
-          .child(this.action("wd-ok-" + t.thread, "Confirm withdraw", (cx) => this.withdrawThread(t, cx), tinted() ? INK.blocked : INK.foreground, true))
-          .child(this.action("wd-no-" + t.thread, "Cancel", (cx) => this.cancelWithdraw(cx), INK.dim, true)))
-        .when(!confirming, (x) => x.child(this.action("wd-" + t.thread, busyWithdraw ? "Withdrawing…" : this.word("撤回", "Withdraw"), (cx) => this.withdrawThread(t, cx), INK.dim, true))))
-      .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "Unsnooze", (cx) => this.unsnoozeThread(t, cx), tinted() ? INK.accent : INK.foreground, true)));
+          .child(this.action("wd-ok-" + t.thread, tr("Confirm withdraw"), (cx) => this.withdrawThread(t, cx), tinted() ? INK.blocked : INK.foreground, true))
+          .child(this.action("wd-no-" + t.thread, tr("Cancel"), (cx) => this.cancelWithdraw(cx), INK.dim, true)))
+        .when(!confirming, (x) => x.child(this.action("wd-" + t.thread, busyWithdraw ? tr("Withdrawing…") : this.word("撤回", tr("Withdraw")), (cx) => this.withdrawThread(t, cx), INK.dim, true))))
+      .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, tr("Unsnooze"), (cx) => this.unsnoozeThread(t, cx), tinted() ? INK.accent : INK.foreground, true)));
     return v_flex().id("task-" + t.thread).w_full().px(18).pt(first ? 8 : 16).pb(16).gap(8).cursor_pointer()
       .hover((s) => s.bg(alpha(INK.hover, "55"))).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
       .child(h_flex().items_start().gap(8).w_full()
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
-        .child(h_flex().flex_none().items_center().gap(6).mt(1).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
+        .child(h_flex().flex_none().items_center().gap(6).mt(1).when(c.unconfined, (el) => el.child(this.bareTag(t))).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
       .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(8).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
-        .child(txt("Matched history · " + age(e.ts, now), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
+        .child(txt(tr("Matched history · {0}", age(e.ts, now)), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
+      .when(Boolean(this.troubleLine(c)), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(tinted() ? INK.blocked : INK.foreground).child(this.troubleLine(c))))
+      .when(c.basis === "own", (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height("18px").text_color(INK.muted).child(tr(this.basisTip(c)))))
       .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.meta(fold)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
@@ -530,7 +560,7 @@ export default class Spec01Panel extends View {
         .child(h_flex().flex_1().min_w(0).items_center().gap(2).when(Boolean(terminal || past || count > 0), (el) => el.ml(-7))
           .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx), INK.dim, true)))
           .when(Boolean(past), (el) => el.child(this.pastTag(t, past).px(7)))
-          .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
+          .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? tr("Hide · {0} events", count) : trn(count, "{0} event", "{0} events"), (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
           .when(this.repo === null, (el) => el.child(div().min_w(0).truncate().px(4).text_size(11).text_color(INK.dim).child(t.repo))))
         .child(rightActions))
       .when(open, (el) => el.child(this.timeline(t, events, now)));
@@ -544,7 +574,7 @@ export default class Spec01Panel extends View {
     const open = this.expanded.has(t.thread), terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events);
     const isSnoozed = grp === "snoozed" && Boolean(c.snoozedUntil), withdrawable = grp === "unverified" && this.on("撤回");
     const badgeOverride = cardStatus(c, grp, now);
-    const prefix = e ? [matchedHistory ? "Match " + age(e.ts, now) : null, postByline(e), ACTION[e.kind] ?? e.kind].filter(Boolean).join(" · ") : "";
+    const prefix = e ? [matchedHistory ? tr("Match {0}", age(e.ts, now)) : null, postByline(e), tr(ACTION[e.kind] ?? e.kind)].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
     const line = clip(prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody, ROW_CHARS);
     const evUrl = e?.evidence ? evidenceUrl(e.evidence) : null;
@@ -558,25 +588,25 @@ export default class Spec01Panel extends View {
       .child(h_flex().items_center().gap(10).w_full().pt(1)
         .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx))))
         .when(Boolean(past), (el) => el.child(this.pastTag(t, past)))
-        .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? `Hide · ${count} events` : `${count} events`, (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim)))
+        .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? tr("Hide · {0} events", count) : trn(count, "{0} event", "{0} events"), (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim)))
         .when(this.repo === null, (el) => el.child(this.meta("#" + t.repo)))
         .child(div().flex_1())
-        .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", "Quote"), (cx) => this.citeThread(t, cx))))
-        .when(withdrawable, (el) => el.child(this.action("wd-" + t.thread, confirming ? "Confirm withdraw" : "Withdraw", (cx) => this.withdrawThread(t, cx), confirming ? INK.blocked : INK.dim)))
-        .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, "Unsnooze", (cx) => this.unsnoozeThread(t, cx), INK.foreground))))
+        .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx))))
+        .when(withdrawable, (el) => el.child(this.action("wd-" + t.thread, confirming ? tr("Confirm withdraw") : tr("Withdraw"), (cx) => this.withdrawThread(t, cx), confirming ? INK.blocked : INK.dim)))
+        .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, tr("Unsnooze"), (cx) => this.unsnoozeThread(t, cx), INK.foreground))))
       .when(open, (el) => el.child(this.timeline(t, events, now)));
   }
 
   empty(text) {
-    const l = this.loaded ? text : "Loading…";
+    const l = this.loaded ? text : tr("Loading…");
     return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(24).text_size(12).font_family(MONO).text_color(INK.dim).child(l);
   }
 
   scopeControl() {
     const now = Date.now(), open = this.scopeOpen, offBlocked = offScopeBlocked(this.threads.filter((t) => !(this.snoozed[t.thread] > now)), this.repo);
     return h_flex().id("scope-toggle").flex_none().h(28).px(8).mr(-4).gap(4).items_center().rounded(14).cursor_pointer().text_color(open ? INK.foreground : INK.muted)
-      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? "Close project list" : "Pick a project").on_click((_e, cx) => this.toggleScope(cx))
-      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? "All"))
+      .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? tr("Close project list") : tr("Pick a project")).on_click((_e, cx) => this.toggleScope(cx))
+      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? tr("All")))
       .when(offBlocked > 0, (el) => el.child(txt("+" + offBlocked, 10.5, tinted() ? INK.blocked : INK.dim).font_medium()))
       .child(txt(open ? "▴" : "▾", 10, open ? INK.foreground : INK.dim));
   }
@@ -591,7 +621,7 @@ export default class Spec01Panel extends View {
           .bg(on ? INK.well : clean ? fill : "#00000000").when(!clean, (el) => el.border(1).border_color(on ? INK.edge : "#00000000"))
           .text_color(on ? INK.foreground : INK.muted).when(!on, (el) => el.hover((s) => s.bg(INK.hover).text_color(INK.foreground)))
           .on_click((_e, cx) => this.pickScope(c.repo, cx))
-          .child(div().text_size(11.5).when(on, (el) => el.font_medium()).child(c.label))
+          .child(div().text_size(11.5).when(on, (el) => el.font_medium()).child(c.repo ? c.label : tr("All")))
           .when(c.blocked > 0, (el) => el.child(clean ? txt(String(c.blocked), 10.5, tinted() ? INK.blocked : INK.dim) : flexCenter().h(15).min_w(15).px(4).rounded_full().bg(INK.blocked).text_size(9.5).font_semibold().text_color("#ffffff").child(String(c.blocked))));
       }));
   }
@@ -611,7 +641,7 @@ export default class Spec01Panel extends View {
       return v_flex().id("grp-" + key).w_full()
         .child(bar)
         .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child("Show more")));
+        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child(tr("Show more"))));
     }
     const aged = fresh != null && !searching, all = this.groupLimits.get(limKey) === true;
     const { shown, rest } = sliceGroup(items, aged ? (all || fresh) : this.groupLimitOf(limKey));
@@ -622,8 +652,8 @@ export default class Spec01Panel extends View {
         .child(txt(title, 11.5, INK.dim).font_medium())
         .child(txt(String(items.length), 11, INK.dim)))
       .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => more(cx)).child(aged ? `+${rest} older` : "Show more")))
-      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(4).mb(4).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child("Show less")));
+      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => more(cx)).child(aged ? tr("+{0} older", rest) : tr("Show more"))))
+      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(4).mb(4).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child(tr("Show less"))));
   }
 
   groupsFor(threads, now, query = "") {
@@ -637,29 +667,32 @@ export default class Spec01Panel extends View {
     if (this.tab === "outline") return this.outliner.body();
     if (this.tab === "pending") {
       const groups = this.groupsFor(threads, now, "");
-      const pending = groups.needsYou.map((c) => c.thread);
+      const pending = groups.needsYou.map((c) => c.thread), stuck = this.stuck(threads);
       return v_flex().id("pending-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(clean, (el) => el.bg(INK.chrome))
-        .when(pending.length === 0, (el) => el.child(v_flex().px(18).items_center().gap(10)
-          .child(this.empty("No pending decisions"))
-          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(`${groups.snoozed.length} snoozed · View`)))))
-        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f)) : pending.map((t) => this.pendingCard(t, now)));
+        .when(pending.length === 0 && !stuck.length, (el) => el.child(v_flex().px(18).items_center().gap(10)
+          .child(this.empty(tr("No pending decisions")))
+          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(tr("{0} snoozed · View", groups.snoozed.length))))))
+        .children(stuck.map((x, i) => this.stuckCard(x, i === 0)))
+        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f && !stuck.length)) : pending.map((t) => this.pendingCard(t, now)));
     }
     const query = this.search.value(), skey = `${this.repo}|${query}`;
     if (skey !== this.streamKey) { this.streamKey = skey; this.streamLimit = 25; this.showDormant = false; this.groupLimits.clear(); this.confirmWithdraw = null; }
     const groups = this.groupsFor(threads, now, query), searching = Boolean(query.trim());
     const sections = [];
     if (searching) {
-      for (const [k, label] of [["needsYou", "Inbox"], ["live", "Live"], ["unverified", "Unverified"], ["verified", "Verified"], ["snoozed", "Snoozed"]]) {
+      for (const [k, label] of [["needsYou", tr("Inbox")], ["live", tr("Live")], ["failed", tr("Failed or stopped")], ["unverified", tr("Unverified")], ["verified", tr("Verified")], ["snoozed", tr("Snoozed")]]) {
         const el = this.deliverableSection(k, label, groups[k], now, { folded: false, searching: true, first: sections.length === 0 });
         if (el) sections.push(el);
       }
     } else {
-      const live = this.deliverableSection("live", "Live", groups.live, now, { first: true });
-      const unverified = this.deliverableSection("unverified", "Unverified", groups.unverified, now, { first: !live, fresh: freshCount(groups.unverified, now) });
-      const foldedOrder = [["verified", "Verified"], ["snoozed", "Snoozed"]];
+      const live = this.deliverableSection("live", tr("Live"), groups.live, now, { first: true });
+      const unverified = this.deliverableSection("unverified", tr("Unverified"), groups.unverified, now, { first: !live && !groups.failed.length, fresh: freshCount(groups.unverified, now) });
+      const failed = this.deliverableSection("failed", tr("Failed or stopped"), groups.failed, now, { first: !live });
+      const foldedOrder = [["verified", tr("Verified")], ["snoozed", tr("Snoozed")]];
       const foldedEls = foldedOrder.map(([k, label]) => this.deliverableSection(k, label, groups[k], now, { folded: true })).filter(Boolean);
       if (live) sections.push(live);
-      else if (unverified || foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child("Nothing live"));
+      else if (failed || unverified || foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(tr("Nothing live")));
+      if (failed) sections.push(failed);
       if (unverified) sections.push(unverified);
       if (foldedEls.length) sections.push(v_flex().w_full().pt(sections.length ? 8 : 0).children(foldedEls));
     }
@@ -671,7 +704,7 @@ export default class Spec01Panel extends View {
             .when(Boolean(query), (el) => el.child(flexCenter().id("search-clear").size(20).rounded(10).cursor_pointer().text_size(12).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.search.set_value(""); cx.notify(); }).child("×"))))
         : div().flex_none().px(14).child(hwGroove(Input.new(this.search).h(30).px(10))))
       .child(v_flex().id("stream-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(!clean, (el) => el.border_t(1).border_color(INK.hair))
-        .when(sections.length === 0, (el) => el.child(div().px(18).child(this.empty(searching ? "No matching threads" : "No threads yet"))))
+        .when(sections.length === 0, (el) => el.child(div().px(18).child(this.empty(searching ? tr("No matching threads") : tr("No threads yet")))))
         .children(sections));
   }
 
@@ -689,14 +722,14 @@ export default class Spec01Panel extends View {
         const snz = this.threads.filter((t) => (!c.repo || t.repo === c.repo) && t.status.startsWith("BLOCKED") && this.snoozed[t.thread] > now).length;
         return snz ? { ...c, blocked: Math.max(0, c.blocked - snz) } : c;
       });
-      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length;
+      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length + this.stuck(threads).length;
       this.viewCache = { key: vkey, chips, threads, pending };
     }
-    const { chips, threads, pending } = this.viewCache, notice = this.error ? { ok: false, text: "Feed read failed · " + this.error } : liveReceipt(this.receipt, now);
+    const { chips, threads, pending } = this.viewCache, notice = this.error ? { ok: false, text: tr("Feed read failed · {0}", this.error) } : liveReceipt(this.receipt, now);
     const queued = this.outliner.queued(), floating = props()?.floating === true;
     const head = clean
       ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).children(this.tabs(pending, queued)).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey()))
-      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", "Threads", INK.working)).child(this.tabKey("outline", queued ? `Outline (${queued})` : "Outline", INK.accent))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
+      : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", tr("Threads"), INK.working)).child(this.tabKey("outline", queued ? `Outline (${queued})` : tr("Outline"), INK.accent))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
     return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
       .when(floating, (el) => el.rounded(14).border(1).border_color(INK.hair).shadow_lg().overflow_hidden())
       .child(head)

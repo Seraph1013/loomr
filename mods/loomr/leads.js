@@ -1,16 +1,19 @@
-import { shared, setShared, terminals, agents, spaces, exec, checking } from "herdr";
+import { exec, checking } from "herdr";
+import { shared, setShared, terminals, agents, spaces } from "./snap.js";
 import { tabAgents } from "./state.js";
 import { setting } from "./config.js";
+import { KEY_GUARDED, onWindows } from "./desk.js";
 import { pureFor, orchestrators, readMarkers, repeatTags, bare, agentTitle, tabTitle, engineOf } from "./core/herd.js";
+import { tr } from "./core/i18n.js";
 
-const KEY_GUARDED = "loomr.guarded";
 const GUARD_SH = 'd="${FEED_FILE:+$(dirname "$FEED_FILE")}"; awk \'FNR == 1 { f = FILENAME; sub(/.*\\//, "", f) } { print f "\\t" $0 }\' "${d:-$HOME/loomr/.state}"/orchestrators/* 2>/dev/null; true';
 
 const NO_MARKS = { at: 0, ids: [], names: {}, cwds: {} };
 let reading = 0;
 function readGuard(g) {
   const turn = ++reading;
-  setShared(KEY_GUARDED, { at: Date.now(), ids: g?.ids ?? [], names: g?.names ?? {}, cwds: g?.cwds ?? {} });
+  setShared(KEY_GUARDED, { ...g, at: Date.now(), ids: g?.ids ?? [], names: g?.names ?? {}, cwds: g?.cwds ?? {} });
+  if (onWindows()) return Promise.resolve();
   return exec("sh", ["-c", GUARD_SH], { timeout: 3000 }).then((r) => {
     if (turn !== reading) return;
     const { ids, names, cwds } = readMarkers(r.stdout);
@@ -19,7 +22,7 @@ function readGuard(g) {
 }
 function guarded() {
   const g = shared(KEY_GUARDED);
-  if (!checking() && (!g?.names || Date.now() - g.at > 30_000)) readGuard(g);
+  if (!checking() && !onWindows() && (!g?.names || Date.now() - g.at > 30_000)) readGuard(g);
   return g ?? NO_MARKS;
 }
 
@@ -27,7 +30,7 @@ export async function renameLead(id, name) {
   let r;
   try { r = await exec("loomr", ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
-  if (r?.code !== 0) return String(r?.stderr || r?.stdout || "loomr did not answer").trim().split("\n")[0];
+  if (r?.code !== 0) return String(r?.stderr || r?.stdout || tr("loomr did not answer")).trim().split("\n")[0];
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};
   await readGuard({ ...g, names: name ? { ...names, [id]: name } : names });
   return null;

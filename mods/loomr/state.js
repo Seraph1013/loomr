@@ -1,5 +1,8 @@
-import { agents, panes, focused, shared, setShared, run, spaces, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
+import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, settings } from "herdr";
+import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
+import { keyHint } from "./core/i18n.js";
+import { gateAt, startAt, isMarked } from "./desk.js";
 
 export const KEY_AGENT = "loomr.agent";
 export const KEY_SCREEN = "loomr.screen";
@@ -35,6 +38,8 @@ export function viewOnScreen(view) {
 export const windowUp = () => window()?.visible !== false;
 export const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
 
+export const hint = (chord) => keyHint(chord, window()?.platform);
+
 const MOD = "mods/loomr";
 export const icon = (name) => `${MOD}/icons/${name}.svg`;
 
@@ -67,7 +72,7 @@ export function noteWindowHeight(size, above = 0) {
 export function peekAtEdge(e) {
   if (sidebarShown() || shared(KEY_PEEK) || (e?.position?.x ?? 99) > EDGE_PX) return;
   const id = openOverlay({ mod: "loomr", props: { view: "side", peek: true }, kind: "window", frame: "none",
-    at: { x: PEEK_GAP, y: PEEK_GAP }, width: PEEK_W, height: (shared(KEY_WIN_H) ?? 800) - PEEK_GAP * 2 });
+    at: { x: PEEK_GAP, y: PEEK_GAP + barTop() }, width: PEEK_W, height: (shared(KEY_WIN_H) ?? 800) - PEEK_GAP * 2 });
   setShared(KEY_PEEK, id);
 }
 export function endPeek() {
@@ -124,7 +129,10 @@ export function currentTerminal() {
   return p ? { address: p.terminal, tab: p.tab, tab_name: tab.named ? tab.name : null, program: p.program, app: p.app } : null;
 }
 
-export const screenFor = (tab) => (tab && tabAgents(tab.id).length && (tab.panes ?? 1) <= 1 ? "chat" : "tab");
+export const tabTerminal = (tab) => { const l = tab ? (panes() ?? []).filter((p) => p.tab === tab.id && p.terminal) : []; return l.length === 1 ? l[0].terminal : null; };
+const needsChat = (tab) => { const k = tabTerminal(tab); return Boolean(k && (startAt(k) || gateAt(k) || isMarked(k))); };
+export const screenFor = (tab) => (tab && (tab.panes ?? 1) <= 1 && (tabAgents(tab.id).length || needsChat(tab)) ? "chat" : "tab");
+export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
 export function showTab(tab, focus = null) {
   setShared(KEY_AGENT, null);

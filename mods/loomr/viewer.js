@@ -5,6 +5,7 @@ import { theme } from "./paper.js";
 import { icon, appZoom } from "./state.js";
 import { drawable, fitSize, imageSource } from "./pictures.js";
 import * as sidecar from "./sidecar.js";
+import { tr } from "./core/i18n.js";
 
 export const KEY_VIEWER = "flockbook.viewer";
 export const VIEW_SIDE = 2048;
@@ -124,17 +125,17 @@ export class ViewerView {
         .on_mouse_down("left", keep).on_click((_e, cx) => cx?.stop_propagation?.());
       kids.push(s.src ? box.child(image(s.src).w(fit.w).h(fit.h))
         : box.bg(t.chrome).border(1).border_color(t.border).flex().items_center().justify_center().text_size(13).text_color(t.muted)
-          .child(s.failed ? div().px(12).text_center().child(s.why ? `Picture not available. ${s.why}` : "Picture not available") : "Loading…"));
+          .child(s.failed ? div().px(12).text_center().child(s.why ? tr("Picture not available. {0}", s.why) : tr("Picture not available")) : tr("Loading…")));
     }
     if (this.v.n > 1 && w > 0) {
       const mid = Math.round(h / 2 - BTN / 2);
-      kids.push(div().absolute().left(Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-prev", "chevron-left", "Previous (←)", this.v.atStart(), (cx) => this.move(-1, cx))));
-      kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-next", "chevron-right", "Next (→)", this.v.atEnd(), (cx) => this.move(1, cx))));
+      kids.push(div().absolute().left(Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-prev", "chevron-left", tr("Previous (←)"), this.v.atStart(), (cx) => this.move(-1, cx))));
+      kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(mid).child(btn("viewer-next", "chevron-right", tr("Next (→)"), this.v.atEnd(), (cx) => this.move(1, cx))));
       kids.push(h_flex().absolute().left(0).w(w).top(h - BOTTOM + 14).justify_center()
         .child(pill("viewer-count", counterText(this.v.i, this.v.n))));
     }
     if (w > 0) kids.push(div().absolute().left(w - SIDE + Math.round((SIDE - BTN) / 2)).top(Math.round((TOP - BTN) / 2))
-      .child(btn("viewer-close", "close", "Close (Esc)", false, () => this.closeSelf())));
+      .child(btn("viewer-close", "close", tr("Close (Esc)"), false, () => this.closeSelf())));
     const root = div().id("viewer").size_full().relative()
       .on_size_change((sz, cx) => { const n = layoutSize(sz, appZoom()); if (n.w !== this.size.w || n.h !== this.size.h) { this.size = n; cx?.notify?.(); } })
       .on_mouse_down("left", (_e, cx) => { cx?.stop_propagation?.(); this.h?.focus?.(); })

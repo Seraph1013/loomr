@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 export const ANCHOR_MAX = 40, SELECTED_MAX = 60;
 const WORD = /[A-Za-z0-9_]/;
 
@@ -53,7 +54,7 @@ export function formatQuotePayload({ anchor, ts, selected } = {}, userText = "")
 }
 
 export function messageQuote(text, ts, images = 0) {
-  const anchor = extractAnchor(text) || (images > 0 ? (images === 1 ? "1 image" : images + " images") : "");
+  const anchor = extractAnchor(text) || (images > 0 ? (images === 1 ? tr("1 image") : images + " images") : "");
   return anchor ? { anchor, ts: ts ?? null, selected: false } : null;
 }
 export function selectionQuote(text) {

@@ -1,13 +1,18 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
-import { shared, theme } from "herdr";
+import { shared, setShared, theme, window, agents } from "herdr";
+import { shareDesk } from "./core/gate.js";
 import { resolve, dress, LIGHT, DARK } from "./core/custom.js";
+import { setLang, pickLang } from "./core/i18n.js";
 import { skin as paint, wear } from "./kit/tokens.js";
 
-export const CLOSE_TIP = "收起右栏";
+export const winHost = () => window()?.platform === "windows";
+export const passOn = (desk) => shareDesk(desk, shared, setShared, Date.now());
+export const agentStates = () => (agents() ?? []).map((a) => a.address + a.status).join();
 const PLAIN = resolve(null);
 let memo = { rev: null, cfg: PLAIN };
 export function custom() {
+  setLang(pickLang(shared("flockbook.config")?.file?.language, shared("loomr.locale")));
   const s = shared("loomr.custom"), rev = s?.rev ?? null;
   if (memo.rev !== rev) memo = { rev, cfg: s?.good ? resolve(s.good) : PLAIN };
   return memo.cfg;
@@ -24,5 +29,5 @@ export function skin() {
   const ink = { ...base, ...p, chrome: set.panel ?? p.chrome, blocked: set.blocked ?? p.foreground, done: set.done ?? p.foreground,
     accent_foreground: bright(p.accent) ? "#111111" : "#ffffff", solid: p.foreground, solid_foreground: p.background };
   wear(div, cfg.mono);
-  return paint(ink, { unverified: set.unverified, live: set.working, alert: set.blocked });
+  return paint(ink, { unverified: set.unverified ?? (light ? "#9a5200" : null), live: set.working ?? (light ? "#0f7a50" : null), alert: set.blocked ?? (light ? "#c2352f" : null) });
 }

@@ -1,10 +1,12 @@
+import { tr } from "../../core/i18n.js";
+import { chooseLang, langChoice } from "./lang.js";
 import { For, Show, createSignal, onSettled } from "solid-js";
 import { RotateCw, X } from "./icons.jsx";
-import { Modal, ScrollArea, cn } from "./ui.jsx";
+import { Modal, ScrollArea, Select, cn } from "./ui.jsx";
 import { api } from "./data.js";
 
-const PROVIDER_LABEL = { off: "Off", "gemini-decision-2": "Google \u00b7 gemini-decision-2", jev: "Jev", "jev-omni": "Jev-Omni", custom: "Custom" };
-const PROFILE_COLUMNS = [["Profile", "w-[18%]"], ["Engine", "w-[14%]"], ["Model", "w-[22%]"], ["Effort", "w-[14%]"], ["When", "w-[32%]"]];
+const PROVIDER_LABEL = { off: tr("Off"), "gemini-decision-2": "Google \u00b7 gemini-decision-2", jev: "Jev", "jev-omni": "Jev-Omni", custom: tr("Custom") };
+const PROFILE_COLUMNS = [[tr("Profile"), "w-[18%]"], [tr("Engine"), "w-[14%]"], [tr("Model"), "w-[22%]"], [tr("Effort"), "w-[14%]"], [tr("When"), "w-[32%]"]];
 const launchName = ({ agent, model, effort }) => agent + (model || effort ? ":" + (model ?? "") : "") + (effort ? ":" + effort : "");
 const at = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toTimeString().slice(0, 5); };
 const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
@@ -16,9 +18,9 @@ const rawOf = (v) => JSON.stringify({
 }, null, 2);
 
 const decisionStatus = (s) => {
-  if (s.active) return { tone: "green", text: "Active \u00b7 " + s.model };
-  if (!s.provider || s.provider === "off") return { tone: "off", text: s.from === "LOOMR_DECISION_PROVIDER" ? "Off by LOOMR_DECISION_PROVIDER" : "Off" };
-  if (s.keyEnv && !s.keySet && s.reason === s.keyEnv + " is not set") return { tone: "red", text: "Missing " + s.keyEnv };
+  if (s.active) return { tone: "green", text: tr("Active · ") + s.model };
+  if (!s.provider || s.provider === "off") return { tone: "off", text: s.from === "LOOMR_DECISION_PROVIDER" ? tr("Off by LOOMR_DECISION_PROVIDER") : tr("Off") };
+  if (s.keyEnv && !s.keySet && s.reason === s.keyEnv + tr(" is not set")) return { tone: "red", text: tr("Missing ") + s.keyEnv };
   return { tone: "red", text: s.reason };
 };
 
@@ -59,9 +61,9 @@ const Field = (p) => (
 const Role = (p) => (
   <Section name={p.name} title={p.title} hint={p.hint}>
     <Fields>
-      <Field name="agent" label="Agent"><Value value={p.role.agent} unset="Auto" /></Field>
-      <Field name="model" label="Model"><Value value={p.role.model} unset="Default" /></Field>
-      <Field name="effort" label="Effort"><Value value={p.role.effort} unset="Default" /></Field>
+      <Field name="agent" label={tr("Agent")}><Value value={p.role.agent} unset="Auto" /></Field>
+      <Field name="model" label={tr("Model")}><Value value={p.role.model} unset={tr("Default")} /></Field>
+      <Field name="effort" label={tr("Effort")}><Value value={p.role.effort} unset={tr("Default")} /></Field>
     </Fields>
   </Section>
 );
@@ -73,8 +75,8 @@ const Profiles = (p) => (
     </thead>
     <tbody class="max-sm:block">
       <For each={p.list}>{(w) => {
-        const cells = [["Profile", <Code>{w.name}</Code>], ["Engine", <Code>{w.agent}</Code>], ["Model", <Value value={w.model} unset="Default" />],
-          ["Effort", <Value value={w.effort} unset="Default" />], ["When", <Show when={w.when} fallback={<Unset>{"\u2014"}</Unset>}><span class="text-ink-2">{w.when}</span></Show>]];
+        const cells = [[tr("Profile"), <Code>{w.name}</Code>], [tr("Engine"), <Code>{w.agent}</Code>], [tr("Model"), <Value value={w.model} unset={tr("Default")} />],
+          [tr("Effort"), <Value value={w.effort} unset={tr("Default")} />], [tr("When"), <Show when={w.when} fallback={<Unset>{"\u2014"}</Unset>}><span class="text-ink-2">{w.when}</span></Show>]];
         return (
           <tr data-settings-profile={w.name} class="border-b last:border-b-0 max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:py-2">
             <For each={cells}>{([label, cell]) => (
@@ -110,20 +112,20 @@ function Doc(props) {
     const status = () => decisionStatus(s());
     const optional = () => view().decisionProviders.find((x) => x.name === s().provider)?.keyOptional;
     return (
-      <Section name="decision" title="Decision model" hint="An optional cheap classifier: with both tiers set, a dispatch --launch without --model asks it light or heavy and takes that tier's model. Its API key stays in the server's environment."
+      <Section name="decision" title={tr("Decision model")} hint={tr("An optional cheap classifier: with both tiers set, a dispatch --launch without --model asks it light or heavy and takes that tier's model. Its API key stays in the server's environment.")}
         aside={<span data-settings-decision-status={status().tone} class="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-fill px-2 py-0.5 text-[11.5px] font-[560] text-ink-2">
           <span class={cn("dot", status().tone !== "off" && status().tone)} /><span class="min-w-0 [overflow-wrap:anywhere]">{status().text}</span></span>}>
         <Fields>
-          <Field name="provider" label="Provider"><Show when={on()} fallback={<Unset>Off</Unset>}><Code>{s().provider}</Code><Show when={PROVIDER_LABEL[s().provider] && PROVIDER_LABEL[s().provider] !== s().provider}>{" "}<span class="text-[12px] text-ink-3">{PROVIDER_LABEL[s().provider]}</span></Show></Show></Field>
+          <Field name="provider" label={tr("Provider")}><Show when={on()} fallback={<Unset>{tr("Off")}</Unset>}><Code>{s().provider}</Code><Show when={PROVIDER_LABEL[s().provider] && PROVIDER_LABEL[s().provider] !== s().provider}>{" "}<span class="text-[12px] text-ink-3">{PROVIDER_LABEL[s().provider]}</span></Show></Show></Field>
           <Show when={on()}>
-            <Field name="model" label="Model"><Value value={d().model ?? s().model} unset="Default" /></Field>
-            <Field name="base_url" label="Base URL"><Value value={d().base_url ?? s().base_url} unset="Unset" /></Field>
-            <Field name="api_format" label="Format"><Value value={d().api_format ?? s().api_format} unset="From the URL" /></Field>
-            <Field name="key" label="API key"><Show when={s().keyEnv} fallback={<Unset>None needed</Unset>}><Code>{s().keyEnv}</Code>{" "}<span class="text-[12px] text-ink-3">{s().keySet ? "set in the server's environment" : optional() ? "not set, optional" : "not set"}</span></Show></Field>
+            <Field name="model" label={tr("Model")}><Value value={d().model ?? s().model} unset={tr("Default")} /></Field>
+            <Field name="base_url" label={tr("Base URL")}><Value value={d().base_url ?? s().base_url} unset="Unset" /></Field>
+            <Field name="api_format" label={tr("Format")}><Value value={d().api_format ?? s().api_format} unset="From the URL" /></Field>
+            <Field name="key" label={tr("API key")}><Show when={s().keyEnv} fallback={<Unset>{tr("None needed")}</Unset>}><Code>{s().keyEnv}</Code>{" "}<span class="text-[12px] text-ink-3">{s().keySet ? tr("set in the server's environment") : optional() ? tr("not set, optional") : tr("not set")}</span></Show></Field>
           </Show>
           <Show when={on() || d().light_model || d().heavy_model}>
-            <Field name="light_model" label="Light model"><Value value={d().light_model} unset="Unset" /></Field>
-            <Field name="heavy_model" label="Heavy model"><Value value={d().heavy_model} unset="Unset" /></Field>
+            <Field name="light_model" label={tr("Light model")}><Value value={d().light_model} unset="Unset" /></Field>
+            <Field name="heavy_model" label={tr("Heavy model")}><Value value={d().heavy_model} unset="Unset" /></Field>
           </Show>
         </Fields>
       </Section>
@@ -131,68 +133,71 @@ function Doc(props) {
   };
 
   return (
-    <Modal open onClose={props.onClose} label="Settings" overlay="bg-black/30"
+    <Modal open onClose={props.onClose} label={tr("Settings")} overlay="bg-black/30"
       class="top-1/2 left-1/2 flex max-h-[min(820px,90dvh)] w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-pop)] animate-in fade-in-0 zoom-in-95 max-lg:top-[max(0.75rem,env(safe-area-inset-top))] max-lg:translate-y-0">
     <div data-settings data-loaded={view() ? "" : undefined} class="flex min-h-0 flex-col">
       <header class="flex shrink-0 flex-col gap-1 pt-4 pr-3 pb-3 pl-5">
         <div class="flex min-w-0 items-center gap-1.5">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 class="text-[15px] font-semibold tracking-tight">Settings</h2>
-            <span data-settings-readonly class="rounded-full bg-fill px-2 py-px text-[11px] font-[560] text-ink-3">Read-only</span>
+            <h2 class="text-[15px] font-semibold tracking-tight">{tr("Settings")}</h2>
+            <span data-settings-readonly class="rounded-full bg-fill px-2 py-px text-[11px] font-[560] text-ink-3">{tr("Read-only")}</span>
           </div>
-          <button type="button" data-settings-refresh aria-label="Refresh" title={"Refresh \u00b7 read the config file and the agent CLIs' models again"} disabled={refreshing()} onClick={refresh} class="icon-btn shrink-0 max-lg:size-10">
+          <button type="button" data-settings-refresh aria-label={tr("Refresh")} title={tr("Refresh · read the config file and the agent CLIs' models again")} disabled={refreshing()} onClick={refresh} class="icon-btn shrink-0 max-lg:size-10">
             <RotateCw class={cn(refreshing() && "animate-spin")} />
           </button>
           {props.theme?.()}
-          <button type="button" aria-label="Close" title="Close" onClick={props.onClose} class="icon-btn shrink-0 max-lg:size-10"><X /></button>
+          <button type="button" aria-label={tr("Close")} title={tr("Close")} onClick={props.onClose} class="icon-btn shrink-0 max-lg:size-10"><X /></button>
         </div>
         <p data-settings-path class="min-w-0 pr-2 font-mono text-[11.5px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{view()?.path ?? "\u00a0"}</p>
       </header>
       <div data-settings-callout class="mx-5 mb-4 flex min-w-0 shrink-0 items-center gap-3 rounded-xl bg-subtle py-2.5 pr-2.5 pl-3.5 max-sm:flex-col max-sm:items-stretch">
         <p class="min-w-0 flex-1 text-[12.5px] leading-snug text-ink-2">
-          Read-only live view of your config. Click <b class="font-[600] text-ink">Edit with Lead</b> to change anything in natural language {"\u2014"} Lead validates and writes via <code class="font-mono text-[11.5px] text-ink">loomr config apply</code>.
+          {tr("Read-only live view of your config. Click")}{" "}<b class="font-[600] text-ink">{tr("Edit with Lead")}</b>{" "}{tr("to change anything in natural language")}{" "}{"\u2014"}{" "}{tr("Lead validates and writes via")}{" "}<code class="font-mono text-[11.5px] text-ink">loomr config apply</code>.
         </p>
-        <button type="button" data-settings-lead class="confirm ml-0! shrink-0 max-lg:h-10" onClick={() => props.onLead?.()}>Edit with Lead</button>
+        <button type="button" data-settings-lead class="confirm ml-0! shrink-0 max-lg:h-10" onClick={() => props.onLead?.()}>{tr("Edit with Lead")}</button>
       </div>
-      <Show when={view()} fallback={<div class="px-5 pb-6"><Show when={loadError()} fallback={<p class="text-[13px] text-ink-3">Loading{"\u2026"}</p>}><Alert name="load" text={"Could not read the config \u00b7 " + loadError()} /></Show></div>}>
+      <Show when={view()} fallback={<div class="px-5 pb-6"><Show when={loadError()} fallback={<p class="text-[13px] text-ink-3">{tr("Loading")}{"\u2026"}</p>}><Alert name="load" text={tr("Could not read the config · ") + loadError()} /></Show></div>}>
         <ScrollArea class="flex flex-col gap-5 px-5 pb-6">
-          <Show when={loadError()}><Alert name="load" text={"Could not read the config again \u00b7 " + loadError()} /></Show>
-          <Role name="lead" title="Lead" role={view().lead} hint="The agent loomr lead starts. Auto takes the first agent CLI on PATH; a flag or an environment variable still wins." />
-          <Role name="worker" title="Worker (default)" role={view().worker} hint="The agent a dispatch --launch starts, unless the dispatch names one or a profile." />
-          <Section name="workers" title="Worker profiles" hint={view().workers.length ? "post|dispatch --launch --worker <name> takes a profile's engine, model and effort; a flag still overrides each." : ""}>
-            <Show when={view().workers.length} fallback={<p data-settings-profiles-empty class="text-[12.5px] text-ink-3">No profiles: every launch takes the Worker above.</p>}>
+          <Show when={loadError()}><Alert name="load" text={tr("Could not read the config again · ") + loadError()} /></Show>
+          <Role name="lead" title={tr("Lead")} role={view().lead} hint={tr("The agent loomr lead starts. Auto takes the first agent CLI on PATH; a flag or an environment variable still wins.")} />
+          <Role name="worker" title={tr("Worker (default)")} role={view().worker} hint={tr("The agent a dispatch --launch starts, unless the dispatch names one or a profile.")} />
+          <Section name="workers" title={tr("Worker profiles")} hint={view().workers.length ? tr("post|dispatch --launch --worker <name> takes a profile's engine, model and effort; a flag still overrides each.") : ""}>
+            <Show when={view().workers.length} fallback={<p data-settings-profiles-empty class="text-[12.5px] text-ink-3">{tr("No profiles: every launch takes the Worker above.")}</p>}>
               <Profiles list={view().workers} />
             </Show>
           </Section>
-          <Section name="auto" title="Autonomous fleet" hint={"What the reconciler launches for a goal of each tier. Defaults: wip " + view().defaults.wip + " \u00b7 L0 " + view().defaults.l0.map(launchName).join(", ") + " \u00b7 L1 " + view().defaults.l1.map(launchName).join(", ") + "."}>
+          <Section name="auto" title={tr("Autonomous fleet")} hint={tr("What the reconciler launches for a goal of each tier. Defaults: wip ") + view().defaults.wip + " \u00b7 L0 " + view().defaults.l0.map(launchName).join(tr(", ")) + " \u00b7 L1 " + view().defaults.l1.map(launchName).join(tr(", ")) + "."}>
             <Fields>
-              <Field name="wip" label="WIP limit"><Code>{String(view().auto.wip)}</Code>{" "}<span class="text-[12px] text-ink-3">concurrent goals per repo</span></Field>
-              <Field name="l0" label={"L0 \u00b7 fast path"}><Chips list={view().auto.l0.map(launchName)} empty="No entries: an L0 goal launches nothing" /></Field>
-              <Field name="l1" label={"L1 \u00b7 model race"}><Chips list={view().auto.l1.map(launchName)} empty="No entries: an L1 goal launches nothing" /></Field>
+              <Field name="wip" label={tr("WIP limit")}><Code>{String(view().auto.wip)}</Code>{" "}<span class="text-[12px] text-ink-3">{tr("concurrent goals per repo")}</span></Field>
+              <Field name="l0" label={tr("L0 · fast path")}><Chips list={view().auto.l0.map(launchName)} empty={tr("No entries: an L0 goal launches nothing")} /></Field>
+              <Field name="l1" label={tr("L1 · model race")}><Chips list={view().auto.l1.map(launchName)} empty={tr("No entries: an L1 goal launches nothing")} /></Field>
             </Fields>
-            <Alert name="auto" text={view().autoProblem ? "The file's auto section cannot run, so the defaults stand in: " + view().autoProblem : ""} />
+            <Alert name="auto" text={view().autoProblem ? tr("The file's auto section cannot run, so the defaults stand in: ") + view().autoProblem : ""} />
           </Section>
           <Decision />
-          <Section name="clis" title="Installed CLIs & live models"
-            aside={<span data-settings-installed class="text-[12px] text-ink-3">{view().installed.length ? "On PATH: " + view().installed.join(", ") : "No agent CLI on PATH"}</span>}>
+          <Section name="clis" title={tr("Installed CLIs & live models")}
+            aside={<span data-settings-installed class="text-[12px] text-ink-3">{view().installed.length ? tr("On PATH: ") + view().installed.join(tr(", ")) : tr("No agent CLI on PATH")}</span>}>
             <ul class="flex min-w-0 flex-col">
               <For each={view().agents}>{(a) => (
                 <li data-settings-cli={a} data-installed={installed(a) ? "" : undefined} class="flex min-w-0 items-baseline gap-2 border-b border-dashed py-1.5 last:border-b-0" title={catalog()?.sources?.[a] ?? ""}>
                   <span class={cn("dot self-center", installed(a) ? "green" : "hollow")} />
                   <Code>{a}</Code>
-                  <span class="min-w-0 text-[12.5px] text-ink-3 [overflow-wrap:anywhere]">{(installed(a) ? "on PATH" : "not on PATH") + " \u00b7 " + (catalog() ? plural(modelsOf(a).length, "live model") : catalogError() ? "no model list" : "\u2026")}</span>
+                  <span class="min-w-0 text-[12.5px] text-ink-3 [overflow-wrap:anywhere]">{(installed(a) ? tr("on PATH") : tr("not on PATH")) + " \u00b7 " + (catalog() ? plural(modelsOf(a).length, tr("live model")) : catalogError() ? tr("no model list") : "\u2026")}</span>
                 </li>
               )}</For>
             </ul>
             <p data-settings-catalog-status class="text-[12px] text-ink-3 [overflow-wrap:anywhere]">
-              {catalog() ? plural(modelCount(), "live model") + " from the agent CLIs \u00b7 " + at(catalog().fetchedAt)
-                : catalogError() ? "Model lists unavailable \u00b7 " + catalogError() : "Asking the agent CLIs for their models\u2026"}
+              {catalog() ? plural(modelCount(), tr("live model")) + tr(" from the agent CLIs · ") + at(catalog().fetchedAt)
+                : catalogError() ? tr("Model lists unavailable · ") + catalogError() : tr("Asking the agent CLIs for their models…")}
             </p>
           </Section>
-          <Section name="raw" title="Raw config">
+          <Section name="language" title={tr("Language")}>
+            <Select label={tr("Language")} value={langChoice()} onChange={chooseLang} options={[{ value: "auto", label: tr("Follow the browser") }, { value: "zh", label: "\u4e2d\u6587" }, { value: "en", label: "English" }]} />
+          </Section>
+          <Section name="raw" title={tr("Raw config")}>
             <details data-settings-raw class="group min-w-0">
               <summary tabindex="0" class="w-fit cursor-pointer rounded-md text-[12.5px] font-[560] text-ink-2 outline-none select-none hover:text-ink focus-visible:ring-2 focus-visible:ring-foreground/[0.08]">
-                Show the JSON, in the shape loomr config apply takes
+                {tr("Show the JSON, in the shape loomr config apply takes")}
               </summary>
               <pre class="mt-2 min-w-0 rounded-xl bg-fill p-3 font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]"><code>{rawOf(view())}</code></pre>
             </details>

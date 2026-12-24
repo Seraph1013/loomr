@@ -1,3 +1,4 @@
+import { tr } from "../../core/i18n.js";
 import { For, Show, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowUp, X } from "./icons.jsx";
 import { Input, Modal, ScrollArea, cn } from "./ui.jsx";
@@ -14,9 +15,9 @@ export function PinnedPrompts(props) {
   const pinned = createMemo(() => props.prompts.filter((p) => p.pin));
   return (
     <Show when={pinned().length}>
-      <div data-pinned-prompts role="group" aria-label="Pinned prompts" class="no-scrollbar mx-auto mb-1.5 flex w-full max-w-[760px] min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain">
+      <div data-pinned-prompts role="group" aria-label={tr("Pinned prompts")} class="no-scrollbar mx-auto mb-1.5 flex w-full max-w-[760px] min-w-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain">
         <For each={pinned()} keyed={(p) => p.id}>{(p) => (
-          <button type="button" data-pinned-prompt={p().id} disabled={props.disabled} title={(p().autoSend ? "Send now · " : "Insert · ") + p().text.slice(0, 300)}
+          <button type="button" data-pinned-prompt={p().id} disabled={props.disabled} title={(p().autoSend ? tr("Send now · ") : tr("Insert · ")) + p().text.slice(0, 300)}
             onMouseDown={(e) => e.preventDefault()} onClick={(e) => { if (e.detail < 2) props.onPick(p()); }}
             class="inline-flex min-h-8 max-w-64 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-sheet px-3 text-[12.5px] font-[560] text-ink-2 shadow-[inset_0_0_0_1px_var(--hair-2)] transition-colors outline-none hover:bg-fill hover:text-ink focus-visible:bg-fill focus-visible:text-ink disabled:pointer-events-none disabled:opacity-45 max-lg:min-h-9 max-lg:text-[13px]">
             <span class="min-w-0 truncate">{p().label}</span>
@@ -65,24 +66,24 @@ function PromptForm(props) {
     <form data-prompt-form class="flex min-h-0 flex-col" onSubmit={(e) => { e.preventDefault(); submit(); }}
       onKeyDown={(e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); if (!composing(e)) submit(); } }}>
       <ScrollArea class="flex flex-col gap-4 px-5 pb-4">
-        <Field label="Label"><Input ref={(el) => (first = el)} name="label" value={draft().label} maxlength={PROMPT_LABEL_MAX} autocomplete="off" placeholder="Could be simpler?" onInput={(e) => set({ label: e.currentTarget.value })} /></Field>
-        <Field label="Slug" hint={badSlug() ? "Lowercase letters, digits, - and _, up to 48" : "Type / and the slug in the Chat"}>
+        <Field label={tr("Label")}><Input ref={(el) => (first = el)} name="label" value={draft().label} maxlength={PROMPT_LABEL_MAX} autocomplete="off" placeholder={tr("Could be simpler?")} onInput={(e) => set({ label: e.currentTarget.value })} /></Field>
+        <Field label={tr("Slug")} hint={badSlug() ? tr("Lowercase letters, digits, - and _, up to 48") : tr("Type / and the slug in the Chat")}>
           <Input name="slug" value={slug()} maxlength={48} autocomplete="off" autocapitalize="off" spellcheck={false} placeholder="could-be-simpler" aria-invalid={badSlug() ? "true" : undefined} class="font-mono"
             onInput={(e) => set({ id: e.currentTarget.value.toLowerCase().replace(/\s+/g, "-") || null })} />
         </Field>
-        <Field label="Prompt" hint={size() > PROMPT_TEXT_MAX * 0.9 ? size() + " / " + PROMPT_TEXT_MAX : ""}>
-          <textarea name="text" rows={6} value={draft().text} placeholder="The full text to send" onInput={(e) => set({ text: e.currentTarget.value })}
+        <Field label={tr("Prompt")} hint={size() > PROMPT_TEXT_MAX * 0.9 ? size() + " / " + PROMPT_TEXT_MAX : ""}>
+          <textarea name="text" rows={6} value={draft().text} placeholder={tr("The full text to send")} onInput={(e) => set({ text: e.currentTarget.value })}
             class="block max-h-[40dvh] min-h-32 w-full min-w-0 resize-y rounded-xl bg-muted px-3 py-2 text-[13px] leading-[1.6] text-ink transition-[background-color,box-shadow] outline-none placeholder:text-dim hover:bg-hover focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-foreground/[0.06]" />
         </Field>
         <div class="flex min-w-0 flex-col">
-          <Toggle name="pin" label="Pin as Chat button" on={draft().pin} onChange={(pin) => set({ pin })} />
-          <Toggle name="autoSend" label="Send immediately on tap" on={draft().autoSend} onChange={(autoSend) => set({ autoSend })} />
+          <Toggle name="pin" label={tr("Pin as Chat button")} on={draft().pin} onChange={(pin) => set({ pin })} />
+          <Toggle name="autoSend" label={tr("Send immediately on tap")} on={draft().autoSend} onChange={(autoSend) => set({ autoSend })} />
         </div>
       </ScrollArea>
       <div class="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-5">
         <div class="mr-auto min-w-0 flex-1"><Alert text={error() || props.warning} /></div>
-        <button type="button" class="btn-soft h-8! px-3.5! max-lg:h-10!" onClick={() => props.onCancel()}>Cancel</button>
-        <button type="submit" data-prompt-save class="confirm ml-0!" disabled={!ready()}>{busy() ? "Saving\u2026" : "Save"}</button>
+        <button type="button" class="btn-soft h-8! px-3.5! max-lg:h-10!" onClick={() => props.onCancel()}>{tr("Cancel")}</button>
+        <button type="submit" data-prompt-save class="confirm ml-0!" disabled={!ready()}>{busy() ? tr("Saving…") : tr("Save")}</button>
       </div>
     </form>
   );
@@ -97,11 +98,11 @@ function PromptRow(props) {
         <div class="truncate text-[12.5px] text-ink-3">{p().text.slice(0, 200)}</div>
       </div>
       <div class="ml-auto flex shrink-0 items-center gap-0.5">
-        <button type="button" data-prompt-pin aria-pressed={p().pin ? "true" : "false"} disabled={props.busy} title={p().pin ? "Unpin from the Chat" : "Pin as a Chat button"} onClick={() => props.onPin(!p().pin)}
+        <button type="button" data-prompt-pin aria-pressed={p().pin ? "true" : "false"} disabled={props.busy} title={p().pin ? tr("Unpin from the Chat") : tr("Pin as a Chat button")} onClick={() => props.onPin(!p().pin)}
           class={cn("mr-1 inline-flex h-6.5 cursor-pointer items-center rounded-full px-2.5 text-[12px] font-[560] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none max-lg:h-9 max-lg:px-3",
-            p().pin ? "bg-fill-2 text-ink" : "text-ink-3 shadow-[inset_0_0_0_1px_var(--hair-2)] hover:text-ink")}>{p().pin ? "Pinned" : "Pin"}</button>
-        <button type="button" data-prompt-edit class="ghost" disabled={props.busy} onClick={() => props.onEdit()}>Edit</button>
-        <button type="button" data-prompt-delete class={cn("ghost", sure() && "bg-fill! font-[600] text-ink!")} disabled={props.busy} onBlur={() => setSure(false)} onClick={() => (sure() ? props.onDelete() : setSure(true))}>{sure() ? "Delete?" : "Delete"}</button>
+            p().pin ? "bg-fill-2 text-ink" : "text-ink-3 shadow-[inset_0_0_0_1px_var(--hair-2)] hover:text-ink")}>{p().pin ? tr("Pinned") : tr("Pin")}</button>
+        <button type="button" data-prompt-edit class="ghost" disabled={props.busy} onClick={() => props.onEdit()}>{tr("Edit")}</button>
+        <button type="button" data-prompt-delete class={cn("ghost", sure() && "bg-fill! font-[600] text-ink!")} disabled={props.busy} onBlur={() => setSure(false)} onClick={() => (sure() ? props.onDelete() : setSure(true))}>{sure() ? tr("Delete?") : tr("Delete")}</button>
       </div>
     </div>
   );
@@ -122,15 +123,15 @@ function Manager(props) {
     setBusy(false);
   };
   return (
-    <Modal open onClose={leave} label="Prompts" overlay="bg-black/30"
+    <Modal open onClose={leave} label={tr("Prompts")} overlay="bg-black/30"
       class="top-1/2 left-1/2 flex max-h-[min(680px,88dvh)] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-card shadow-[var(--shadow-pop)] animate-in fade-in-0 zoom-in-95 max-lg:top-[max(0.75rem,env(safe-area-inset-top))] max-lg:translate-y-0">
       <div ref={(el) => (box = el)} data-prompts-manager class="flex min-h-0 flex-col">
         <div class="flex h-15 shrink-0 items-center gap-2 pr-3 pl-5">
-          <h2 class="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{editing() ? (editing().prompt ? "Edit Prompt" : "New Prompt") : "Prompts"}</h2>
+          <h2 class="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{editing() ? (editing().prompt ? tr("Edit Prompt") : tr("New Prompt")) : tr("Prompts")}</h2>
           <Show when={!editing()}>
-            <button type="button" data-prompt-new class="btn-soft h-8! px-3! max-lg:h-10!" disabled={!store.loaded} onClick={() => edit(null)}>+ New Prompt</button>
+            <button type="button" data-prompt-new class="btn-soft h-8! px-3! max-lg:h-10!" disabled={!store.loaded} onClick={() => edit(null)}>{tr("+ New Prompt")}</button>
           </Show>
-          <button type="button" aria-label="Close" title="Close" onClick={leave} class="icon-btn max-lg:size-10"><X /></button>
+          <button type="button" aria-label={tr("Close")} title={tr("Close")} onClick={leave} class="icon-btn max-lg:size-10"><X /></button>
         </div>
         <Show when={editing()} keyed fallback={
           <>
@@ -141,12 +142,12 @@ function Manager(props) {
                   onDelete={() => { const { id } = p(); change((list) => list.filter((x) => x.id !== id)).then(refocus); }} />
               )}</For>
               <Show when={store.loaded && !store.list.length}>
-                <p data-prompts-empty class="px-2.5 pt-4 pb-8 text-center text-[13px] leading-relaxed text-ink-3">No prompts yet. Save one you type often: pin it over the Chat composer, or call it with / and its slug.</p>
+                <p data-prompts-empty class="px-2.5 pt-4 pb-8 text-center text-[13px] leading-relaxed text-ink-3">{tr("No prompts yet. Save one you type often: pin it over the Chat composer, or call it with / and its slug.")}</p>
               </Show>
             </ScrollArea>
             <Show when={error() || store.error}><div class="shrink-0 px-5 pb-4"><Alert text={error() || store.error} /></div></Show>
           </>
-        }>{(e) => <PromptForm store={store} prompt={e.prompt} warning={warned() ? "Unsaved changes. Once more discards them." : ""} onDirty={(on) => { setDirty(on); setWarned(false); }} onCancel={leave} onDone={back} />}</Show>
+        }>{(e) => <PromptForm store={store} prompt={e.prompt} warning={warned() ? tr("Unsaved changes. Once more discards them.") : ""} onDirty={(on) => { setDirty(on); setWarned(false); }} onCancel={leave} onDone={back} />}</Show>
       </div>
     </Modal>
   );
