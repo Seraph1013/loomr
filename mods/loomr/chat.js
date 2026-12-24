@@ -49,6 +49,8 @@ export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
 const HEIGHT_MS = 12, READY_MS = 60, SLICE_MS = 12, SLICE_GAP_MS = 8, DRAW_ROWS = 400;
+export const MOST_ROWS = 9000;
+const NEAR_ROWS = 600;
 const REAL_ROWS = 12, REAL_CHARS = 65536, REST_MS = 140, REAL_MS = 8, HOLD_MS = [0, 60, 180, 400, 700];
 export const ROW_STEP = 4;
 const settleMs = (text) => 400 + text.length / 20, shrinkMs = (text) => (text.length < 600 ? 0 : 150);
@@ -104,7 +106,7 @@ export class ChatView {
     this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false;
     this.rough = 0;
     this.settling = false;
-    this.bases = new WeakMap(); this.owed = false;
+    this.bases = new WeakMap(); this.owed = false; this.lo = 0; this.wantLo = null;
     this.drawing = 0; this.painted = null; this.listing = null; this.solid = null; this.tightUntil = 0;
     this.split = null;
     this.busy = 0;
@@ -174,6 +176,7 @@ export class ChatView {
     if (f) closeWindow(f);
     this.findBar?.drop();
     this.hold = null; this.split = null; this.over = null; this.code = null; this.copied = null;
+    this.lo = 0; this.wantLo = null;
     this.follow = true; this.open = new Set(); this.autoOlder = 0; this.pendingJump = null;
     this.toNewest();
   }
@@ -242,9 +245,18 @@ export class ChatView {
     base.low = base.rows.length;
     if (from < base.rows.length) this.stack(base, from);
   }
+  low(n) { return n > MOST_ROWS ? Math.max(0, Math.min(this.lo, n - MOST_ROWS)) : 0; }
+  bring(i, n) {
+    const lo = this.low(n);
+    if (n > MOST_ROWS && (i < lo || i >= lo + MOST_ROWS)) this.lo = Math.max(0, Math.min(n - MOST_ROWS, i - Math.floor(MOST_ROWS / 2)));
+  }
+  around(cx) {
+    if (this.wantLo === null) return;
+    this.lo = this.wantLo; this.wantLo = null; cx.notify();
+  }
   laid(base) {
     const s = this.split, id = s ? `${s.id}|${s.cut}` : "", v = base.laid;
-    if (v && v.rev === base.rev && v.id === id) return v;
+    if (v && v.rev === base.rev && v.id === id && v.lo === this.low(base.rows.length)) return v;
     let { items, sizes, tops } = base;
     const i = s && s.cut > 0 ? base.rows.findIndex((r) => r.id === s.id) : -1;
     if (i >= 0 && s.cut < sizes[i]) {
@@ -253,7 +265,15 @@ export class ChatView {
       items.splice(i, 1, { row, key: row.id, h: s.cut, top: 0 }, { row, key: row.id + PART2, h: h - s.cut, top: s.cut });
       sizes.splice(i, 1, s.cut, h - s.cut); tops.splice(i + 1, 0, tops[i] + s.cut);
     }
-    return base.laid = { rev: base.rev, id, items, sizes, tops, all: base.all };
+    const n = base.rows.length, lo = this.low(n);
+    if (n > MOST_ROWS) {
+      const cut = i >= 0 && items.length > n, from = lo + (cut && i < lo ? 1 : 0), to = Math.min(items.length, lo + MOST_ROWS + (cut && i < lo + MOST_ROWS ? 1 : 0));
+      const gap = (key, h) => ({ row: { id: key, k: "gap" }, key, h, top: 0 }), over = tops[from], end = tops[to - 1] + sizes[to - 1], under = base.all - end;
+      items = items.slice(from, to); sizes = sizes.slice(from, to); tops = tops.slice(from, to);
+      if (from > 0) { items.unshift(gap("gap-over", over)); sizes.unshift(over); tops.unshift(0); }
+      if (under > 0) { items.push(gap("gap-under", under)); sizes.push(under); tops.push(end); }
+    }
+    return base.laid = { rev: base.rev, id, lo, items, sizes, tops, all: base.all };
   }
   items(rows) { return this.laid(this.baseFor(rows, this.env(), Date.now() + this.heightMs)).items; }
 
@@ -297,8 +317,8 @@ export class ChatView {
     this.prepare(cx); cx.notify();
   }
   splitIndex() { return this.split ? this.shownRows().findIndex((r) => r.id === this.split.id) : -1; }
-  itemAt(i) { const s = this.splitIndex(); return s >= 0 && i > s ? i + 1 : i; }
-  rowAt(j) { const s = this.splitIndex(); return s >= 0 && j > s ? j - 1 : j; }
+  itemAt(i) { const n = this.shownRows().length, s = this.splitIndex(); this.bring(i, n); const lo = this.low(n); return i - lo + (lo ? 1 : 0) + (s >= lo && i > s ? 1 : 0); }
+  rowAt(j) { const lo = this.low(this.shownRows().length), s = this.splitIndex(), at = j + lo - (lo ? 1 : 0); return Math.max(0, s >= lo && at > s ? at - 1 : at); }
 
   reveal(i, at) {
     const row = this.shownRows()[i];
@@ -312,7 +332,7 @@ export class ChatView {
     const cut = Math.min(h - 1, Math.round(y - view / 2));
     if (!Number.isFinite(cut) || cut <= 0) { this.scroll.scroll_to_item(this.itemAt(i), "top"); return; }
     this.split = { id: row.id, cut };
-    this.scroll.scroll_to_item(i + 1, "top");
+    this.scroll.scroll_to_item(this.itemAt(i) + 1, "top");
   }
 
   pace() {
@@ -345,7 +365,7 @@ export class ChatView {
   }
 
   tick(cx) {
-    this.follows(cx); this.unstick(); this.revive(cx);
+    this.follows(cx); this.unstick(); this.revive(cx); this.around(cx);
     if ([this.over, this.code].some((h) => h && h.off !== this.scrollY())) this.clearHover(cx);
     const placed = viewOnScreen("chat"), up = windowUp();
     const screen = placed === null ? shownScreen() : placed ? "chat" : "away";
@@ -454,7 +474,7 @@ export class ChatView {
     const row = items[j].row, h = this.height(row), into = mid - (tops[j] - items[j].top), late = 2 * into > h - 1;
     const i = this.shownRows().findIndex((r) => r.id === row.id);
     this.split = { id: row.id, cut: Math.min(h - 1, Math.max(1, Math.round(late ? 2 * into - h : 2 * into))) };
-    this.scroll.scroll_to_item(i + (late ? 1 : 0), "center");
+    this.scroll.scroll_to_item(this.itemAt(i) + (late ? 1 : 0), "center");
     return this.split;
   }
   firstRow() { return this.shownRows()[this.rowAt(this.rangeStart ?? 0)]?.id ?? null; }
@@ -699,7 +719,14 @@ export class ChatView {
     return { x: p.x, y: p.y + (this.scroll.offset?.()?.y ?? 0) - top * k };
   }
 
+  rowUnder(base) {
+    const at = this.scrollY() / this.shrunk();
+    let a = 0, b = base.tops.length;
+    while (a < b) { const mid = (a + b) >> 1; if (base.tops[mid] <= at) a = mid + 1; else b = mid; }
+    return Math.max(0, a - 1);
+  }
   item(it, t) {
+    if (it.row.k === "gap") return div().h(it.h).w_full();
     const pad = this.columnPad();
     const box = div().h(it.h).w_full().pl(pad).pr(pad).overflow_hidden();
     if (onWindows()) box.relative().child(underlay(it.key));
@@ -923,7 +950,7 @@ export class ChatView {
       else { this.owe(cx); if (!base) return null; }
     }
     this.rough = base.left;
-    const { items, sizes, tops, all } = this.drawn = this.laid(base), n = items.length, address = this.address;
+    const { items, sizes, tops, all, lo = 0 } = this.drawn = this.laid(base), n = items.length, address = this.address, total = base.rows.length, under = items.at(-1)?.key === "gap-under";
     const box = v_flex().id("chat-rows").relative().flex_1().min_h(0)
       .on_mouse_move((e, cx) => this.hoverRow(e, cx))
       .on_hover((on, cx) => { if (!on) this.clearHover(cx); })
@@ -939,10 +966,14 @@ export class ChatView {
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
         this.listing = address;
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy, Date.now())) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
-        this.topSeen = range.start === 0; this.rangeStart = range.start;
+        if (total > MOST_ROWS && range.end > 1) {
+          const mid = this.rowAt((range.start + range.end) >> 1), gap = items[(range.start + range.end) >> 1]?.row.k === "gap", row = gap ? this.rowUnder(base) : mid;
+          if (gap || (lo > 0 && row < lo + NEAR_ROWS) || (under && row > lo + MOST_ROWS - NEAR_ROWS)) this.wantLo = Math.max(0, Math.min(total - MOST_ROWS, row - Math.floor(MOST_ROWS / 2)));
+        }
+        if (range.end >= n && !under) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy, Date.now())) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
+        this.topSeen = range.start === 0 && lo === 0; this.rangeStart = range.start;
         this.range = [range.start, range.end]; if (onWindows()) this.wantReal = Date.now() - this.wheelAt < REST_MS || items.slice(range.start, range.end).some((it) => this.unsure(it.row));
-        const fits = range.end >= n || all < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
+        const fits = (range.end >= n && !under) || all < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !held(this.olderBusy, Date.now()) && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
         }

@@ -4,7 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { calls, lastList, textOf } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { ChatView } from "../../mods/loomr/chat.js";
+import { ChatView, MOST_ROWS } from "../../mods/loomr/chat.js";
 import { forgetCommands } from "../../mods/loomr/sidecar.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
 import { KEY_CONFIG } from "../../mods/loomr/config.js";
@@ -123,3 +123,23 @@ test("files picked after a switch wait with the Lead they were picked for", asyn
   assert.deepEqual(v.composer.files, []);
   pick("t1"); show(); assert.deepEqual(v.composer.files, ["/a.txt"]);
 });
+
+test("more messages than Herdr's list takes: those near the person are given, the rest is empty space of the same height, wherever they go", async () => {
+  const N = MOST_ROWS + 3000; size.t1 = N; const { cx, v, show, later } = await fresh(); await v.poll(cx); show(); await later(); show();
+  const all = v.bases.get(v.feed()).all, sum = (a) => a.reduce((x, y) => x + y, 0), sizes = () => lastList._args.sizes, last = () => calls.filter((c) => c[0] === "scroll_to_item").at(-1);
+  const rows = v.shownRows(), top = (i) => v.bases.get(v.feed()).tops[i], check = () => { v.render(cx); assert.ok(sizes().length <= MOST_ROWS + 3); assert.equal(sum(sizes()), all); };
+  check(); assert.equal(v.drawn.items.at(-1).row, rows.at(-1)); assert.equal(v.drawn.items[last()[1]].row, rows.at(-1), "the newest is where the list is sent");
+  for (const i of [0, 5, 4000, N - 1, 2999, 8999, 9000, N - 9001]) {
+    v.jumpTo(rows[i].id, cx); check();
+    const at = last()[1]; assert.equal(v.drawn.items[at].row, rows[i], "row " + i); assert.equal(v.drawn.tops[at], top(i)); assert.equal(v.rowAt(at), i);
+  }
+  v.jumpTo(rows[N - 1].id, cx); check(); v.follow = false;
+  for (const goal of [6000, 200, 0, N - 1]) {
+    v.scroll = { ...v.scroll, offset: () => ({ x: 0, y: top(goal) + 1 }) };
+    const items = v.drawn.items; let j = items.findLastIndex((_it, k) => v.drawn.tops[k] <= top(goal) + 1);
+    lastList._args.render({ start: Math.max(0, j - 1), end: Math.min(items.length, j + 2) }); v.around(cx); check();
+    j = v.drawn.items.findIndex((it) => it.row === rows[goal]); assert.ok(j >= 0, "row " + goal + " is there"); assert.equal(v.drawn.tops[j], top(goal), "and has not moved");
+  }
+  v.split = { id: rows[N - 2].id, cut: 10 }; check(); v.jumpTo(rows[N - 1].id, cx); check(); assert.equal(v.drawn.items[last()[1]].row, rows[N - 1]);
+  v.split = { id: rows[3].id, cut: 10 }; check(); v.jumpTo(rows[100].id, cx); check(); assert.equal(v.drawn.items[last()[1]].row, rows[100]);
+}, 60000);
