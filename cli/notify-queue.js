@@ -7,14 +7,37 @@ import { claimGone, dropClaim, newClaim, openDb, readTx, writeTx } from "./db.js
 import { sameHead } from "../core/ledger.js";
 import { kvAdvance, kvAll, kvGet, kvPin, kvPut, kvUpdate } from "./store.js";
 import { markerOf, terminalMarkers } from "./registry.js";
+import { processInfo, processTable } from "./win32.js";
 import { hcTerminals, listLiveOrchestrators } from "./terminals.js";
 
 export const pidPath = (file) => join(dirname(file), "serve.pid");
 
-export function serveAlive(file) {
-  try { const pid = Number.parseInt(readFileSync(pidPath(file), "utf8"), 10); if (!(pid > 0)) return false; process.kill(pid, 0); return true; }
-  catch (e) { return e?.code === "EPERM"; }
+const UNIX_AT = 11644473600000, SLACK_MS = 2000, OURS = /^(?:loomr|loom|feed)\.exe$/i;
+export function runsServe({ name, command, started, wrote }) {
+  const args = String(command ?? "").trim().replace(/^(?:"[^"]*"|\S+)\s*/, ""), inTime = started <= wrote + SLACK_MS;
+  if (OURS.test(name)) return command ? /^serve\b/.test(args) : inTime;
+  return /^bun\.exe$/i.test(name) && (/(?:main|feed)\.js"?\s+serve\b/.test(args) || inTime);
 }
+export function servePid(file) {
+  const path = pidPath(file);
+  try {
+    const pid = Number.parseInt(readFileSync(path, "utf8"), 10);
+    if (!(pid > 0)) return null;
+    if (process.platform !== "win32") { try { process.kill(pid, 0); return pid; } catch (e) { return e?.code === "EPERM" ? pid : null; } }
+    const wrote = statSync(path).mtimeMs, table = processTable(), p = table.get(pid);
+    if (!table.size) return pid;
+    if (p && runsServe({ name: p.name, command: processInfo(pid)?.command, started: Number(p.start / 10000n) - UNIX_AT, wrote })) return pid;
+    return null;
+  } catch { return null; }
+}
+export function serveAlive(file) {
+  const path = pidPath(file), read = () => { try { return readFileSync(path, "utf8") + statSync(path).mtimeMs; } catch { return null; } }, seen = read();
+  if (seen === null) return false;
+  if (servePid(file) !== null) return true;
+  if (process.platform === "win32" && read() === seen) try { unlinkSync(path); } catch {}
+  return false;
+}
+export const serveStop = (pid) => (process.platform === "win32" ? "process " + pid + "; press Ctrl+C in its terminal, or run taskkill /PID " + pid + " /F" : "process " + pid);
 export const writeServePid = (file) => writeFileSync(pidPath(file), String(process.pid));
 export function clearServePid(file) {
   try { if (readFileSync(pidPath(file), "utf8").trim() === String(process.pid)) unlinkSync(pidPath(file)); } catch {}
@@ -59,7 +82,6 @@ export const unsentAnswers = (file, now = Date.now()) => queued(file).filter((i)
   .map((i) => ({ thread: i.thread, repo: i.repo ?? null, to: i.to ?? null, why: i.why ?? "slow", ts: i.ts }));
 const openerOf = (file, thread) => { try { return look(file, (feed) => feed.timeline(thread).find((e) => e.kind === "intent" && e.role === LEAD_ROLE)?.terminal ?? null); } catch { return null; } };
 export const ownerOf = (file, t) => t.dispatcher_terminal ?? openerOf(file, t.thread);
-const leadMoved = (file, i) => { try { return look(file, (feed) => feed.timeline(i.thread).some((e) => e.role === LEAD_ROLE && e.ts > i.ts)); } catch { return false; } };
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return Number.NaN; } };
 
 export function liveSnapshot({ file, env = process.env, exec } = {}) {
@@ -223,7 +245,8 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
   for (const row of rows) {
     const { id, item: i } = row;
     const t = threads.get(i.thread);
-    if (moot(t, i.kind) || classifyInterrupt(i) === "piggyback" || ((i.kind ?? "evidence") === "evidence" && lastEvidence.get(i.thread) !== id)) { dropped++; continue; }
+    const answer = WIN && i.kind === "reply" && (i.role ?? "lead") === "lead";
+    if ((!answer && moot(t, i.kind)) || classifyInterrupt(i) === "piggyback" || ((i.kind ?? "evidence") === "evidence" && lastEvidence.get(i.thread) !== id)) { dropped++; continue; }
     let dest;
     try {
       snap ??= liveSnapshot({ file, env, exec });
@@ -231,9 +254,7 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
         ? await snap.lead({ repo: i.repo ?? t?.repo ?? null, preferred: i.to, runtime: i.runtime, since: t?.dispatched_at ?? null })
         : (await snap.live(i.runtime)).has(i.to) ? { to: i.to, runtime: i.runtime, status: (await snap.live(i.runtime)).get(i.to) ?? null } : null;
     } catch { keep.push(row); continue; }
-    const answer = WIN && i.kind === "reply" && (i.role ?? "lead") === "lead";
-    if (answer && leadMoved(file, i)) { dropped++; continue; }
-    if (!dest && answer && now - Date.parse(i.ts) < ANSWER_MS) { keep.push({ id, item: { ...i, why: "no-lead" } }); continue; }
+    if (!dest && answer && (!t?.retired || now - Date.parse(i.ts) < ANSWER_MS)) { keep.push({ id, item: { ...i, why: "no-lead" } }); continue; }
     if (!dest) { dropped++; continue; }
     const k = dest.runtime + "\0" + dest.to;
     if (!groups.has(k)) groups.set(k, { dest, held: [] });

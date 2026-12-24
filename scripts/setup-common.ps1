@@ -129,6 +129,7 @@ $script:Words = @{
   "refuse:cut-off" = "上次操作中途断了。去掉 -DryRun 运行一次，会先自动还原。"
   "refuse:two-ledgers" = "停下：{0} 里同时有旧账本 feed-v2.jsonl 和新账本 loomr.db，不能判断以哪个为准。什么都没有改。"
   "refuse:ledger-halfway" = "停下：以前有一次账本迁移只做了一半。先运行 loomr migrate --rollback {0}。什么都没有改。"
+  "refuse:serve" = "停下：loomr serve 正在使用旧账本 {0}（进程 {1}），现在迁移会丢数据。什么都没有改。`n  在它的终端里按 Ctrl+C 停掉；找不到那个终端就运行 taskkill /PID {1} /F，然后重跑。"
   "refuse:not-installed" = "停下：没有找到已安装的 Loomr，没有可退回的版本。"; "refuse:no-way-back" = "停下：这是第一次安装，或者更早的版本已经清掉，没有可退回的版本。想去掉 Loomr，用 .\uninstall.ps1。"
   "refuse:twice" = "停下：另一个 Loomr 安装或卸载正在进行。等它结束再试。"; "refuse:no-mod" = "停下：{0} 里没有 mods\loomr，源码不完整。"; "refuse:no-build" = "停下：没有找到编译好的 {0}。"
   "refuse:error" = "停下：出错了（{0}）。"

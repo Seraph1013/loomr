@@ -251,6 +251,18 @@ win("a hook file that is not JSON is left alone and the exit code says so; a mov
   expect([h.length, /tools|TOOLS/.test(h[0].command)]).toEqual([1, true]);
 });
 
+win("an old ledger is not moved under a running serve: its process is named; a number left by a dead one does not stop the upgrade", async () => {
+  const u = user(); legacy(u);
+  const at = join(ledgerDir(u.home), "serve.pid"), before = snapshot(u.home, STORE);
+  put(at, String(process.pid));
+  const r = await installLoomr({ ...u, versionDir: build(u, "v1") }).then(() => null, (e) => [e.key, e.args.map(String).at(-1)]);
+  expect(r).toEqual(["serve", String(process.pid)]);
+  rmSync(at); expect(changed(before, snapshot(u.home, STORE))).toEqual([]);
+  put(at, "4");
+  expect((await installLoomr({ ...u, versionDir: build(u, "v2") })).code).toBe(0);
+  expect(existsSync(join(ledgerDir(u.home), "loomr.db"))).toBe(true);
+});
+
 win("stage copies what Herdr and the agents load, with the kernel in each mod and none of what Herdr writes there", () => {
   const u = user(), src = join(import.meta.dir, ".."), to = join(storeOf(u.home), "versions", "s1");
   put(join(to, "bin", "loomr.exe"), "x");

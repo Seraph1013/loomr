@@ -37,13 +37,16 @@ async function readUser(was) {
 }
 const wrongEncoding = () => ({ value: null, errors: [{ where: tr("The whole file"), got: tr("it is not saved as UTF-8"), allow: tr("Save it again as UTF-8: in Notepad, Save as, then Encoding: UTF-8") }] });
 
+let told = null;
 export async function loadCustom() {
-  const was = shared(KEY_CUSTOM), source = await readUser(was);
+  const source = await readUser(shared(KEY_CUSTOM)), was = shared(KEY_CUSTOM);
   if (!was || was.source !== source || (was.errors?.length && was.lang !== langNow())) {
     const r = source === null ? { value: null, errors: [] } : source === NOT_UTF8 ? wrongEncoding() : readCustom(source, { fonts: fontNames() });
     const good = r.errors.length ? was?.good ?? null : r.value;
     setShared(KEY_CUSTOM, { source, good, errors: r.errors, lang: langNow(), rev: `${Date.now()}-${source?.length ?? 0}` });
-    if (r.errors.length) notify({ title: tr("Custom file has an error; using {0} for now", usingNow()), body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
+    const again = told === source || (was?.source === source && was.errors?.length > 0);
+    told = r.errors.length ? source : null;
+    if (r.errors.length && !again) notify({ title: tr("Custom file has an error; using {0} for now", usingNow()), body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });
   }
   await placeLayout(custom());
 }

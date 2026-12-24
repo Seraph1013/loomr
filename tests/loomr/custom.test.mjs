@@ -168,3 +168,15 @@ test("the list of buttons one can write names each once", () => {
     assert.deepEqual(names, [...new Set(names)], place);
   }
 });
+
+test("two views that find the same broken file at the same moment say it once; a language change does not say it again", async () => {
+  reset(); setLang("zh"); disk({ [FILE]: "{ bad" });
+  const said = () => log.notify.length, before = said();
+  await Promise.all([loadCustom(), loadCustom(), loadCustom()]);
+  assert.equal(said() - before, 1);
+  setLang("en"); await Promise.all([loadCustom(), loadCustom()]); setLang("zh"); await loadCustom();
+  assert.equal(said() - before, 1);
+  disk({ [FILE]: "{}" }); await loadCustom();
+  disk({ [FILE]: "{ bad" }); await loadCustom();
+  assert.equal(said() - before, 2, "broken again after it was right");
+});

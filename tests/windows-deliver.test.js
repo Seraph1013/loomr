@@ -118,3 +118,22 @@ win("one process at a time delivers, whoever asks; the watcher ends with its win
   window.kill(); expect(await done).toBe("done");
   expect(windowOf([{ pid: 1, name: "loomr.exe" }, { pid: 2, name: "cmd.exe" }, { pid: 3, name: "herdr-app.exe" }])).toBe(3);
 });
+
+win("an answer waiting for a busy Lead still reaches it when the Lead, not knowing, writes to the thread first", async () => {
+  for (const write of [["reply", "T", "--kind", "progress", "--role", "lead", "looking around"], ["reply", "T", "--kind", "decision", "--role", "lead", "without tax then"], ["withdraw", "T", "not needed"]]) {
+    const r = await rig({ leads: { t1: "working" } });
+    await ask(r);
+    expect(await answer(r)).toMatchObject({ waiting: "working" });
+    await Bun.sleep(5); await r.lead(...write);
+    await r.tick(); r.at.t1 = "idle"; await r.tick(); await r.tick();
+    expect([write[2] ?? write[0], r.sent.filter(([, m]) => m.includes("human answered (with tax)")).length]).toEqual([write[2] ?? write[0], 1]);
+  }
+});
+
+win("an answer is not dropped for its age while its thread is open", async () => {
+  const r = await rig({ leads: { t1: "idle" } });
+  await ask(r); delete r.at.t1;
+  expect(await answer(r)).toMatchObject({ waiting: "no-lead" });
+  await r.tick(Date.now() + 72 * 3600_000);
+  expect(unsentAnswers(r.file).length).toBe(1);
+});

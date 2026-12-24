@@ -8,6 +8,7 @@ import { AGENT_HOOKS, BIN_RECORD, agentHookFiles, homeBin, install as hookClaude
 import { migrate, rollback as unmigrate } from "./migrate.js";
 import { processInfo, runningImages } from "./win32.js";
 import { claimName } from "./winbox.js";
+import { servePid } from "./notify-queue.js";
 import { isObj } from "../core/view.js";
 
 export const EXES = ["loomr.exe", "loom.exe", "feed.exe"], HELPER = "flockbook/bin/flockbook-modfeed.exe", HELPER_MARK = "flockbook/bin/.loomr-installed", SECTION = "layout:loomr", KEY_FILE = "keys.windows.json";
@@ -353,6 +354,8 @@ export async function installLoomr({ home, herdr, bin, versionDir, src = null, e
   if (old && fresh) refuse("two-ledgers", state);
   const halfway = backupsIn(state).find((n) => backupState(state, n)?.status === "moving");
   if (halfway) refuse("ledger-halfway", join(state, halfway));
+  const serving = old ? servePid(join(state, LEGACY_FEED)) : null;
+  if (serving) refuse("serve", state, serving);
   const ledger = old ? { op: "migrate", dir: state, had: backupsIn(state) } : null;
   let code = 0;
   for (let d = bin; !existsSync(d) && dirname(d) !== d; d = dirname(d)) if (!next.dirs.some((x) => same(x, d))) next.dirs.push(d);

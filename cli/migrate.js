@@ -3,7 +3,7 @@ import { chmodSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSy
 import { basename, dirname, join, resolve } from "node:path";
 import { checkEvent, sha256 } from "./ledger.js";
 import { closeDb, fail, insertEvent, pidDead, rebuild, stageStore, storePath, writeTx, Exit, LEGACY_FEED, STORE_FILE } from "./db.js";
-import { serveAlive } from "./notify-queue.js";
+import { servePid, serveStop } from "./notify-queue.js";
 import { validatePrompts } from "./prompts.js";
 import { foldThreads } from "../core/ledger.js";
 import { isObj, oneLine } from "../core/view.js";
@@ -44,7 +44,10 @@ function pathsOf({ from, to, feed }) {
   return { dir: dirname(source), source, target: storePath(to ?? (from === undefined && !feed.endsWith(".jsonl") ? feed : join(dirname(source), STORE_FILE))) };
 }
 function preflight({ dir, source, target }) {
-  for (const at of new Set([dir, dirname(target)])) if (serveAlive(join(at, LEGACY_FEED))) fail("loomr serve is running on " + at + ": stop it, then run loomr migrate again");
+  for (const at of new Set([dir, dirname(target)])) {
+    const pid = servePid(join(at, LEGACY_FEED));
+    if (pid) fail("loomr serve is running on " + at + " (" + serveStop(pid) + "): stop it, then run loomr migrate again");
+  }
   const halfway = namesIn(dir).find((name) => name.startsWith(BACKUP) && readManifest(join(dir, name))?.status === "moving");
   if (halfway) fail("an earlier migration stopped halfway: run loomr migrate --rollback " + join(dir, halfway) + ", then loomr migrate again");
   const taken = TAILS.map((tail) => target + tail).find(there);
@@ -218,7 +221,10 @@ export function rollback({ backup, now = Date.now(), move = renameSync }) {
   const at = resolve(backup), manifest = readManifest(at) ?? fail("--rollback takes the backup directory loomr migrate printed, and " + join(at, MANIFEST) + " cannot be read");
   const { status, from: dir, to: target, items, counts } = manifest;
   if (status !== "committed" && status !== "moving") fail(at + " was rolled back already");
-  for (const home of new Set([dir, dirname(target)])) if (serveAlive(join(home, LEGACY_FEED))) fail("loomr serve is running on " + home + ": stop it, then roll back");
+  for (const home of new Set([dir, dirname(target)])) {
+    const pid = servePid(join(home, LEGACY_FEED));
+    if (pid) fail("loomr serve is running on " + home + " (" + serveStop(pid) + "): stop it, then roll back");
+  }
   const held = items.filter(({ name }) => there(join(at, name)));
   for (const { name } of items) {
     if (there(join(at, name)) ? there(join(dir, name)) : !there(join(dir, name))) fail(there(join(dir, name)) ? join(dir, name) + " exists again, and the rollback would write over it: move it away first" : name + " is in neither " + at + " nor " + dir);
