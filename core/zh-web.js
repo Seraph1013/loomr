@@ -416,4 +416,6 @@ export const WEB = Object.freeze({
   "{0} threads · synced": "{0} 条线程 · 已同步",
   "Follow the browser": "跟随浏览器",
   "post|dispatch --launch --worker <name> takes a profile's engine, model and effort; a flag still overrides each.": "post|dispatch --launch --worker <name> 采用这份配置的引擎、模型和思考强度；命令参数仍可逐项覆盖。",
+  "{0} cannot run isolated on Windows, so Loomr refuses to dispatch to it. Only claude and agy work as isolated workers.": "{0} 在 Windows 上不能在隔离里当 worker，Loomr 会拒绝把活派给它。能用的只有 claude 和 agy。",
+  "As isolated workers on Windows: claude and agy. codex, pi and droid work as a Lead only.": "在 Windows 上，能在隔离里当 worker 的只有 claude 和 agy；codex、pi、droid 只能当 Lead。",
 });

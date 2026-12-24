@@ -1,4 +1,4 @@
-export const UPGRADE_COMMAND = "git pull && ./install.sh";
+export const UPGRADE_COMMAND = "git pull && ./install.sh", WINDOWS_UPGRADE_COMMAND = "git pull; .\\install.ps1";
 
 const SEMVER = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 export function parseSemver(v) {

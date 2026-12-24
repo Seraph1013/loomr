@@ -26,8 +26,8 @@ export function UpdateNotice(props) {
           <div data-update-body class="flex min-w-0 flex-col gap-1.5 px-2.5 pb-2.5 text-[12px] leading-relaxed text-ink-3">
             <p>loomr {n().current} {"\u2192"} {n().latest}{tr(". Run this in your clone, then restart loomr serve:")}</p>
             <div data-cmd class="flex min-w-0 items-center gap-1 rounded-md bg-sheet py-1 pr-1 pl-2">
-              <code data-update-cmd class="min-w-0 flex-1 break-words font-mono text-[11.5px] leading-snug text-ink">{UPGRADE_COMMAND}</code>
-              <CopyButton what={tr("upgrade command")} text={() => UPGRADE_COMMAND} />
+              <code data-update-cmd class="min-w-0 flex-1 break-words font-mono text-[11.5px] leading-snug text-ink">{n().run ?? UPGRADE_COMMAND}</code>
+              <CopyButton what={tr("upgrade command")} text={() => n().run ?? UPGRADE_COMMAND} />
             </div>
             <a data-update-release href={n().url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 self-start font-medium text-ink-2 underline decoration-[var(--ink-4)] underline-offset-4 hover:text-ink">{tr("Release notes")}<ArrowUpRight class="size-3" /></a>
           </div>

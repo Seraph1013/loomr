@@ -9,8 +9,8 @@ import { guardedTerminals } from "./registry.js";
 import { bare, hcTerminals, mapTerminals, terminalRepos } from "./terminals.js";
 import { checkoutOf, runReconcileTick, drainOutboxes } from "./reconciler.js";
 import { flushOutlineQueue, OUTLINE_FLUSH_MS } from "./outline.js";
-import { checkUpdate } from "./update.js";
-import { updateNotice } from "../core/version.js";
+import { checkUpdate, upgradeCommand } from "./update.js";
+import { updateNotice, UPGRADE_COMMAND } from "../core/version.js";
 
 export const NUDGE_EVERY_MS = 600_000, DAY_MS = 24 * 3600 * 1000;
 const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell"]);
@@ -110,7 +110,8 @@ export function startLoops({ file, env = process.env, exec, chat, nudgeEveryMs =
     }
   });
   let update = null;
-  const refreshUpdate = async () => { const r = await updateCheck({ file, env, now: Date.now() }); update = r ? updateNotice(r) : null; };
+  const refreshUpdate = async () => { const r = await updateCheck({ file, env, now: Date.now() }); const n = r && updateNotice(r);
+    update = n ? { ...n, ...(upgradeCommand === UPGRADE_COMMAND ? {} : { run: upgradeCommand }) } : null; };
   if (updateMs > 0) { every(updateMs, refreshUpdate); refreshUpdate().catch(() => {}); }
   for (const t of timers) t.unref?.();
   return { update: () => update, stop: () => { for (const t of timers) clearInterval(t); } };

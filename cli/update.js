@@ -1,7 +1,7 @@
 import pkg from "../package.json" with { type: "json" };
 import { kvGet, kvPut } from "./store.js";
 import { configPath, updateRepo } from "./config.js";
-import { normalVersion, updateNotice, UPGRADE_COMMAND } from "../core/version.js";
+import { normalVersion, updateNotice, UPGRADE_COMMAND, WINDOWS_UPGRADE_COMMAND } from "../core/version.js";
 
 export const VERSION = pkg.version;
 export const releasesApi = (repo) => "https://api.github.com/repos/" + repo + "/releases/latest", releasesPage = (repo) => "https://github.com/" + repo + "/releases/latest";
@@ -41,7 +41,8 @@ export async function checkUpdate({ file, env = process.env, now = Date.now(), f
   return record(fresh, current);
 }
 
-const hint = (n) => "update available: " + n.latest + " · run: " + UPGRADE_COMMAND;
+export const upgradeCommand = process.platform === "win32" ? WINDOWS_UPGRADE_COMMAND : UPGRADE_COMMAND;
+const hint = (n) => "update available: " + n.latest + " · run: " + upgradeCommand;
 export function versionText(r, current = VERSION) {
   const n = r && updateNotice(r);
   return "loomr " + current + "\n" + (n ? hint(n) + "\n" : "");

@@ -106,6 +106,8 @@ function Doc(props) {
   const modelsOf = (a) => catalog()?.models?.[a] ?? [];
   const modelCount = () => Object.values(catalog()?.models ?? {}).reduce((n, l) => n + l.length, 0);
   const installed = (a) => (view()?.installed ?? []).includes(a);
+  const unboxed = (list) => { const box = view()?.boxed; return box ? [...new Set(list.filter((a) => a && !box.includes(a)))] : []; };
+  const refused = (list) => { const bad = unboxed(list); return bad.length ? tr("{0} cannot run isolated on Windows, so Loomr refuses to dispatch to it. Only claude and agy work as isolated workers.", bad.join(tr(", "))) : ""; };
 
   const Decision = () => {
     const d = () => view().decision, s = () => d().status, on = () => s().provider && s().provider !== "off";
@@ -161,9 +163,11 @@ function Doc(props) {
           <Show when={loadError()}><Alert name="load" text={tr("Could not read the config again · ") + loadError()} /></Show>
           <Role name="lead" title={tr("Lead")} role={view().lead} hint={tr("The agent loomr lead starts. Auto takes the first agent CLI on PATH; a flag or an environment variable still wins.")} />
           <Role name="worker" title={tr("Worker (default)")} role={view().worker} hint={tr("The agent a dispatch --launch starts, unless the dispatch names one or a profile.")} />
+          <Alert name="worker-boxed" text={refused([view().worker.agent ?? view().workerNow])} />
           <Section name="workers" title={tr("Worker profiles")} hint={view().workers.length ? tr("post|dispatch --launch --worker <name> takes a profile's engine, model and effort; a flag still overrides each.") : ""}>
             <Show when={view().workers.length} fallback={<p data-settings-profiles-empty class="text-[12.5px] text-ink-3">{tr("No profiles: every launch takes the Worker above.")}</p>}>
               <Profiles list={view().workers} />
+              <Alert name="workers-boxed" text={refused(view().workers.map((w) => w.agent))} />
             </Show>
           </Section>
           <Section name="auto" title={tr("Autonomous fleet")} hint={tr("What the reconciler launches for a goal of each tier. Defaults: wip ") + view().defaults.wip + " \u00b7 L0 " + view().defaults.l0.map(launchName).join(tr(", ")) + " \u00b7 L1 " + view().defaults.l1.map(launchName).join(tr(", ")) + "."}>
@@ -172,6 +176,7 @@ function Doc(props) {
               <Field name="l0" label={tr("L0 · fast path")}><Chips list={view().auto.l0.map(launchName)} empty={tr("No entries: an L0 goal launches nothing")} /></Field>
               <Field name="l1" label={tr("L1 · model race")}><Chips list={view().auto.l1.map(launchName)} empty={tr("No entries: an L1 goal launches nothing")} /></Field>
             </Fields>
+            <Alert name="auto-boxed" text={refused([...view().auto.l0, ...view().auto.l1].map((e) => e.agent))} />
             <Alert name="auto" text={view().autoProblem ? tr("The file's auto section cannot run, so the defaults stand in: ") + view().autoProblem : ""} />
           </Section>
           <Decision />
@@ -186,6 +191,7 @@ function Doc(props) {
                 </li>
               )}</For>
             </ul>
+            <Show when={view().boxed}><p data-settings-boxed class="text-[12.5px] leading-relaxed text-ink-3">{tr("As isolated workers on Windows: claude and agy. codex, pi and droid work as a Lead only.")}</p></Show>
             <p data-settings-catalog-status class="text-[12px] text-ink-3 [overflow-wrap:anywhere]">
               {catalog() ? plural(modelCount(), tr("live model")) + tr(" from the agent CLIs · ") + at(catalog().fetchedAt)
                 : catalogError() ? tr("Model lists unavailable · ") + catalogError() : tr("Asking the agent CLIs for their models…")}

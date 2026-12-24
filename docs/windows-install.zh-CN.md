@@ -31,10 +31,21 @@
 ## 会改哪些已有文件
 
 - Claude Code、AGY、Codex 的钩子配置，和 Pi 的扩展：加上 Lead 拦截。其他内容不动。
-- Herdr 的 `keys.json`：只加 `layout:loomr` 这一段。Herdr 从没打开过时先不建这个文件，等 Herdr 写好它自己的默认键，第一次显示 loomr 布局时再加。
+- Herdr 的 `keys.json`：只加 `layout:loomr` 和 `layout:loomr-mine` 两段（内容在 `layouts/keys.windows.json`），你自己写过的那段不动。Herdr 从没打开过时先不建这个文件，等 Herdr 写好它自己的默认键，第一次显示 loomr 布局时再加。
 - Herdr 的 `shared.json`：只在当前布局已被新版去掉时，改成 `loomr`。
 
 卸载时，如果这些文件在安装后没有别人改过，会逐字节还原；改过的，只去掉 Loomr 的部分。
+
+## 哪些引擎能用
+
+| 引擎 | 当 Lead | 当隔离的 worker |
+|---|---|---|
+| claude、agy | 能 | 能 |
+| codex、pi | 能 | 不能，派工会被拒绝 |
+| droid | 能，只在 Windows 上 | 不能，派工会被拒绝 |
+
+- droid 的拦截和模型写在一个只给这次 Lead 用的设置文件里，不改你的 `~/.factory`。模型名不在 droid 的列表里时不会启动，因为 droid 会不声不响地换成别的模型。
+- droid 执行命令前会按你自己的设置请你批准。
 
 ## 从旧版升级
 

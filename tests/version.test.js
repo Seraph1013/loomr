@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dir, "..");
 const dirs = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 const tempFeed = () => { const d = mkdtempSync(join(tmpdir(), "loomr-version-")); dirs.push(d); return join(d, "loomr.db"); };
-const REPO = "victorGPT/loomr", RELEASES_API = releasesApi(REPO), RELEASES_PAGE = releasesPage(REPO), CONFIG = join(mkdtempSync(join(tmpdir(), "loomr-version-")), "config.json"), ON = { LOOMR_CONFIG: CONFIG };
+const WIN = process.platform === "win32", RUN = WIN ? "git pull; .\\install.ps1" : "git pull && ./install.sh", REPO = "victorGPT/loomr", RELEASES_API = releasesApi(REPO), RELEASES_PAGE = releasesPage(REPO), CONFIG = join(mkdtempSync(join(tmpdir(), "loomr-version-")), "config.json"), ON = { LOOMR_CONFIG: CONFIG };
 writeFileSync(CONFIG, JSON.stringify({ update_repo: REPO }));
 dirs.push(join(CONFIG, ".."));
 const cacheOf = (file) => kvGet(file, "meta", UPDATE_KEY), cache = (file, value) => kvPut(file, "meta", UPDATE_KEY, { repo: REPO, ...value });
@@ -160,7 +160,7 @@ test("loomr --version and -v print the version, plus a gentle line when the cach
   const next = { tag_name: "v9.0.0", html_url: "https://github.com/victorGPT/loomr/releases/tag/v9.0.0" };
   for (const flag of ["--version", "-v"]) expect(await run([flag], { env, fetch })).toEqual({ code: 0, out: "loomr " + VERSION + "\n" });
   await checkUpdate({ file, env, now: NOW, fetchFn: fakeFetch(() => Response.json(next)) });
-  const out = "loomr " + VERSION + "\nupdate available: 9.0.0 \u00b7 run: git pull && ./install.sh\n";
+  const out = "loomr " + VERSION + "\nupdate available: 9.0.0 \u00b7 run: " + RUN + "\n";
   for (const flag of ["--version", "-v"]) expect(await run([flag], { env, fetch })).toEqual({ code: 0, out });
   expect(await run(["--version"], { env: { ...env, LOOMR_NO_UPDATE_CHECK: "1" }, fetch })).toEqual({ code: 0, out: "loomr " + VERSION + "\n" });
   cache(file, { latest: VERSION, url: RELEASE.html_url, checked_at: NOW });
@@ -173,7 +173,7 @@ test("loomr update checks GitHub now, past the cache, and says what to run", asy
   const file = tempFeed(), env = { ...ON, FEED_FILE: file };
   const next = { tag_name: "v9.0.0", html_url: "https://github.com/victorGPT/loomr/releases/tag/v9.0.0" };
   const newer = await run(["update"], { env, fetch: fakeFetch(() => Response.json(next)), now: NOW });
-  expect(newer).toEqual({ code: 0, out: "loomr " + VERSION + " \u00b7 latest 9.0.0\nupdate available: 9.0.0 \u00b7 run: git pull && ./install.sh, then restart loomr serve\nrelease: " + next.html_url + "\n" });
+  expect(newer).toEqual({ code: 0, out: "loomr " + VERSION + " \u00b7 latest 9.0.0\nupdate available: 9.0.0 \u00b7 run: " + RUN + ", then restart loomr serve\nrelease: " + next.html_url + "\n" });
   const same = fakeFetch(() => Response.json({ tag_name: "v" + VERSION, html_url: RELEASE.html_url }));
   expect(await run(["update"], { env, fetch: same, now: NOW + 1 })).toEqual({ code: 0, out: "loomr " + VERSION + " \u00b7 latest " + VERSION + " \u00b7 up to date\n" });
   expect(same.calls.length).toBe(1);
@@ -196,7 +196,7 @@ test("loomr serve refreshes the check in the background and /api/state carries u
   try {
     let s = await stateOf(server);
     for (let i = 0; i < 100 && !s.body.update; i++) { await Bun.sleep(10); s = await stateOf(server); }
-    expect(s.body.update).toEqual({ current: "0.1.0", latest: "0.2.0", url: RELEASE.html_url });
+    expect(s.body.update).toEqual({ current: "0.1.0", latest: "0.2.0", url: RELEASE.html_url, ...(WIN ? { run: RUN } : {}) });
     expect(asked[0]).toMatchObject({ file, env });
     expect((await stateOf(server, s.etag)).status).toBe(304);
     answer = { ...answer, latest: "0.1.0" };
