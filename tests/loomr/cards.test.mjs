@@ -619,6 +619,14 @@ test("a long command is read to its last part before Allow works, by click or by
   await click("card-allow"); assert.ok(acts[0].includes("--allow"));
 });
 
+test("many settings are read in the parts, before the command, so the card stays inside the window", async () => {
+  cardNow = { ...approval, params: [["workdir", "C:/x"], ["shell", "a.exe"], ["login", "false"], ["frob", "7"]] };
+  const cx = fakeCx(), c = new Cards();
+  await c.poll(cx, "t1", true);
+  assert.match(textOf(byId(c.view("t1", T), "card-command")), /C:\/x[^]*a\.exe[^]*frob[^]*rm -rf build/);
+  assert.equal(byId(c.view("t1", T), "card-params"), null);
+});
+
 test("a Codex permission: Yes waits for the last part, No does not", async () => {
   const q = { text: "Would you like to run the following command?", multi: false, own: false, command: "$ " + "x\n".repeat(80), params: [], options: [{ label: "Yes, proceed (y)" }, { label: "No (esc)" }] };
   cardNow = { ...question, question: { toolUseId: "permit-9", agent: "codex", delivery: "picker", state: "pending", questions: [q] } };

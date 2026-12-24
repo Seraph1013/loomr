@@ -28,10 +28,13 @@ export function commandPages(text, { cols, rows }, tr) {
 export const roomFor = ({ w, h }, taken) => ({ cols: Math.max(20, Math.floor((Math.min(800, w - 32) - 60) / 7.8)), rows: Math.min(24, Math.max(4, Math.floor((h - taken) / 20.5))) });
 
 const CHOICE_MOST = 120;
-export const choiceText = (label, command) => { const s = String(label ?? ""); return command && s.length > CHOICE_MOST ? s.slice(0, CHOICE_MOST - 20) + "\u2026" + s.slice(-12) : s; };
+export const choiceText = (label, command) => { const s = String(label ?? ""); const said = /`([^]*)`/.exec(s)?.[1], tight = (x) => String(x).replace(/\s+/g, ""); return said && command && s.length > CHOICE_MOST && tight(command).replace(/^\$/, "").startsWith(tight(said)) ? s.slice(0, CHOICE_MOST - 20) + "\u2026" + s.slice(-12) : s; };
+
+export const PARAM_ROWS = 3;
+export const rowsOf = (lines, cols) => lines.reduce((n, l) => n + Math.max(1, Math.ceil([...l].reduce((w, c) => w + (wide(c) ? 2 : 1), 0) / cols)), 0);
 
 const LABELS = {
   replace_all: "Replaces every match in the file", places: "Places it changes", run_in_background: "Runs in the background", dangerouslyDisableSandbox: "Runs outside the sandbox", timeout: "Time limit (ms)",
-  offset: "From line", limit: "Lines", pages: "Pages", allow_large: "Reads a very large file", workdir: "Runs in the folder", sandbox_permissions: "Sandbox", prefix_rule: "What the second choice always allows", shell: "Shell it uses", login: "Login shell", tty: "Runs in a terminal of its own", justification: "Reason",
+  offset: "From line", limit: "Lines", pages: "Pages", allow_large: "Reads a very large file", workdir: "Runs in the folder", sandbox_permissions: "Sandbox", prefix_rule: "Lasting rule the agent suggests", shell: "Shell it uses", login: "Login shell", tty: "Runs in a terminal of its own", justification: "Reason",
 };
 export const paramLines = (params, tr) => (params ?? []).map(([key, value]) => (value === "true" && LABELS[key] ? tr(LABELS[key]) : tr("{0}: {1}", LABELS[key] ? tr(LABELS[key]) : tr("Other setting {0}", key), key === "sandbox_permissions" && value === "require_escalated" ? tr("Runs outside the sandbox") : value)));

@@ -8,7 +8,7 @@ import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { sayAsked } from "./core/asked.js";
-import { choiceText, commandPages, paramLines, roomFor } from "./core/command.js";
+import { PARAM_ROWS, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -205,11 +205,12 @@ export class Cards {
   reading(e) {
     const c = e?.card, q = c?.kind === "question" ? c.question?.questions?.[0] : null, text = q ? q.command : c?.locked ? "" : c?.command;
     if (!text) return { pages: [], page: 0, all: true };
-    const room = roomFor(this.room, q ? 540 : 400), shape = `${c.request} ${room.cols}x${room.rows}`;
+    const said = paramLines(q ? q.params : c.params, tr), cols = roomFor(this.room, 0).cols, tall = rowsOf(said, cols), within = tall > PARAM_ROWS;
+    const room = roomFor(this.room, (q ? 380 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], cols), 0) : 385) + (within ? 0 : tall * 21)), shape = `${c.request} ${room.cols}x${room.rows}`;
     if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
-    const pages = commandPages(text, room, tr);
+    const pages = commandPages(within ? said.join("\n") + "\n" + "\u2500".repeat(12) + "\n" + text : text, room, tr);
     if (e.page >= pages.length - 1) e.saw = true;
-    return { pages, page: Math.min(e.page, pages.length - 1), all: e.saw };
+    return { pages, page: Math.min(e.page, pages.length - 1), all: e.saw, within };
   }
 
   mayAnswer(e) {
@@ -247,7 +248,7 @@ export class Cards {
           .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     }
 
-    const read = this.reading(e), params = paramLines(c.kind === "approval" ? c.params : c.question?.questions?.[0]?.params, tr);
+    const read = this.reading(e), params = read.within ? [] : paramLines(c.kind === "approval" ? c.params : c.question?.questions?.[0]?.params, tr);
     const command = () => {
       const more = read.pages.length > 1, turn = (by) => async (cx) => { e.page = read.page + by; this.reading(e); cx.notify(); };
       return v_flex().gap(8)

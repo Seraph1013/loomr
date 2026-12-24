@@ -201,7 +201,7 @@ export const ZH = Object.freeze({
   "Reads a very large file": "读取超大文件",
   "Runs in the folder": "工作目录",
   "Sandbox": "沙箱",
-  "What the second choice always allows": "选第 2 项会永久放行",
+  "Lasting rule the agent suggests": "agent 建议的长期放行规则",
   "Shell it uses": "使用的 shell",
   "Runs in a terminal of its own": "在独立终端里运行",
   "Login shell": "登录 shell",

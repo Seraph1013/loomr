@@ -29,8 +29,9 @@ test("every setting is said, a known one in the person's language, an unknown on
   } finally { setLang("en"); }
 });
 test("a choice that repeats a long command is cut in the middle; other choices are not", () => {
-  const long = "Yes, and don't ask again for commands that start with `" + "x".repeat(900) + "` (p)";
-  expect(choiceText(long, "x").length).toBeLessThan(125);
-  expect(choiceText(long, "x").endsWith("` (p)")).toBe(true);
+  const cmd = "x".repeat(900), long = "Yes, and don't ask again for commands that start with `" + cmd + "` (p)";
+  expect(choiceText(long, "$ " + cmd).length).toBeLessThan(125);
+  expect(choiceText(long, "$ " + cmd).endsWith("` (p)")).toBe(true);
   expect(choiceText(long)).toBe(long);
+  expect(choiceText(long, "$ y" + cmd)).toBe(long);
 });
