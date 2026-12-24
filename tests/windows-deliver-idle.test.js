@@ -3,7 +3,7 @@ import { existsSync, linkSync, copyFileSync, mkdirSync, mkdtempSync, renameSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendEvent, makeEvent, readEvents } from "../cli/ledger.js";
-import { enqueueNotification, unsentCount } from "../cli/notify-queue.js";
+import { enqueueNotification, waitsForLead } from "../cli/notify-queue.js";
 import { outboxRoot, prepareOutbox, writeOutboxDraft } from "../cli/confine.js";
 import { closeDb } from "../cli/db.js";
 
@@ -49,11 +49,11 @@ win("what is written while the deliverer ends, right after, or later is handed o
       expect(await until(() => r.running(), 8000)).toBe(true);
       await until(() => !r.running(), 40_000); await Bun.sleep(gap);
       enqueueNotification(r.file, { to: "gone", runtime: "hc", thread: "T", repo: "none", summary: "s" + n, msg: "m" });
-      expect(await until(() => unsentCount(r.file) === 0, 8000)).toBe(true);
+      expect(await until(() => { const w = waitsForLead(r.file); closeDb(r.file); return w.only; }, 8000)).toBe(true);
       if (n < 3) closeDb(r.file);
     }
     await until(() => !r.running(), 40_000); await Bun.sleep(1500);
     const n = r.starts(); await Bun.sleep(4000);
     expect([n <= 8, r.starts(), [1, 2, 3].map((k) => posted(r, k)), took.every((ms) => ms < 5000)]).toEqual([true, n, [1, 1, 1], true]);
-  } finally { if (process.env.SHOW) console.log(JSON.stringify(r.log), took, unsentCount(r.file)); await r.close(); }
+  } finally { if (process.env.SHOW) console.log(JSON.stringify(r.log), took); await r.close(); }
 }, 240_000);
