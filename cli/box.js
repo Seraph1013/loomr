@@ -60,7 +60,7 @@ function openssl(env) {
   return { GIT_CONFIG_COUNT: String(n + 1), ["GIT_CONFIG_KEY_" + n]: "http.sslBackend", ["GIT_CONFIG_VALUE_" + n]: "openssl" };
 }
 const CLAUDE_KEYS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], UNSUPPORTED = {
-  codex: "it must write its own state folder, and its login lives in a file there", pi: "it must write its own state folder, which holds its login" };
+  codex: "it must write its own state folder, and its login lives in a file there", pi: "it must write its own state folder, which holds its login", droid: "it must write its own state folder, which holds its login" };
 export function engineRefusal(engine) {
   return engine in UNSUPPORTED ? engine + " cannot run confined on Windows yet: " + UNSUPPORTED[engine] + ". Use agy or claude, or pass --no-sandbox to run it with no write protection" : null;
 }
@@ -77,6 +77,7 @@ export function engineBox(engine, argv, { env, home, cwd }) {
   return { argv: [program, "-p", "--dangerously-skip-permissions", "--strict-mcp-config", noBash, ...args], home: null, vars: shell, seed: {},
     notes: ["claude runs one -p turn on your own login, read only: it keeps no session and cannot store a refreshed login. Set CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) to give each worker its own state."] };
 }
+export const stateDirOf = (engine, { env, home, cwd }) => (engine && home ? engineBox(engine, [engine], { env, home, cwd }).home : null);
 function seedHome(home, seed) {
   for (const [rel, value] of Object.entries(seed)) { const path = join(home, rel); if (existsSync(path)) continue; mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(value, null, 2) + "\n"); }
 }
@@ -110,10 +111,11 @@ export function runConfined(args, { env = process.env } = {}) {
   const argv = args.slice(i + 1), cwd = resolve(o.cwd ?? o.ws ?? "."), feed = { ...env, ...o.set };
   if (!argv.length) usage("no command after --");
   for (const k of o.unset) for (const have of Object.keys(feed)) if (have.toUpperCase() === k.toUpperCase()) delete feed[have];
+  const ownFirst = (vars) => { if (/loomr[^\\/]*\.exe$/i.test(process.execPath)) { const at = Object.keys(vars).find((k) => k.toUpperCase() === "PATH") ?? "PATH"; vars[at] = dirname(process.execPath) + delimiter + (vars[at] ?? ""); } return vars; };
   if (o.off) {
     markUnconfined();
     writeSync(1, "\x1b[1;37;41m loomr: NOT CONFINED \x1b[0m this worker can change or delete any file you can, your main checkout and the ledger included (--no-sandbox).\n");
-    const plain = Object.fromEntries(Object.entries(feed).filter(([k]) => !/^(ORCA_|CLAUDE_CODE_MESSAGING_)/i.test(k)));
+    const plain = ownFirst(Object.fromEntries(Object.entries(feed).filter(([k]) => !/^(ORCA_|CLAUDE_CODE_MESSAGING_)/i.test(k))));
     return startProcess({ argv: programOf(argv, plain), cwd, env: plain });
   }
   try {
@@ -127,7 +129,7 @@ export function runConfined(args, { env = process.env } = {}) {
     for (const note of box.notes) console.error("loomr: " + note);
     const inner = { ...boxEnv(env, { engine: o.engine ?? null }), ...o.set, ...box.vars, ...openssl(feed), TEMP: o.tmp, TMP: o.tmp, TMPDIR: o.tmp, npm_config_cache: join(o.tmp, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(o.tmp, "bun-cache"), PIP_CACHE_DIR: join(o.tmp, "pip-cache"), GOCACHE: join(o.tmp, "go-cache"), ...(o.outbox ? { LOOMR_OUTBOX: o.outbox } : {}) };
     for (const k of o.unset) delete inner[k];
-    if (/loomr[^\\/]*\.exe$/i.test(process.execPath)) { const at = Object.keys(inner).find((k) => k.toUpperCase() === "PATH") ?? "PATH"; inner[at] = dirname(process.execPath) + delimiter + (inner[at] ?? ""); }
+    ownFirst(inner);
     return startProcess({ argv: programOf(box.argv, inner), cwd, env: inner, cap });
   } catch (e) { throw e instanceof Exit ? e : new Exit(126, "confine: nothing was started: " + oneLine(e.message)); }
 }

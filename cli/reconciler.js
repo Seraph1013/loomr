@@ -11,7 +11,7 @@ import { addBotRepo, decisionOf, entryName, readAutoSettings, readBots, readWork
 import { terminalMarkers } from "./registry.js";
 import { betaTrust, foldWorkspaces, isValidWorkspaceSlug, knownRepos, planWorkspaces } from "../core/workspace.js";
 import { SAFE_GIT, SERVE_PORT, confineArgv, detectSandbox, drainOutbox, isPrivateClone, outboxRoot, prepareOutbox, readOutboxMeta, selfArgv, unconfinedArgv, workerDir } from "./confine.js";
-import { boxNote, bundleMain, checkBox } from "./box.js";
+import { boxNote, bundleMain, checkBox, stateDirOf } from "./box.js";
 import { loadContract, runContract } from "./contract.js";
 import { contractCommand } from "../core/contract.js";
 import { verifyCandidate } from "./kernel.js";
@@ -43,7 +43,7 @@ export async function launchAttempt({ file, repoDir, thread, threads, attempt, a
     if (boxed) checkBox({ dirs: [clone.dir, tmp, outbox], engine: agent, env: { ...env, FEED_FILE: resolve(file) } });
     const argv = sandbox === "off" ? unconfinedArgv(inner, clone.dir) : confineArgv({ argv: inner, workspace: clone.dir, tmp, outbox, engine: agent, denyPorts: [SERVE_PORT], env, mode: "clone", sandbox, stateHome: boxed ? workerDir(file, slug, "home") : null }).argv;
     const runtime = Bun.which("hc") ? "hc" : "rex";
-    const started = await makeRuntime(runtime, { env, exec }).launch({ cwd: clone.dir, argv, label: thread.thread, name: nameOf(name), parent: env.HC_TERMINAL_ID || null });
+    const started = await makeRuntime(runtime, { env, exec }).launch({ cwd: clone.dir, argv, label: thread.thread, name: nameOf(name), parent: env.HC_TERMINAL_ID || null, stateDir: boxed ? stateDirOf(agent, { env, home: workerDir(file, slug, "home"), cwd: clone.dir }) : null });
     if (!started.ok) throw new Error("launch on " + runtime + " failed: " + started.note);
     return { worker, terminal: started.id, runtime, worktree: clone.dir, branch: clone.branch, accept, created: clone.created, ...(sandbox === "off" && process.platform === "win32" ? { unconfined: true } : {}) };
   } catch (e) { if (clone.created) dropClone(clone.dir); throw e; }

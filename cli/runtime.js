@@ -13,7 +13,7 @@ export const RUNTIMES = {
     send: (id, text) => [["send", id, text]],
     codes: { 9: "blocked" },
     close: (id) => [["kill", id], ["rm", id]],
-    launch: ({ cwd, argv, label, name, parent }) => ["run", "--bg", "--json", ...(parent ? ["--parent", parent, "--outlive-parent"] : ["--no-parent"]), "--no-notify", ...(name ? ["--name", name] : []), "--cwd", cwd, "--label", "thread=" + label, "--", ...argv],
+    launch: ({ cwd, argv, label, name, parent, stateDir = null }) => ["run", "--bg", "--json", ...(parent ? ["--parent", parent, "--outlive-parent"] : ["--no-parent"]), "--no-notify", ...(name ? ["--name", name] : []), "--cwd", cwd, "--label", "thread=" + label, ...(stateDir ? ["--label", "state_dir=" + stateDir] : []), "--", ...argv],
     launched: (o) => o.address,
   },
   rex: {
