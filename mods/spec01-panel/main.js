@@ -10,7 +10,7 @@ import {
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, terminalAlert,
   blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt,
-  openTarget, stuckOf, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
+  openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
 } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
@@ -267,7 +267,7 @@ export default class Spec01Panel extends View {
     cx.spawn(async (cx) => {
       const r = await deliverReply((a) => this.feed(a), thread, text).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
       if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
-      this.receipt = r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
+      this.receipt = r?.ok && r.waiting ? receiptNow(false, tr("Saved, not delivered yet · {0}", unsentWhy(r.waiting))) : r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
       this.dirty = true; cx.notify();
     });
   }
@@ -407,6 +407,15 @@ export default class Spec01Panel extends View {
   }
 
   stuck(threads) { return stuckOf(threads, this.desk).filter((x) => !this.repo || x.repo === this.repo); }
+  unsent(threads) { return unsentOf(threads, this.desk).filter((x) => !this.repo || x.repo === this.repo); }
+  unsentCard(x, first) {
+    const id = "unsent-" + x.thread;
+    return v_flex().id(id).gap(6).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
+      .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(tr("Your answer is saved, but has not reached the Lead yet")))
+      .child(div().w_full().truncate().text_size(11.5).text_color(INK.dim).child(x.title))
+      .child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(unsentWhy(x.why)))
+      .when(Boolean(x.to) && x.why !== "no-lead", (el) => el.child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(28).px(12).rounded(14).cursor_pointer().text_size(12).bg(softFill()).text_color(INK.foreground).on_click((_e, cx) => this.focus(x.to, cx)).child(tr("Open terminal")))));
+  }
   stuckCard(x, first) {
     const id = "stuck-" + x.terminal;
     return v_flex().id(id).gap(8).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
@@ -669,13 +678,14 @@ export default class Spec01Panel extends View {
     if (this.tab === "outline") return this.outliner.body();
     if (this.tab === "pending") {
       const groups = this.groupsFor(threads, now, "");
-      const pending = groups.needsYou.map((c) => c.thread), stuck = this.stuck(threads);
+      const pending = groups.needsYou.map((c) => c.thread), stuck = this.stuck(threads), unsent = this.unsent(threads);
       return v_flex().id("pending-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(clean, (el) => el.bg(INK.chrome))
-        .when(pending.length === 0 && !stuck.length, (el) => el.child(v_flex().px(18).items_center().gap(10)
+        .when(pending.length === 0 && !stuck.length && !unsent.length, (el) => el.child(v_flex().px(18).items_center().gap(10)
           .child(this.empty(tr("No pending decisions")))
           .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(tr("{0} snoozed · View", groups.snoozed.length))))))
-        .children(stuck.map((x, i) => this.stuckCard(x, i === 0)))
-        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f && !stuck.length)) : pending.map((t) => this.pendingCard(t, now)));
+        .children(unsent.map((x, i) => this.unsentCard(x, i === 0)))
+        .children(stuck.map((x, i) => this.stuckCard(x, i === 0 && !unsent.length)))
+        .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f && !stuck.length && !unsent.length)) : pending.map((t) => this.pendingCard(t, now)));
     }
     const query = this.search.value(), skey = `${this.repo}|${query}`;
     if (skey !== this.streamKey) { this.streamKey = skey; this.streamLimit = 25; this.showDormant = false; this.groupLimits.clear(); this.confirmWithdraw = null; }
@@ -724,7 +734,7 @@ export default class Spec01Panel extends View {
         const snz = this.threads.filter((t) => (!c.repo || t.repo === c.repo) && t.status.startsWith("BLOCKED") && this.snoozed[t.thread] > now).length;
         return snz ? { ...c, blocked: Math.max(0, c.blocked - snz) } : c;
       });
-      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length + this.stuck(threads).length;
+      const pending = pendingOf(threads).filter((t) => !(this.snoozed[t.thread] > now)).length + this.stuck(threads).length + this.unsent(threads).filter((x) => x.why !== "working").length;
       this.viewCache = { key: vkey, chips, threads, pending };
     }
     const { chips, threads, pending } = this.viewCache, notice = this.error ? { ok: false, text: tr("Feed read failed · {0}", this.error) } : liveReceipt(this.receipt, now);

@@ -1,0 +1,77 @@
+import { createHash } from "node:crypto";
+import { readdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { ancestry } from "./caller.js";
+import { outboxRoot } from "./confine.js";
+import { look, readThreads } from "./ledger.js";
+import { enqueueNotification, flushNotifyQueue, readArms, tickWorkerWatchdog, unsentCount } from "./notify-queue.js";
+import { postOutboxes } from "./serve-loop.js";
+import { kvDrop, kvGet, kvPut } from "./store.js";
+import { claimName } from "./winbox.js";
+
+const bare = (t) => String(t ?? "").replace(/^hc:/, "");
+export const seatName = (file) => "loomr-deliver-" + createHash("sha256").update(resolve(file).toLowerCase()).digest("hex").slice(0, 32);
+export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000;
+
+const waitsForWorker = (t) => Boolean(t.terminal && t.dispatched_at && !t.retired && !t.verified && !t.blocked_kind && !t.delivered_at);
+export async function tickWorkerExits({ file, exec, state = {} }) {
+  const open = readThreads(file).filter(waitsForWorker), missed = (state.missed ??= new Map());
+  if (!open.length) { missed.clear(); return []; }
+  const r = await exec(["hc", "ls", "--json"]).catch(() => null);
+  let list = null;
+  try { list = r?.code === 0 ? JSON.parse(r.stdout).terminals : null; } catch {}
+  if (!Array.isArray(list)) return [];
+  const live = new Set(list.filter((t) => t.state === "live").flatMap((t) => [bare(t.address), t.name].filter(Boolean))), out = [], keys = new Set();
+  for (const t of open) {
+    const key = bare(t.terminal) + "@" + t.dispatched_at;
+    if (live.has(bare(t.terminal)) || live.has(t.terminal)) continue;
+    keys.add(key);
+    if (!missed.has(key)) { missed.set(key, 1); continue; }
+    if (kvGet(file, "worker_exit", t.thread) === key) continue;
+    const proved = look(file, (feed) => feed.timeline(t.thread).some((e) => e.kind === "evidence" && e.role === "worker" && e.ts >= t.dispatched_at));
+    if (!proved) {
+      enqueueNotification(file, { to: t.dispatcher_terminal ?? null, runtime: "hc", thread: t.thread, repo: t.repo, kind: "hold", summary: "worker exited", text: "worker " + t.terminal + " exited without evidence" });
+      out.push(t.thread);
+    }
+    kvPut(file, "worker_exit", t.thread, key);
+    kvDrop(file, "watchdog", [bare(t.terminal)]);
+  }
+  for (const k of missed.keys()) if (!keys.has(k)) missed.delete(k);
+  return out;
+}
+
+export async function deliverOnce({ file, env, exec, state, now = Date.now(), seat = claimName }) {
+  if (!(state.mine ||= seat(seatName(file)))) return false;
+  if (now - (state.exitsAt ?? 0) >= EXIT_MS) { state.exitsAt = now; try { await tickWorkerExits({ file, exec, state }); } catch {} }
+  try { await tickWorkerWatchdog({ file, env, exec, now }); } catch {}
+  try { await postOutboxes({ file, env, exec, state }); } catch {}
+  await flushNotifyQueue({ file, env, exec, now });
+  return true;
+}
+
+function stamp(file) {
+  const parts = [];
+  for (const p of [file, file + "-wal"]) try { const s = statSync(p); parts.push(s.mtimeMs, s.size); } catch { parts.push(0); }
+  try { for (const d of readdirSync(outboxRoot(file), { withFileTypes: true })) if (d.isDirectory()) parts.push(...readdirSync(join(outboxRoot(file), d.name)).filter((n) => n.endsWith(".json"))); } catch {}
+  return parts.join();
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, owner = windowOf(), sleep = Bun.sleep, once = deliverOnce, seat = claimName }) {
+  if (!owner) return "no window to work for";
+  if (!seat("loomr-deliver-window-" + owner + "-" + seatName(file))) return "this window already has one";
+  const state = {}, until = Date.now() + stayMs;
+  let was = null, at = 0, busy = false;
+  while (Date.now() < until && alive(owner)) {
+    const now = Date.now(), seen = stamp(file);
+    if (seen !== was || (busy && now - at >= WORK_MS)) {
+      at = now;
+      try { await once({ file, env, exec, state, now, seat }); } catch {}
+      was = stamp(file);
+      try { busy = !state.mine || unsentCount(file) > 0 || readArms(file).length > 0 || readThreads(file).some(waitsForWorker); } catch { busy = false; }
+    }
+    await sleep(LOOK_MS);
+  }
+  return "done";
+}
+export const windowOf = (line = ancestry()) => (line.find((p, i) => i > 0 && /^herdr-app(?:\.exe)?$/i.test(p.name)) ?? null)?.pid ?? null;

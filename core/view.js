@@ -43,7 +43,10 @@ export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {
   for (const t of threads) if (t.terminal && !gates[t.terminal] && !t.retired && !isPending(t) && (t.terminal_status === "blocked" || t.terminal_status === "error")) out.push({ terminal: t.terminal, kind: t.terminal_status === "error" ? "error" : "permission", agent: null, thread: t, repo: t.repo, name: t.title });
   return out;
 };
-export const waitingIn = (threads, desk) => [...pendingOf(threads), ...stuckOf(threads, desk)];
+export const unsentOf = (threads, { unsent = [], gates = {} } = {}) => unsent.flatMap((u) => { const t = threads.find((x) => x.thread === u.thread); return t && !t.retired ? [{ ...u, title: t.title ?? t.thread, repo: u.repo ?? t.repo, why: u.to && gates[u.to] ? "blocked" : u.why }] : []; });
+export const unsentWhy = (why) => tr(why === "no-lead" ? "This project's Lead is not running. Start one with New Lead, and it gets the answer." : why === "blocked" ? "The Lead's terminal waits for a confirmation. Answer it there first."
+  : why === "working" ? "The Lead is busy. It gets the answer when it stops." : why === "box_not_empty" || why === "not_started" ? "The Lead's input box still holds text. Send or clear it in the terminal." : "The Lead could not be reached yet. Loomr keeps trying.");
+export const waitingIn = (threads, desk) => [...pendingOf(threads), ...stuckOf(threads, desk), ...unsentOf(threads, desk).filter((u) => u.why !== "working")];
 
 const lowKey = (s) => String(s ?? "").trim().toLowerCase();
 export function scopeRepo(space, repos = []) {
@@ -175,7 +178,7 @@ export async function loadFeed(feed, cache = new Map(), extra = [], { desk = fal
     const t = byId.get(id), stamp = t.updated + "|" + t.events, hit = cache.get(id);
     return [id, hit?.stamp === stamp ? hit : { stamp, events }];
   });
-  return { threads: view.threads, events: new Map(entries), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {} } : {}) };
+  return { threads: view.threads, events: new Map(entries), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {}, unsent: view.unsent ?? [] } : {}) };
 }
 
 const MD_HINT = /[`~#>\-*+[_]/;
@@ -507,7 +510,8 @@ export async function deliverReply(feed, thread, text) {
   const r = await feed(replyArgs(thread, body));
   if (r.code !== 0) return { ok: false, step: "reply", target: thread.terminal ?? thread.thread, note: firstLine(r.stderr || r.stdout) || "exit " + r.code };
   const workerLive = Boolean(thread.terminal) && String(r.stdout ?? "").split("\n").includes("notified " + thread.terminal);
-  return { ok: true, target: workerLive ? thread.terminal : thread.thread, workerLive };
+  const waiting = String(r.stdout ?? "").split("\n").find((l) => l.startsWith("waiting: "))?.slice(9).trim() ?? null;
+  return { ok: true, target: workerLive ? thread.terminal : thread.thread, workerLive, ...(waiting ? { waiting } : {}) };
 }
 export const focusCommand = (terminal, { agents = [], panes = [] } = {}) =>
   panes.some((p) => p.terminal === terminal) ? ["pane.focus", { terminal }] : agents.some((a) => a.address === terminal) ? ["agent.focus", { terminal }] : ["terminal.peek", { terminal }];

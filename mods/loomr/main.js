@@ -11,6 +11,7 @@ import { ViewerView } from "./viewer.js";
 import { WinBar } from "./winbar.js";
 import { NewLead } from "./newlead.js";
 import { useLang, findLocale, LOOK_MS } from "./lang.js";
+import { keepDelivering } from "./deliver.js";
 import { langNow, relabel } from "./core/i18n.js";
 
 const VIEWS = { side: SideView, chat: ChatView, termbar: TermBar, menu: MenuView, settings: SettingsView, resources: ResourcesView, viewer: ViewerView, winbar: WinBar, newlead: NewLead };
@@ -22,6 +23,7 @@ export default class Loomr extends View {
     const Impl = VIEWS[name];
     this.name = name;
     this.view = Impl ? new Impl(cx) : null;
+    if (name === "chat") cx?.spawn?.(keepDelivering);
     if (name === "side") cx?.timer?.every?.(LOOK_MS, (cx) => cx.spawn(findLocale));
   }
 

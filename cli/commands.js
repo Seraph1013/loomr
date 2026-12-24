@@ -1,3 +1,4 @@
+import { listLiveOrchestrators } from "./terminals.js";
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
@@ -6,7 +7,7 @@ import { SAFE_GIT, realPath } from "./confine.js";
 import { selfTrust } from "./winbox.js";
 import { loadContract } from "./contract.js";
 import { kvClaim, kvDrop, kvKeys } from "./store.js";
-import { armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
+import { insteadOf, ownerOf, armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
 import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
 import { exitReader, holdTree } from "./win32.js";
@@ -149,9 +150,21 @@ export async function noticeOutboxPosts({ file, env, exec, posted }) {
   }
   return said;
 }
+const WIN = process.platform === "win32";
+const delivering = async (file) => { const [{ nameTaken }, { seatName }] = await Promise.all([import("./winbox.js"), import("./deliver.js")]); return nameTaken(seatName(file)); };
+export async function foreignLead(file, { caller, t, env, exec }) {
+  if (!WIN || !t || !caller) return null;
+  const own = ownerOf(file, t), me = bareId(caller);
+  if (!own || bareId(own) === me) return null;
+  const leads = (await listLiveOrchestrators({ file, env, exec, repo: t.repo })).filter((l) => l.guarded).map((l) => bareId(l.terminal));
+  return leads.includes(me) && leads.includes(bareId(own)) ? "thread " + t.thread + " belongs to Lead " + bareId(own) + ", which is live and gets its answers and evidence. Leave it to that Lead. If the human told you to take it over, pass --force" : null;
+}
 export async function noticeToLead({ file, env, exec, snap, target, note, sender }) {
-  const dest = await snap.lead({ repo: target.repo, preferred: target.dispatcher_terminal, since: target.dispatched_at });
-  const to = dest?.to;
+  const dest = await snap.lead({ repo: target.repo, preferred: WIN ? ownerOf(file, target) : target.dispatcher_terminal, since: target.dispatched_at });
+  const to = dest?.to, answer = WIN && note.kind === "reply";
+  if (dest?.instead) note = { ...note, text: insteadOf(note.text, dest.instead) };
+  const later = (why, runtime = dest?.runtime ?? "hc") => { enqueueNotification(file, { to: to ?? ownerOf(file, target), runtime, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, why }); return "waiting: " + why; };
+  if (!dest && answer) return later("no-lead");
   const rt = !dest || bareId(to) === bareId(sender) ? null : makeRuntime(dest.runtime, { env, exec }), live = rt ? await snap.live(rt.name) : null;
   if (!live?.has(to)) return null;
   const msg = `<loomr> ${target.thread} ${note.text} · loomr show ${target.thread}`;
@@ -159,7 +172,9 @@ export async function noticeToLead({ file, env, exec, snap, target, note, sender
     enqueueNotification(file, { to, runtime: rt.name, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, msg });
     return `queued ${to} (${live.get(to)})`;
   }
-  return (await deliverToLead({ file, repo: target.repo, terminal: to, msg, send: (text) => rt.send(to, text) })).ok ? "notified " + to : null;
+  if (WIN && holds(live.get(to)) && (answer || (await delivering(file)))) return later(live.get(to));
+  const sent = await deliverToLead({ file, repo: target.repo, terminal: to, msg, send: (text) => rt.send(to, text) });
+  return sent.ok ? "notified " + to : answer ? later(sent.result?.kind ?? "failed") : null;
 }
 async function isGuardedLead(file, terminal, repo) {
   try { return terminalMarkers(file).some((m) => bareId(m.terminal) === bareId(terminal) && m.repo === repo); } catch { return false; }
@@ -304,7 +319,7 @@ export async function outboxMeta(caller, thread) {
 }
 
 export async function executeReply({ file, caller, thread, kind, role, body, blockedKind = null, blockedHead = null, options = null, recommend = null, deadEnds = null, evidence = null,
-  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, noNotify = false, env, exec, now = Date.now() }) {
+  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, takeOver = false, noNotify = false, env, exec, now = Date.now() }) {
   if ((role === undefined || role === null) && caller.terminal && !caller.outbox && thread) {
     const t = readThread(file, thread);
     if (t && bareId(caller.terminal) !== bareId(t.terminal) && (bareId(caller.terminal) === bareId(t.dispatcher_terminal) || (await isGuardedLead(file, caller.terminal, t.repo)))) { role = "lead"; kind ??= "reply"; }
@@ -327,6 +342,8 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     return { outbox: path, thread };
   }
   let target = null, prevUpdated = null, routine = false;
+  const foreign = rework && !takeOver ? await foreignLead(file, { caller: caller.terminal, t: readThread(file, thread), env, exec }) : null;
+  if (foreign) fail(foreign);
   const written = appendAs({ file, caller, key: idempotencyKey, now }, (feed) => {
     target = threadIn(feed, thread); prevUpdated = target.updated;
     if (rework) reworkGate(feed.trail(target.thread), target.thread, rethink);

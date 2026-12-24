@@ -1,7 +1,7 @@
 import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
-import { look, readThreads } from "./ledger.js";
+import { LEAD_ROLE, look, readThreads } from "./ledger.js";
 import { claimGone, dropClaim, newClaim, openDb, readTx, writeTx } from "./db.js";
 import { sameHead } from "../core/ledger.js";
 import { kvAdvance, kvAll, kvGet, kvPin, kvPut, kvUpdate } from "./store.js";
@@ -19,8 +19,8 @@ export function clearServePid(file) {
   try { if (readFileSync(pidPath(file), "utf8").trim() === String(process.pid)) unlinkSync(pidPath(file)); } catch {}
 }
 
-export function enqueueNotification(file, { to, runtime, thread, repo = null, role = "lead", kind = "evidence", summary, text = `evidence ready (${summary})`, msg, ts = new Date().toISOString() }) {
-  const db = openDb(file), item = { to, runtime, thread, repo, role, kind, summary, text, msg, ts };
+export function enqueueNotification(file, { to, runtime, thread, repo = null, role = "lead", kind = "evidence", summary, text = `evidence ready (${summary})`, msg, why, ts = new Date().toISOString() }) {
+  const db = openDb(file), item = { to, runtime, thread, repo, role, kind, summary, text, msg, ts, ...(why ? { why } : {}) };
   writeTx(db, () => db.query("INSERT INTO notify_queue(payload, enqueued_at) VALUES (?, ?)").run(JSON.stringify(item), ts));
 }
 
@@ -50,6 +50,14 @@ export function feedThreads(file) {
 }
 
 const bare = (t) => String(t ?? "").replace(/^hc:/, "");
+const WIN = process.platform === "win32", ANSWER_MS = 24 * 3600_000;
+const queued = (file) => { try { return readTx(file, (db) => db?.query("SELECT payload FROM notify_queue ORDER BY id").all() ?? []).map((r) => JSON.parse(r.payload)); } catch { return []; } };
+export const unsentCount = (file) => queued(file).length;
+export const unsentAnswers = (file, now = Date.now()) => queued(file).filter((i) => i.kind === "reply" && (i.why || now - Date.parse(i.ts) > 4000))
+  .map((i) => ({ thread: i.thread, repo: i.repo ?? null, to: i.to ?? null, why: i.why ?? "slow", ts: i.ts }));
+const openerOf = (file, thread) => { try { return look(file, (feed) => feed.timeline(thread).find((e) => e.kind === "intent" && e.role === LEAD_ROLE)?.terminal ?? null); } catch { return null; } };
+export const ownerOf = (file, t) => t.dispatcher_terminal ?? openerOf(file, t.thread);
+const leadMoved = (file, i) => { try { return look(file, (feed) => feed.timeline(i.thread).some((e) => e.role === LEAD_ROLE && e.ts > i.ts)); } catch { return false; } };
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return Number.NaN; } };
 
 export function liveSnapshot({ file, env = process.env, exec } = {}) {
@@ -78,19 +86,23 @@ export function liveSnapshot({ file, env = process.env, exec } = {}) {
   };
   async function lead({ repo = null, preferred = null, runtime = null, since = null } = {}) {
     let newest = null, top = -Infinity;
+    if (WIN && preferred) {
+      const own = (await leadsOf(repo)).find((l) => l.guarded && bare(l.terminal) === bare(preferred));
+      if (own) return { to: own.terminal, runtime: "hc", status: own.status ?? null };
+    }
     for (const l of await leadsOf(repo)) {
       if (!l.guarded) continue;
       const s = (await startOf(l.terminal)) ?? -Infinity;
       if (!newest || s > top) { newest = l; top = s; }
     }
-    if (preferred) {
+    if (preferred && !(WIN && newest)) {
       const rt = runtime ?? runtimeOf(preferred), map = await live(rt), key = [preferred, bare(preferred)].find((k) => map.has(k));
       if (key !== undefined) {
         const own = (await startOf(preferred)) ?? (Date.parse(since ?? "") || Infinity);
         if (!newest || bare(newest.terminal) === bare(preferred) || !(top > own)) return { to: preferred, runtime: rt, status: map.get(key) ?? null };
       }
     }
-    return newest ? { to: newest.terminal, runtime: "hc", status: newest.status ?? null } : null;
+    return newest ? { to: newest.terminal, runtime: "hc", status: newest.status ?? null, ...(WIN && preferred ? { instead: bare(preferred) } : {}) } : null;
   }
   const terminal = async (id) => (await hcList()).find((t) => t.state === "live" && (bare(t.address) === bare(id) || t.name === id)) ?? null;
   return { live, lead, terminal };
@@ -199,6 +211,8 @@ export async function flushNotifyQueue({ file, env = process.env, exec, now = Da
   } finally { dropClaim(token); }
 }
 
+const because = (held, why) => (WIN ? held.map(({ id, item }) => ({ id, item: { ...item, why } })) : held);
+export const insteadOf = (text, gone) => (text.includes(" is gone]") ? text : text + " [its own Lead " + gone + " is gone]");
 async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
   const groups = new Map(), keep = [];
   let sent = 0, dropped = 0, snap = null;
@@ -215,20 +229,23 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
         ? await snap.lead({ repo: i.repo ?? t?.repo ?? null, preferred: i.to, runtime: i.runtime, since: t?.dispatched_at ?? null })
         : (await snap.live(i.runtime)).has(i.to) ? { to: i.to, runtime: i.runtime, status: (await snap.live(i.runtime)).get(i.to) ?? null } : null;
     } catch { keep.push(row); continue; }
+    const answer = WIN && i.kind === "reply" && (i.role ?? "lead") === "lead";
+    if (answer && leadMoved(file, i)) { dropped++; continue; }
+    if (!dest && answer && now - Date.parse(i.ts) < ANSWER_MS) { keep.push({ id, item: { ...i, why: "no-lead" } }); continue; }
     if (!dest) { dropped++; continue; }
     const k = dest.runtime + "\0" + dest.to;
     if (!groups.has(k)) groups.set(k, { dest, held: [] });
-    groups.get(k).held.push({ id, item: { ...i, to: dest.to, runtime: dest.runtime, repo: i.repo ?? t?.repo ?? null } });
+    groups.get(k).held.push({ id, item: { ...i, ...(dest.instead ? { text: insteadOf(i.text ?? `evidence ready (${i.summary})`, dest.instead) } : {}), to: dest.to, runtime: dest.runtime, repo: i.repo ?? t?.repo ?? null } });
   }
   for (const { dest: { to, runtime, status }, held } of groups.values()) {
     try {
       const group = held.map((h) => h.item);
       const oldest = Math.min(...group.map((i) => Date.parse(i.ts) || now));
-      if (holds(status) && now - oldest < maxWaitMs) { keep.push(...held); continue; }
+      if (holds(status) && now - oldest < maxWaitMs) { keep.push(...because(held, status)); continue; }
       const rt = makeRuntime(runtime, { env, exec }), msg = formatMergedNotification(group);
       const lead = group.every((i) => (i.role ?? "lead") === "lead"), repo = lead ? [...new Set(group.map((i) => i.repo).filter(Boolean))][0] ?? null : null;
-      const ok = repo ? (await deliverToLead({ file, repo, terminal: to, msg, send: (text) => rt.send(to, text) })).ok : (await rt.send(to, msg)).ok;
-      if (ok) sent += held.length; else keep.push(...held);
+      const said = repo ? (await deliverToLead({ file, repo, terminal: to, msg, send: (text) => rt.send(to, text) })).result : await rt.send(to, msg);
+      if (said?.ok) sent += held.length; else keep.push(...because(held, said?.kind ?? "failed"));
     } catch { keep.push(...held); }
   }
   return { sent, dropped, keep };

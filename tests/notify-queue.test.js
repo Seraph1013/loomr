@@ -410,7 +410,7 @@ test("flushNotifyQueue: a batch queued for t1 goes to the new live Lead t2 once 
   expect(hc.sends()).toEqual([["send", "t2", "<loomr> 2 threads evidence ready: A (a1) · B (b1) · loomr show <T>"]]);
 });
 
-test("flushNotifyQueue: t1 still runs but loomr lead --force started t2 after it: the batch goes to t2", async () => {
+test("flushNotifyQueue: t1 still runs but loomr lead --force started t2 after it: the batch goes to t2, and on Windows stays with t1, whose thread it is", async () => {
   const { file, hc, evidence } = await setup(["A"]);
   markLead(file, "t1", 60_000);
   markServe(file);
@@ -418,7 +418,7 @@ test("flushNotifyQueue: t1 still runs but loomr lead --force started t2 after it
   markLead(file, "t2"); hc.status.t2 = "idle"; hc.status.t1 = "idle";
   hc.calls.length = 0;
   expect(await flushNotifyQueue({ file, exec: hc.exec })).toEqual({ sent: 1, dropped: 0, pending: 0 });
-  expect(hc.sends()).toEqual([["send", "t2", "<loomr> A evidence ready (a1) · loomr show A"]]);
+  expect(hc.sends()).toEqual([["send", process.platform === "win32" ? "t1" : "t2", "<loomr> A evidence ready (a1) · loomr show A"]]);
 });
 
 test("flushNotifyQueue: notices queued under t1 and under t2 merge into one line for t2; the repo comes from the thread when the item has none", async () => {

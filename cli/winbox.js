@@ -64,6 +64,14 @@ export function claimName(name) {
   return false;
 }
 
+export function nameTaken(name) {
+  const { k, ptr } = api(), mutex = k.CreateMutexW(null, 0, ptr(wide("Local\\" + name)));
+  if (!mutex) return true;
+  const got = k.WaitForSingleObject(mutex, 0);
+  k.CloseHandle(mutex);
+  return got !== 0 && got !== WAIT_ABANDONED;
+}
+
 function boxToken(cap) {
   const { a, k, ptr } = api(), own = held(), out = held();
   must(a.OpenProcessToken(k.GetCurrentProcess(), TOKEN_ALL, ptr(own)), "OpenProcessToken");

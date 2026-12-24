@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { agentIn, gateOf, worthReading } from "../core/gate.js";
+import { unsentAnswers } from "./notify-queue.js";
 import { bare, customNames, terminalMarkers } from "./registry.js";
 
 const MOST = 8;
@@ -16,5 +17,5 @@ export async function deskView({ file, env, exec, threads }) {
     const screen = jsonOut(await call(["read", t.address, "--json"]))?.text, kind = gateOf(screen, { reported: t.status === "working" });
     if (kind) gates[t.address] = { kind, agent: leads.get(t.address)?.agent ?? agentIn([t.agent]) ?? null };
   }));
-  return { leads: Object.fromEntries(leads), gates };
+  return { leads: Object.fromEntries(leads), gates, unsent: unsentAnswers(file) };
 }
