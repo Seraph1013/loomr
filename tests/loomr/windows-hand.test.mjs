@@ -57,7 +57,7 @@ test("a measured height replaces the guess both ways, in steps no display scale 
   assert.equal(v.height(row), guess + 12);
   v.measured(row, key, guess - 30, cx);
   assert.equal(v.height(row), guess + 12, "a shorter one waits until it has stood");
-  cx.timers.filter((t) => t.once).at(-1).f(cx);
+  for (const f of cx.next.splice(0)) f(cx);
   assert.equal(v.height(row), Math.ceil((guess - 30) / ROW_STEP) * ROW_STEP);
   v.measured(row, key, 20, cx);
   assert.ok(v.height(row) > 100, "text not laid out yet is no height");
@@ -95,4 +95,14 @@ test("tabs drag among their own; a tab put away comes back from the workspace's 
   const back = spaceItems(fake.spaces[0]).at(-1);
   assert.deepEqual([back.cmd, back.args], ["tab.unsettle", { id: "c" }]);
   assert.match(back.label, /3/);
+});
+
+test("a window reopened on the terminal with its sidebar folded goes back to the chat when a Lead starts there: only the title bar is there to see it", () => {
+  const cx = fakeCx(), tab = { id: "b1", active: true }; fake.window = { ...fake.window, platform: "windows" };
+  fake.spaces = [{ id: "s1", active: true, tabs: [tab] }]; fake.panes = [{ tab: "b1", terminal: "t1" }]; fake.agents = [];
+  fake.shared["loomr.screen"] = "tab"; new WinBar(cx);
+  const every = () => cx.timers.filter((t) => t.ms === 900).forEach((t) => t.f(cx));
+  every(); assert.equal(fake.shared["loomr.screen"], "tab");
+  fake.agents = [{ address: "t1", agent: "pi", status: "idle", tab: "b1", space: "s1" }];
+  every(); assert.equal(fake.shared["loomr.screen"], "chat");
 });

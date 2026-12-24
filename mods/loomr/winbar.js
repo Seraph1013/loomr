@@ -3,7 +3,7 @@ import { fixed } from "./ui.js";
 import { run, window } from "herdr";
 import { theme } from "./paper.js";
 import { icon, activeSpace, sidebarShown, toggleSidebar, sideHint } from "./state.js";
-import { hearCommands } from "./top.js";
+import { followScreen, hearCommands } from "./top.js";
 import { tr } from "./core/i18n.js";
 
 const { div, h_flex } = fixed;
@@ -11,7 +11,7 @@ const BTN_W = 46;
 const stop = (_e, cx) => cx?.stop_propagation?.();
 
 export class WinBar {
-  constructor(cx) { hearCommands(cx); }
+  constructor(cx) { hearCommands(cx); followScreen(cx, this); }
 
   render(_cx) {
     const t = theme(), w = window();

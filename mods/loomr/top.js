@@ -78,6 +78,11 @@ export function hearCommands(cx) {
   cx?.spawn?.(async (cx) => { await loadSidebar(); cx.notify(); });
 }
 
+export function followScreen(cx, owner) {
+  owner.seen = undefined;
+  cx?.timer?.every?.(SYNC_MS * 3, () => { if (onWindows()) syncScreen(owner); });
+}
+
 export function startTop(cx, owner, view) {
   owner.seen = undefined;
   startCustom(cx);

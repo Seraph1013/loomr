@@ -2,7 +2,7 @@ export const LOOK_MS = 2000, CALM_MS = 10_000, BEAT_MS = 500;
 export const AGAIN_MS = [100, 700, 1500, 3500, 7000];
 
 export function keyKeeper({ look, now, watch = null, place = () => null }) {
-  const sets = [];
+  const sets = [], clocks = new WeakSet();
   let due = [], sign = null, looked = 0, beat = 0, watching = 0, at = place();
   const put = (cx, keys) => { try { const list = typeof keys === "function" ? keys() : keys; if (list.length) cx.bind_keys(list); } catch { } };
   const again = () => { const t = now(); due = AGAIN_MS.map((ms) => t + ms); };
@@ -37,6 +37,8 @@ export function keyKeeper({ look, now, watch = null, place = () => null }) {
     bind(cx, keys) {
       if (typeof cx?.bind_keys !== "function") return;
       if (!sets.includes(keys)) { sets.push(keys); put(cx, keys); again(); }
+      if (clocks.has(cx)) return;
+      clocks.add(cx);
       cx.timer?.every?.(BEAT_MS, (cx) => tick(cx));
     },
   };
