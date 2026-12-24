@@ -7,6 +7,9 @@ import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { SideView } from "../../mods/loomr/side.js";
 import { command, syncScreen, BAR_H } from "../../mods/loomr/top.js";
+import * as T from "../../mods/loomr/top.js";
+import { showSpace } from "../../mods/loomr/state.js";
+import { act as menuAct } from "../../mods/loomr/menu.js";
 import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent, SPIN_MS } from "../../mods/loomr/state.js";
 import { TermBar } from "../../mods/loomr/termbar.js";
 
@@ -71,6 +74,44 @@ test("syncScreen syncs agent order and follows the shown tab when it changes", (
   assert.deepEqual(log.run, [["layout.select", { stack: "screen", child: "tab" }]]);
   fake.agents.push(agent("t5", "idle", { tab: "tb-sh" }));
   syncScreen(owner);
+  assert.deepEqual(log.run.at(-1), ["layout.select", { stack: "screen", child: "chat" }]);
+});
+
+test("on Windows a change of tab is answered once for all who watch it: what the person picks after it is never undone by another's later look", () => {
+  const was = fake.window; fake.window = { ...was, platform: "windows" }; T.forgetScreen?.();
+  const shell = (on) => fake.spaces[0].tabs.forEach((x) => { x.active = on ? x.id === "tb-sh" : x.id === "tb-t1"; });
+  const screen = () => { const l = log.run.filter(([c]) => c === "layout.select").map(([, a]) => a.child); log.run = []; return l; };
+  try {
+    const side = {}, chat = {}, bar = {};
+    shell(true); for (const o of [side, chat, bar]) syncScreen(o);
+    assert.equal(screen().at(-1), "tab");
+    shell(false); syncScreen(side);
+    assert.deepEqual(screen(), ["chat"]);
+    menuAct({ act: "panes" });
+    assert.deepEqual(screen(), ["tab"]);
+    for (const o of [chat, bar, side, bar]) syncScreen(o);
+    assert.deepEqual(screen(), [], "the title bar's late look leaves the panes there");
+    shell(true); syncScreen(bar); assert.deepEqual(screen(), ["tab"]);
+    shell(false); menuAct({ act: "panes" }); screen();
+    for (const o of [bar, side, chat]) syncScreen(o);
+    assert.deepEqual(screen(), [], "picked before anybody looked");
+    const again = {}; syncScreen(again);
+    assert.deepEqual(screen(), ["tab"], "a view that comes back shows what was picked");
+    shell(true); syncScreen(bar); shell(false); syncScreen(bar);
+    assert.deepEqual(screen(), ["tab", "chat"], "the next visit starts with the chat again");
+    fake.agents = fake.agents.filter((a) => a.tab !== "tb-t1"); syncScreen(bar);
+    assert.deepEqual(screen(), ["tab"]);
+    fake.agents.push(agent("t1", "idle", { tab: "tb-t1" })); syncScreen(bar);
+    assert.deepEqual(screen(), ["chat"], "a Lead that starts brings the chat, with nobody but the title bar there");
+  } finally { fake.window = was; T.forgetScreen?.(); }
+});
+
+test("a click on a workspace's name shows its terminal when it has no agent", () => {
+  fake.spaces[0].tabs.forEach((x) => { x.active = x.id === "tb-sh"; });
+  showSpace(fake.spaces[0].id);
+  assert.deepEqual(log.run.at(-1), ["layout.select", { stack: "screen", child: "tab" }]);
+  fake.spaces[0].tabs.forEach((x) => { x.active = x.id === "tb-t1"; });
+  showSpace(fake.spaces[0].id);
   assert.deepEqual(log.run.at(-1), ["layout.select", { stack: "screen", child: "chat" }]);
 });
 

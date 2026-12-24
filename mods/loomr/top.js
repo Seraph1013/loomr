@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { div } from "./ui.js";
 import { layout, window, settings, run, setAgentOrder, nextCommand, appHome, readTextFile, exec, checking } from "herdr";
 import { shared, setShared } from "./snap.js";
-import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
+import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, screenKey, takePick, shownScreen, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
 import { startCustom } from "./custom.js";
@@ -78,13 +78,17 @@ export function hearCommands(cx) {
   cx?.spawn?.(async (cx) => { await loadSidebar(); cx.notify(); });
 }
 
+const together = { seen: undefined };
+export const forgetScreen = () => { together.seen = undefined; takePick(); };
+const forgetOwner = (owner) => { owner.seen = undefined; owner.met = false; };
+
 export function followScreen(cx, owner) {
-  owner.seen = undefined;
+  forgetOwner(owner);
   cx?.timer?.every?.(SYNC_MS * 9, () => { if (onWindows()) syncScreen(owner); });
 }
 
 export function startTop(cx, owner, view) {
-  owner.seen = undefined;
+  forgetOwner(owner);
   startCustom(cx);
   cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { syncScreen(owner); if (view === "chat") watchStarts(cx); });
   hearCommands(cx);
@@ -107,9 +111,10 @@ export function syncScreen(owner) {
   const order = spaceAgents().map((a) => a.address);
   if (order.join("\n") !== owner.order) { owner.order = order.join("\n"); setAgentOrder(order); }
   const tab = activeTab();
-  const now = tab ? `${tab.id}:${screenFor(tab)}` : null;
-  if (now === owner.seen) return;
-  owner.seen = now;
-  if (!tab) return;
-  showScreen(screenFor(tab));
+  const now = screenKey(tab), book = onWindows() ? together : owner, met = owner.met;
+  owner.met = true;
+  if (now === book.seen) { if (book === together && !met && tab) showScreen(shownScreen()); return; }
+  book.seen = now;
+  const chosen = takePick() === now && book === together;
+  if (tab && !chosen) showScreen(screenFor(tab));
 }

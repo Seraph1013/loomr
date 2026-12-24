@@ -4,7 +4,7 @@ import { setShared, shared, spaces } from "./snap.js";
 import { div, h_flex } from "./ui.js";
 import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
 import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";
-import { showScreen, showSettings } from "./state.js";
+import { pickScreen, showScreen, showSettings } from "./state.js";
 import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
 import { tr, nameOf } from "./core/i18n.js";
@@ -29,8 +29,8 @@ function act(a) {
   if (a.loomr === "new-tab") return openNewTab();
   if (a.loomr === "new-lead") return openNewLead();
   if (a.loomr === "panel") return togglePanel();
-  if (a.loomr === "chat") return showScreen("chat");
-  if (a.loomr === "panes") return showScreen("tab");
+  if (a.loomr === "chat") return pickScreen("chat");
+  if (a.loomr === "panes") return pickScreen("tab");
   return command(a.loomr);
 }
 

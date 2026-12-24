@@ -138,6 +138,10 @@ export function currentTerminal() {
 export const tabTerminal = (tab) => { const l = tab ? (panes() ?? []).filter((p) => p.tab === tab.id && p.terminal) : []; return l.length === 1 ? l[0].terminal : null; };
 const needsChat = (tab) => { const k = tabTerminal(tab); return Boolean(k && (startAt(k) || gateAt(k) || isMarked(k))); };
 export const screenFor = (tab) => (tab && (tab.panes ?? 1) <= 1 && (tabAgents(tab.id).length || needsChat(tab)) ? "chat" : "tab");
+export const screenKey = (tab) => (tab ? `${tab.id}:${screenFor(tab)}` : null);
+let picked = null;
+export function pickScreen(child) { picked = screenKey(activeTab()); showScreen(child); }
+export function takePick() { const was = picked; picked = null; return was; }
 export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
 export function showTab(tab, focus = null) {
@@ -185,9 +189,10 @@ export function openTab(spaceId, tab) {
 }
 
 export function showSpace(id) {
+  const tab = spaces().find((s) => s.id === id)?.tabs?.find((t) => t.active);
   setShared(KEY_AGENT, null);
   run("space.select", { id });
-  showScreen("chat");
+  showScreen(tab ? screenFor(tab) : "chat");
 }
 
 export const KEY_TERM = "flockbook.terminal";
