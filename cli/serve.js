@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { statSync } from "node:fs";
 import { look, readThreads, feedSeq, sortThreads, liveCandidates, fullBody, staleApproval, DEFAULT_FILE, Exit } from "./ledger.js";
 import { closeDb, openDb } from "./db.js";
@@ -127,12 +127,12 @@ export async function threadsPage(file, { repo = null, group = null, q = "", off
 
 export const hostOk = (host) => {
   const n = String(host ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
-  return Boolean(n) && (n === "localhost" || /^[\d.]+$/.test(n) || n.includes(":") || !n.includes(".") || n.endsWith(".ts.net"));
+  return Boolean(n) && (n === "localhost" || /^[\d.]+$/.test(n) || n.includes(":") || n === hostname().split(".")[0].toLowerCase() || n.endsWith(".ts.net"));
 };
 export const TERMINAL_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 export const defaultChat = (file, env, exec) => chatHub({ dir: dirname(file) + "/chat", env, brief: async (repo) => (await executeBrief({ file, repo, env, exec })).text });
 
-const crossOrigin = (req) => { const origin = req.headers.get("origin"); return Boolean(origin && origin !== "null" && new URL(origin).host !== req.headers.get("host")); };
+const crossOrigin = (req) => { const origin = req.headers.get("origin"); return Boolean(origin && URL.parse(origin)?.host !== req.headers.get("host")); };
 async function jsonPost(req) {
   if (req.method !== "POST") return { error: bad(405, "POST only") };
   if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) return { error: bad(415, "content-type must be application/json") };

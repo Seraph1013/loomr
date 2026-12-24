@@ -500,7 +500,7 @@ function FullCard(props) {
         <div class="ml-auto flex shrink-0 items-center gap-0.5">
           <Show when={props.c.count > 0}>
             <button type="button" class="ghost" data-history-toggle={t().thread} aria-expanded={open() ? "true" : "false"} onClick={toggleHistory}>
-              <ListTree /><span>{open() ? tr("Hide · ") + props.c.count + " events" : props.c.count + " events"}</span>
+              <ListTree /><span>{open() ? tr("Hide · ") + props.c.count + tr(" events") : props.c.count + tr(" events")}</span>
             </button>
           </Show>
           <QuoteButton t={t()} act={props.act} />

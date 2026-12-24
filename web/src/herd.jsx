@@ -98,6 +98,7 @@ function OpenWorkspace(props) {
     if (!value() || bad()) return;
     go("form", fresh() ? { create: true, slug: value() } : { dir: value(), ...(resume() ? { resume: true } : {}) });
   };
+  const windows = () => (props.recent.length ? props.recent.some((w) => /^[a-z]:[\\/]/i.test(w.dir ?? "")) : /Win/.test(navigator.platform || navigator.userAgent));
   return (
     <Dialog open={props.open} onClose={() => props.onClose()} title={tr("Open workspace")} description={OPEN_HINT[tab()]}>
       <div data-open-workspace={tab()} class="flex min-w-0 flex-col gap-3">
@@ -125,7 +126,7 @@ function OpenWorkspace(props) {
           </Show>
         }>
           <form data-workspace-form={tab()} onSubmit={submit} class="flex min-w-0 flex-col gap-3">
-            <Input data-workspace-input aria-label={fresh() ? tr("Workspace name") : tr("Folder path")} placeholder={fresh() ? "my-app" : "/Users/you/code/app"} value={text()}
+            <Input data-workspace-input aria-label={fresh() ? tr("Workspace name") : tr("Folder path")} placeholder={fresh() ? "my-app" : windows() ? "C:\\code\\my-app" : "/Users/you/code/app"} value={text()}
               onInput={(e) => { setText(e.currentTarget.value); setError(""); }} autofocus spellcheck={false} autocomplete="off" class="font-mono" />
             <Show when={!fresh()}>
               <label class="flex w-fit cursor-pointer items-center gap-2 text-[13px] text-ink-2">

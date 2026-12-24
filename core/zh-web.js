@@ -405,7 +405,7 @@ export const WEB = Object.freeze({
   "Back to Inbox now": "现在回到收件箱",
   "Answer in Inbox": "去收件箱回答",
   " · no longer live": " · 已经不在运行",
-  "Hide · ": "收起 · ",
+  "Hide · ": "收起 · ", " events": " 条记录",
   "Could not read the events · ": "读不了记录 · ",
   "Reading events…": "正在读取记录…",
   "Older (": "更早的（",

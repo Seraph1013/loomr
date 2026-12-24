@@ -1,6 +1,6 @@
 import { test, expect, afterAll, setSystemTime } from "bun:test";
 import { chmodSync, mkdtempSync, mkdirSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { readEvents } from "../cli/ledger.js";
 import { reduceThreads, foldThreads } from "../core/ledger.js";
@@ -190,10 +190,10 @@ test("bad parameters, unknown threads and cross-site requests get 4xx", async ()
   expect((await post({ thread: 7, text: "hi" })).status).toBe(400);
   expect((await post("{not json")).status).toBe(400);
   expect((await post({ thread: "B1", text: "hi" }, { "content-type": "text/plain" })).status).toBe(415);
-  expect((await post({ thread: "B1", text: "hi" }, { "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403);
+  for (const origin of ["https://evil.example", "null", "not a url"]) expect((await post({ thread: "B1", text: "hi" }, { "content-type": "application/json", origin })).status).toBe(403);
   expect((await fetch(base + "/api/state", { headers: { host: "evil.example:4200" } })).status).toBe(403);
-  expect([hostOk("127.0.0.1:4200"), hostOk("localhost:4200"), hostOk("mac:4200"), hostOk("mac.tail1234.ts.net"), hostOk("[::1]:4200")]).toEqual([true, true, true, true, true]);
-  expect([hostOk("evil.example"), hostOk(""), hostOk(null)]).toEqual([false, false, false]);
+  expect([hostOk("127.0.0.1:4200"), hostOk("localhost:4200"), hostOk(hostname().split(".")[0].toUpperCase() + ":4200"), hostOk("mac.tail1234.ts.net"), hostOk("[::1]:4200")]).toEqual([true, true, true, true, true]);
+  expect([hostOk("evil.example"), hostOk(""), hostOk(null), hostOk("intranet:4200"), hostOk("localhost.evil")]).toEqual([false, false, false, false, false]);
 });
 
 test("loomr serve rejects a bad --port", async () => {
