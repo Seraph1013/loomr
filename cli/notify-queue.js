@@ -1,5 +1,6 @@
 import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
 import { RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
 import { LEAD_ROLE, look, readThreads } from "./ledger.js";
 import { claimGone, dropClaim, newClaim, openDb, readTx, writeTx } from "./db.js";
@@ -52,6 +53,7 @@ export function feedThreads(file) {
 const bare = (t) => String(t ?? "").replace(/^hc:/, "");
 const WIN = process.platform === "win32", ANSWER_MS = 24 * 3600_000;
 const queued = (file) => { try { return readTx(file, (db) => db?.query("SELECT payload FROM notify_queue ORDER BY id").all() ?? []).map((r) => JSON.parse(r.payload)); } catch { return []; } };
+export const seatName = (file) => "loomr-deliver-" + createHash("sha256").update(resolve(file).toLowerCase()).digest("hex").slice(0, 32);
 export const unsentCount = (file) => queued(file).length;
 export const unsentAnswers = (file, now = Date.now()) => queued(file).filter((i) => i.kind === "reply" && (i.why || now - Date.parse(i.ts) > 4000))
   .map((i) => ({ thread: i.thread, repo: i.repo ?? null, to: i.to ?? null, why: i.why ?? "slow", ts: i.ts }));
@@ -95,7 +97,7 @@ export function liveSnapshot({ file, env = process.env, exec } = {}) {
       const s = (await startOf(l.terminal)) ?? -Infinity;
       if (!newest || s > top) { newest = l; top = s; }
     }
-    if (preferred && !(WIN && newest)) {
+    if (preferred) {
       const rt = runtime ?? runtimeOf(preferred), map = await live(rt), key = [preferred, bare(preferred)].find((k) => map.has(k));
       if (key !== undefined) {
         const own = (await startOf(preferred)) ?? (Date.parse(since ?? "") || Infinity);

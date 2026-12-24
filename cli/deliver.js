@@ -1,16 +1,28 @@
-import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { ancestry } from "./caller.js";
 import { outboxRoot } from "./confine.js";
-import { look, readThreads } from "./ledger.js";
-import { enqueueNotification, flushNotifyQueue, readArms, tickWorkerWatchdog, unsentCount } from "./notify-queue.js";
-import { postOutboxes } from "./serve-loop.js";
+import { feedSeq, look, readThreads } from "./ledger.js";
+import { enqueueNotification, flushNotifyQueue, readArms, seatName, tickWorkerWatchdog, unsentCount } from "./notify-queue.js";
+import { noticeOutboxPosts } from "./commands.js";
+import { drainOutboxes } from "./reconciler.js";
 import { kvDrop, kvGet, kvPut } from "./store.js";
 import { claimName } from "./winbox.js";
 
 const bare = (t) => String(t ?? "").replace(/^hc:/, "");
-export const seatName = (file) => "loomr-deliver-" + createHash("sha256").update(resolve(file).toLowerCase()).digest("hex").slice(0, 32);
+const WIN = process.platform === "win32";
+export async function postOutboxes({ file, env, exec, state }) {
+  state.seen ??= (WIN ? kvGet(file, "deliver", "seen") : null) ?? feedSeq(file);
+  await drainOutboxes(file);
+  const { seq, fresh } = look(file, (feed) => ({ seq: feed.seq(), fresh: feed.since(state.seen) }));
+  const from = state.seen, said = async () => noticeOutboxPosts({ file, env, exec, posted: fresh.filter((e) => e.role === "worker" && String(e.idempotency_key ?? "").startsWith("outbox:")) });
+  state.seen = seq;
+  if (!WIN) return said();
+  const out = await said();
+  if (seq !== from || kvGet(file, "deliver", "seen") === null) kvPut(file, "deliver", "seen", seq);
+  return out;
+}
+
 export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000;
 
 const waitsForWorker = (t) => Boolean(t.terminal && t.dispatched_at && !t.retired && !t.verified && !t.blocked_kind && !t.delivered_at);

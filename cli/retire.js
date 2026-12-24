@@ -36,7 +36,7 @@ export async function worktreeGuard(exec, worktree, force = false, env = process
 }
 
 async function cloneGit(exec, env, dir) {
-  if (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ env, exec }))) return (args) => exec(["git", ...SAFE_GIT, "-C", dir, ...args]);
+  if (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ env, exec, unsure: false }))) return (args) => exec(["git", ...SAFE_GIT, "-C", dir, ...args]);
   const sandbox = detectSandbox(env);
   if (!sandbox) return null;
   return async (args) => {

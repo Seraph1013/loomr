@@ -1,4 +1,4 @@
-import { afterAll } from "bun:test";
+import { afterAll, mock } from "bun:test";
 import { lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,7 @@ clear(readdirSync(base).flatMap((name) => {
 }));
 
 const tree = WIN ? (await import("../cli/win32.js?reap")).holdTree() : null;
+if (WIN) { const path = join(import.meta.dir, "../cli/caller.js"), real = { ...(await import(path)) }; mock.module(path, () => ({ ...real, agentCaller: (o = {}) => (o.line ? real.agentCaller(o) : null) })); }
 const dir = mkdtempSync(join(base, `loomr-test-${process.pid}-`));
 process.env.TMPDIR = dir;
 afterAll(() => { process.env.TMPDIR = base; tree?.kill(); clear([dir], true); });

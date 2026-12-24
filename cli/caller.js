@@ -19,14 +19,14 @@ export function ancestry(pid = process.pid, table = processTable()) {
   return out;
 }
 
-export async function agentCaller({ env = process.env, file = env.FEED_FILE || DEFAULT_FILE, exec, line = ancestry(), said = (pid) => processInfo(pid)?.command ?? "", trust = selfTrust } = {}) {
+export async function agentCaller({ env = process.env, file = env.FEED_FILE || DEFAULT_FILE, exec, line = ancestry(), unsure = true, said = (pid) => processInfo(pid)?.command ?? "", trust = selfTrust } = {}) {
   if (process.platform !== "win32") return null;
   const own = trust();
   if (!own.ok) return own.why;
   const seat = line.find((p, i) => { if (!i || !PASSING.test(p.name)) return false; const text = said(p.pid).trim(); return LOOMR.test(p.name) ? SEAT.test(text) : SOURCE.test(text); });
   if (seat) return "it runs inside the agent session of process " + seat.pid;
   const top = line.at(-1);
-  if (!top || PASSING.test(top.name)) return "the process that started it is gone, so nobody can say who asked";
+  if (unsure && (!top || PASSING.test(top.name))) return "the process that started it is gone, so nobody can say who asked";
   const id = bare(env.HC_TERMINAL_ID || env.FEED_TERMINAL || "");
   if (!id) return null;
   const marked = new Set(terminalMarkers(file).filter((m) => m.guard !== false).map((m) => bare(m.terminal)));

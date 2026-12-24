@@ -29,7 +29,7 @@ const TAIL_LINES = 80, TAIL_BYTES = 8000;
 const CONTRACTED = new Set(["launch", "verify_proof", "ship", "probe"]);
 export const closuresCommute = (a, b, repo) => repo === "loomr" && areClosuresDisjoint(a, b);
 
-export const confinement = async ({ env, file, exec, sandbox = detectSandbox(env) }) => (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ file, env, exec })) ? "off" : sandbox);
+export const confinement = async ({ env, file, exec, sandbox = detectSandbox(env) }) => (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ file, env, exec, unsure: false })) ? "off" : sandbox);
 
 export async function launchAttempt({ file, repoDir, thread, threads, attempt, agent, model, effort = null, checkpoint = null, env, exec, sandbox = undefined }) {
   if (sandbox === undefined) sandbox = await confinement({ env, file, exec });

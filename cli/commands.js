@@ -4,10 +4,10 @@ import { constants as osConstants, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { SAFE_GIT, realPath } from "./confine.js";
-import { selfTrust } from "./winbox.js";
+import { nameTaken, selfTrust } from "./winbox.js";
 import { loadContract } from "./contract.js";
 import { kvClaim, kvDrop, kvKeys } from "./store.js";
-import { insteadOf, ownerOf, armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
+import { seatName, insteadOf, ownerOf, armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
 import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
 import { exitReader, holdTree } from "./win32.js";
@@ -151,7 +151,7 @@ export async function noticeOutboxPosts({ file, env, exec, posted }) {
   return said;
 }
 const WIN = process.platform === "win32";
-const delivering = async (file) => { const [{ nameTaken }, { seatName }] = await Promise.all([import("./winbox.js"), import("./deliver.js")]); return nameTaken(seatName(file)); };
+const delivering = (file) => nameTaken(seatName(file));
 export async function foreignLead(file, { caller, t, env, exec }) {
   if (!WIN || !t || !caller) return null;
   const own = ownerOf(file, t), me = bareId(caller);
@@ -172,7 +172,7 @@ export async function noticeToLead({ file, env, exec, snap, target, note, sender
     enqueueNotification(file, { to, runtime: rt.name, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, msg });
     return `queued ${to} (${live.get(to)})`;
   }
-  if (WIN && holds(live.get(to)) && (answer || (await delivering(file)))) return later(live.get(to));
+  if (WIN && holds(live.get(to)) && (answer || delivering(file))) return later(live.get(to));
   const sent = await deliverToLead({ file, repo: target.repo, terminal: to, msg, send: (text) => rt.send(to, text) });
   return sent.ok ? "notified " + to : answer ? later(sent.result?.kind ?? "failed") : null;
 }

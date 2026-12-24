@@ -1,16 +1,17 @@
-import { feedSeq, look, readEvents, readThreads, relTime } from "./ledger.js";
+import { readEvents, readThreads, relTime } from "./ledger.js";
 import { withStatus } from "../core/ledger.js";
-import { liveTerminals, noticeOutboxPosts, tickObserveLaunch, tickObserveTimeouts } from "./commands.js";
+import { liveTerminals, tickObserveLaunch, tickObserveTimeouts } from "./commands.js";
 import { readBots } from "./config.js";
 import { webhookTick, WEBHOOK_TICK_MS } from "./bot.js";
 import { makeRuntime, spawnExec } from "./runtime.js";
 import { flushNotifyQueue, tickWorkerWatchdog } from "./notify-queue.js";
 import { guardedTerminals } from "./registry.js";
 import { bare, hcTerminals, mapTerminals, terminalRepos } from "./terminals.js";
-import { checkoutOf, runReconcileTick, drainOutboxes } from "./reconciler.js";
+import { checkoutOf, runReconcileTick } from "./reconciler.js";
 import { flushOutlineQueue, OUTLINE_FLUSH_MS } from "./outline.js";
 import { checkUpdate, upgradeCommand } from "./update.js";
-import { kvGet, kvPut } from "./store.js";
+import { deliverOnce, postOutboxes } from "./deliver.js";
+export { postOutboxes };
 import { updateNotice, UPGRADE_COMMAND } from "../core/version.js";
 
 export const NUDGE_EVERY_MS = 600_000, DAY_MS = 24 * 3600 * 1000;
@@ -66,18 +67,6 @@ export async function nudgeIdle({ file, env = process.env, exec = spawnExec, cha
 }
 
 export const NOTIFY_FLUSH_MS = 2000, AUTO_TICK_MS = 10_000, UPDATE_REFRESH_MS = 3600_000;
-export async function postOutboxes({ file, env, exec, state }) {
-  state.seen ??= (WIN ? kvGet(file, "deliver", "seen") : null) ?? feedSeq(file);
-  await drainOutboxes(file);
-  const { seq, fresh } = look(file, (feed) => ({ seq: feed.seq(), fresh: feed.since(state.seen) }));
-  const from = state.seen, said = async () => noticeOutboxPosts({ file, env, exec, posted: fresh.filter((e) => e.role === "worker" && String(e.idempotency_key ?? "").startsWith("outbox:")) });
-  state.seen = seq;
-  if (!WIN) return said();
-  const out = await said();
-  if (seq !== from || kvGet(file, "deliver", "seen") === null) kvPut(file, "deliver", "seen", seq);
-  return out;
-}
-
 export function startLoops({ file, env = process.env, exec, chat, nudgeEveryMs = NUDGE_EVERY_MS, nudge = nudgeIdle, notifyFlushMs = NOTIFY_FLUSH_MS, flush = flushNotifyQueue, watchdog = tickWorkerWatchdog, outbox = postOutboxes, outlineFlushMs = OUTLINE_FLUSH_MS, outlineFlush = flushOutlineQueue, autoTickMs = AUTO_TICK_MS, autoTick = runReconcileTick, observeMs = AUTO_TICK_MS, observeTick = tickObserveTimeouts, observeLaunch = tickObserveLaunch, liveHead = null, webhookMs = WEBHOOK_TICK_MS, webhook = webhookTick, updateMs = UPDATE_REFRESH_MS, updateCheck = checkUpdate }) {
   const watch = () => { let events; try { events = readEvents(file); } catch { return; } chat.watch(events); }, nudgedMap = new Map();
   watch();
@@ -93,7 +82,7 @@ export function startLoops({ file, env = process.env, exec, chat, nudgeEveryMs =
   };
   const outboxState = {};
   if (notifyFlushMs > 0) every(notifyFlushMs, async () => {
-    if (WIN && flush === flushNotifyQueue) return (await import("./deliver.js")).deliverOnce({ file, env, exec, state: outboxState });
+    if (WIN && flush === flushNotifyQueue) return deliverOnce({ file, env, exec, state: outboxState });
     try { await watchdog({ file, env, exec, now: Date.now() }); } catch {}
     try { await outbox({ file, env, exec, state: outboxState }); } catch {}
     await flush({ file, env, exec, now: Date.now() });
