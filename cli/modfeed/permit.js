@@ -5,7 +5,9 @@ import { PERMIT } from "../../core/asked.js";
 
 const TAIL_BYTES = 4 * 1024 * 1024, SIDE_LOGS = 8, SIDE_MS = 24 * 3600 * 1000, COMMAND_MOST = 20_000, AFTER_MOST = 8;
 const RULE = /^\u2500{10,}\s*$/, DASH = /^\u254c{10,}\s*$/, MORE = /^\s*[\u2191\u2193]\s*\d+\s+more\b|\[\u2026\s*\d+\s+lines?\]/i, GUTTER = /^\s*\u2502 ?/;
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/;
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udc7f]/;
+const PLAIN = /^[\t\n\x20-\x7e\u00a1-\u00ac\u00ae-\u017f\u0391-\u03a9\u03b1-\u03c9\u0410-\u044f\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u2190-\u2193\u2500-\u257f\u3000-\u3029\u3030-\u3096\u309b-\u30ff\u4e00-\u9fff\uac00-\ud7a3\uff01-\uff5e]*$/;
+const ASKS = /wouldyouliketo|doyouwantto/, HEADS = /bashcommand|powershellcommand|(?:create|overwrite|edit|read)file|fetch/, LINES = /[\u2500-\u257f]{3}/;
 const blank = (l) => squash(l) === "", flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), slashed = (p) => squash(p).replaceAll("\\", "/");
 const linesOf = (screen) => { const all = String(screen ?? "").split("\n").map((l) => l.replace(/\r$/, "")); while (all.length && blank(all.at(-1))) all.pop(); return all; };
 
@@ -44,9 +46,24 @@ export function openCalls(kind, lines) {
   }
   return [...open.values()];
 }
+const UNREAD = { id: "unread", tool: "", input: {}, unread: true };
+export function callsIn(kind, { lines, start }) {
+  const calls = openCalls(kind, lines);
+  if (!start || !calls.length) return calls;
+  const first = lines.findIndex((l) => l.includes(calls[0].id)), turn = kind === "claude" ? parsed(lines[first])?.message?.id : null;
+  const before = lines.slice(0, Math.max(0, first)).some((l) => { const o = parsed(l); return kind === "claude" ? Boolean(turn && o?.type === "assistant" && o.message?.id && o.message.id !== turn) : o?.type === "turn_context" || (o?.type === "response_item" && (/_output$/.test(o.payload?.type) || o.payload?.role === "user")); });
+  return before ? calls : [...calls, UNREAD];
+}
 function callsFor(kind, path) {
   if (!path) return [];
-  return [path, ...(kind === "claude" ? sideLogs(path) : [])].flatMap((p) => { try { return openCalls(kind, readRange(p, null, TAIL_BYTES).lines); } catch { return []; } });
+  return [path, ...(kind === "claude" ? sideLogs(path) : [])].flatMap((p) => { try { return callsIn(kind, readRange(p, null, TAIL_BYTES)); } catch { return [UNREAD]; } });
+}
+const textsOf = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => [k, ...textsOf(x)]) : []);
+const letters = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+function mayPose(call) {
+  const said = textsOf(call.input).join("\n").replace(/\r\n/g, "\n");
+  if (call.unread || !PLAIN.test(said.normalize("NFC"))) return true;
+  return [said, said.normalize("NFKD")].map(letters).some((t) => ASKS.test(t) || (LINES.test(said) && HEADS.test(t)));
 }
 
 function dialog(all, arrow) {
@@ -70,6 +87,18 @@ const CLAUDE = {
   Write: (c) => FILE(c.file_path, c.content ?? ""), Edit: (c) => FILE(c.file_path, edit(c)),
   MultiEdit: (c) => FILE(c.file_path, (Array.isArray(c.edits) ? c.edits : []).map(edit).join("\n\n")),
 };
+function showsEdit(block, call) {
+  const rows = [], olds = new Set(), news = new Set(), put = (set, t) => String(t ?? "").split("\n").forEach((l) => { if (!blank(l)) set.add(squash(l)); });
+  for (const l of block) {
+    const m = /^\s*\d+ ([+-]?)(.*)$/.exec(l);
+    if (m) rows.push({ sign: m[1], text: m[2] });
+    else if (!blank(l) && !/^\s*\\ No newline at end of file\s*$/.test(l)) { if (!rows.length) return false; rows.at(-1).text += l; }
+  }
+  for (const e of call.tool === "Write" ? [{ new_string: call.input.content }] : Array.isArray(call.input.edits) ? call.input.edits : [call.input]) { put(olds, e?.old_string); put(news, e?.new_string); }
+  const said = rows.map((x) => ({ sign: x.sign, text: squash(x.text) })).filter((x) => x.text), has = (t, not) => said.some((x) => x.text === t && x.sign !== not);
+  if (!said.every((x) => (x.sign === "+" ? news.has(x.text) : x.sign === "-" ? call.tool === "Write" || olds.has(x.text) : call.tool !== "Write" || news.has(x.text)))) return false;
+  return said.length > 0 && [...news].every((t) => has(t, "-")) && [...olds].every((t) => has(t, "+"));
+}
 function claudeShows(all, d, call) {
   const want = CLAUDE[call.tool]?.(call.input);
   if (!want || typeof (want.path ?? call.input.command ?? call.input.file_path ?? call.input.url) !== "string") return null;
@@ -78,8 +107,10 @@ function claudeShows(all, d, call) {
     if (!DASH.test(all[open])) continue;
     const rule = all.slice(0, open).findLastIndex((l) => RULE.test(l)), head = all.slice(rule + 1, open).filter((l) => !blank(l)), block = all.slice(open + 1, close);
     if (rule < 0 || !head.length) continue;
+    const about = squash(body(head.slice(1)).join(""));
+    if (want.path === undefined && typeof call.input.command === "string" && about !== squash(call.input.description)) continue;
     const plain = squash(block.join("")), bare = squash(block.map((l) => l.replace(GUTTER, "")).join("")), kept = squash(body(block).join(""));
-    if (want.path !== undefined ? samePath(head.slice(1).join(""), want.path) : want.block.some((b) => [plain, bare, kept].includes(squash(b)))) return { says: want.says, title: flat(head[0]) };
+    if (want.path !== undefined ? samePath(head.slice(1).join(""), want.path) : want.block.some((b) => [plain, bare, kept].includes(squash(b)))) return { says: want.says, title: flat(head[0]), ...(want.path === undefined ? {} : { edits: showsEdit(block, call) }) };
   }
   return null;
 }
@@ -96,12 +127,14 @@ const RUN = "Would you like to run the following command?", EDITS = "Would you l
 const patchOf = (call) => { const t = call.input.patch ?? call.input.cmd ?? call.input.command; return typeof t === "string" && /\*\*\* Begin Patch/.test(t) ? t : null; };
 const patched = (t) => [...t.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((m) => m[1].trim());
 function codexShows(above, call) {
-  const all = squash(above.join("")), why = call.input.justification, cmd = call.input.cmd ?? call.input.command;
-  if (typeof cmd === "string" && all.endsWith("$" + squash(cmd))) {
-    let lead = all.slice(0, -squash(cmd).length - 1);
-    const reason = typeof why === "string" && squash(why) ? "Reason:" + squash(why) : "";
-    if (reason && lead.endsWith(reason)) lead = lead.slice(0, -reason.length);
-    if (/Wouldyouliketorunthefollowingcommand\?(?:Environment:[\w.-]{1,40})?$/.test(lead)) return { asks: RUN, says: cmd, shown: "$ " + cmd, why: flat(why) };
+  const why = call.input.justification, cmd = call.input.cmd ?? call.input.command;
+  if (typeof cmd === "string") {
+    const ends = "$" + squash(cmd), reasons = typeof why === "string" && squash(why) ? ["Reason:" + squash(why), ""] : [""];
+    for (let i = above.length - 1; i >= 0; i--) {
+      if (!/^\s*Would you\b/.test(above[i])) continue;
+      const region = squash(above.slice(i).join(""));
+      if (region.startsWith(squash(RUN)) && reasons.some((r) => region.endsWith(r + ends) && /^(?:Environment:[\w.-]{1,40})?$/.test(region.slice(squash(RUN).length, -(r + ends).length)))) return { asks: RUN, says: cmd, shown: "$ " + cmd, why: flat(why) };
+    }
   }
   const patch = patchOf(call), files = patch ? patched(patch) : [];
   if (files.length === 1) {
@@ -126,8 +159,9 @@ function unknownAsk(kind, all) {
 export function permitOn(kind, screen, calls) {
   const all = linesOf(screen), p = PERMITS[kind]?.(all, calls);
   if (!p) return unknownAsk(kind, all);
-  const fit = p.fits.at(-1), same = p.fits.every((x) => x.says === fit.says), says = fit?.says.replace(/\r\n/g, "\n") ?? "";
-  const locked = p.cut ? "cut" : !fit || !same || HIDDEN.test(says) || HIDDEN.test(fit.why ?? "") ? "unsure" : says.length > COMMAND_MOST ? "cut" : null;
+  const told = p.fits.length > 1 && p.fits.every((x) => x.edits !== undefined) && p.fits.some((x) => x.edits) ? p.fits.filter((x) => x.edits) : p.fits;
+  const fit = told.at(-1), same = told.every((x) => x.says === fit.says), says = fit?.says.replace(/\r\n/g, "\n") ?? "";
+  const locked = p.cut ? "cut" : !fit || !same || (calls.length > 1 && calls.some(mayPose)) || HIDDEN.test(says) || HIDDEN.test(fit.why ?? "") ? "unsure" : says.length > COMMAND_MOST ? "cut" : null;
   const id = "permit-" + fnv(JSON.stringify([kind, p.labels, locked, locked ? [p.seen, calls.map((c) => c.id)] : [fit.call.id, says]]));
   if (locked) return { id, kind, locked, deny: true, title: PERMIT[locked], tool: "", command: "" };
   if (kind === "claude") return { id, kind, locked, deny: true, title: fit.title, tool: fit.call.tool, command: says };
