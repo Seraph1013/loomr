@@ -47,7 +47,7 @@ export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
 const HEIGHT_MS = 40;
-const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536, SHRINK_MS = 150;
+const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536, SHRINK_MS = 150, HOLD_MS = [0, 60, 180, 400, 700];
 export const ROW_STEP = 4;
 const stepped = (h) => (onWindows() ? Math.ceil(h / ROW_STEP) * ROW_STEP : h);
 
@@ -169,7 +169,7 @@ export class ChatView {
     const f = address ? this.feeds.get(address) : null;
     if (f) closeWindow(f);
     this.findBar?.drop();
-    this.split = null; this.over = null; this.code = null; this.copied = null;
+    this.hold = null; this.split = null; this.over = null; this.code = null; this.copied = null;
     this.follow = true; this.open = new Set(); this.autoOlder = 0; this.pendingJump = null;
     this.toNewest();
   }
@@ -624,6 +624,26 @@ export class ChatView {
 
   clearHover(cx) { this.setOver(null, cx); this.setCode(null, cx); }
 
+  topRow() {
+    const u = this.itemUnder(0);
+    return u ? { id: u.row.id, part: (this.scrollY() / this.shrunk() - u.top) / Math.max(1, this.height(u.row)) } : null;
+  }
+
+  holdRow(at, cx) {
+    const hold = this.hold = { at };
+    for (const ms of HOLD_MS) cx.timer.after(ms, (cx) => {
+      if (this.hold !== hold) return;
+      if (this.follow) this.toNewest();
+      else if (at) {
+        const { items, tops } = this.drawn, i = items.findIndex((it) => it.row.id === at.id);
+        const y = i < 0 ? null : (tops[i] - items[i].top + at.part * this.height(items[i].row)) * this.shrunk();
+        if (y !== null && Math.abs(y - this.scrollY()) > 1) this.aim(y);
+      }
+      if (ms === HOLD_MS.at(-1)) this.hold = null;
+      cx.notify();
+    });
+  }
+
   shrunk() {
     const { items, tops } = this.drawn, n = items.length, real = this.scroll.content_size?.()?.height, seen = this.scroll.viewport_size?.()?.height;
     const all = n ? tops[n - 1] + items[n - 1].h : 0;
@@ -774,7 +794,7 @@ export class ChatView {
       .on_mouse_down("left", (e) => { const p = e?.local_position, z = appZoom(); this.press = p ? { x: p.x / z, y: p.y / z, at: Date.now() } : null; })
       .on_scroll_wheel((e, cx) => {
         const up = e?.delta?.y > 0;
-        this.touched = true;
+        this.touched = true; this.hold = null;
         this.clearHover(cx);
         if (onWindows() && !this.realSoon) { this.realSoon = true; cx.timer.after(60, (cx) => { this.realSoon = false; if (this.wantReal) cx.notify(); }); }
         if (this.follow && up) { this.follow = false; cx.notify(); }
@@ -782,7 +802,7 @@ export class ChatView {
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (this.atEnd()) this.follow = true; }
+        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         this.range = [range.start, range.end]; if (onWindows() && !this.wantReal) this.wantReal = items.slice(range.start, range.end).some((it) => it.row.text && this.real.get(it.row)?.key !== this.realKey(it.row) && this.unsure(it.row));
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
@@ -855,7 +875,7 @@ export class ChatView {
     const t = theme(), raw = this.raw;
     if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(raw); cx.notify(); }); }
     rhythm.whole = onWindows();
-    const topWas = this.itemUnder(0)?.row.id ?? null, scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
+    const topWas = this.topRow(), scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
     this.scaleWas = scale;
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.real = new WeakMap(); this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
@@ -871,8 +891,8 @@ export class ChatView {
     else if (!f.rows.length) main = this.center(t, f.path ? tr("No messages yet.") : tr("Loomr has not found this agent's log yet. A new agent writes one after its first message."));
     else {
       const top = rescaled && !this.follow ? topWas : null;
+      if (rescaled) this.holdRow(top, cx);
       main = this.list(t, f);
-      if (rescaled) cx.timer.after(0, (cx) => { if (this.follow) this.toNewest(); else { const i = this.shownIndex(top, false); if (i >= 0) this.scroll.scroll_to_item(this.itemAt(i), "top"); } cx.notify(); });
     }
     if (this.rough && !this.settling) {
       this.settling = true;
