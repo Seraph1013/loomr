@@ -256,7 +256,7 @@ export class ChatView {
       cx.notify();
     }
     this.screen = screen; this.up = up;
-    if (this.helper.changed() || this.wantReal) cx.notify();
+    if (this.helper.changed() || (this.wantReal && Date.now() - this.wheelAt >= REST_MS)) cx.notify();
     if (!awake) return;
     if (panelAway()) cx.spawn((cx) => pollPending(cx));
     const j = shared(KEY_JUMP);
