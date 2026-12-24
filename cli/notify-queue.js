@@ -97,6 +97,7 @@ const openerOf = (file, thread) => { try { return look(file, (feed) => feed.time
 export const ownerOf = (file, t) => t.dispatcher_terminal ?? openerOf(file, t.thread);
 const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return Number.NaN; } };
 
+const onlyShell = (agent) => /(?:^|[\\/])(?:pwsh|powershell|cmd|bash|sh|zsh|fish|nu)(?:\.exe)?$/i.test(String(agent ?? ""));
 export function liveSnapshot({ file, env = process.env, exec } = {}) {
   const lives = new Map(), leads = new Map();
   let terminals = null, starts = null;
@@ -132,7 +133,7 @@ export function liveSnapshot({ file, env = process.env, exec } = {}) {
       const s = (await startOf(l.terminal)) ?? -Infinity;
       if (!newest || s > top) { newest = l; top = s; }
     }
-    if (preferred) {
+    if (preferred && !(WIN && (await hcList()).some((x) => x.state === "live" && bare(x.address) === bare(preferred) && onlyShell(x.agent)))) {
       const rt = runtime ?? runtimeOf(preferred), map = await live(rt), key = [preferred, bare(preferred)].find((k) => map.has(k));
       if (key !== undefined) {
         const own = (await startOf(preferred)) ?? (Date.parse(since ?? "") || Infinity);

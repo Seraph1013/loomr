@@ -20,7 +20,7 @@ async function rig({ leads = { t1: "idle" }, workers = {} } = {}) {
   const file = join(root, "d" + ++n, "loomr.db"), at = { ...leads, ...workers }, sent = [], fail = {};
   for (const id of Object.keys(leads)) writeMarker(markerOf(file, "s-" + id), { terminal: id, repo: "app", cwd: root, agent: "claude", guard: true, ts: new Date().toISOString() });
   const exec = async (c) => {
-    if (c[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: Object.entries(at).map(([address, status]) => ({ address, state: "live", status })) }), stderr: "" };
+    if (c[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: Object.entries(at).map(([address, status]) => ({ address, state: "live", ...(status === "shell" ? { agent: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" } : { status }) })) }), stderr: "" };
     if (c[1] === "send") { if (fail[c[2]] === "throw") throw new Error("no hc"); if (fail[c[2]]) return { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: fail[c[2]] } }) }; sent.push([c[2], c[3]]); }
     return { code: 0, stdout: "{}", stderr: "" };
   };
@@ -159,11 +159,12 @@ const proof = (summary) => ({ kind: "evidence", body: "done", evidence: { cmd: "
 const heard = (r, what) => r.sent.filter(([, m]) => m.includes(what));
 
 win("what a confined worker hands in while no Lead is there, or while sending fails, waits for one and arrives once", async () => {
-  for (const draft of [proof("green"), { kind: "blocked", blocked_kind: "needs_input", body: "green or blue?" }]) for (const how of ["gone", "refused", "throws"]) {
+  for (const draft of [proof("green"), { kind: "blocked", blocked_kind: "needs_input", body: "green or blue?" }]) for (const how of ["gone", "back to a shell", "refused", "throws"]) {
     const r = await rig({ workers: { w1: "working" } }); await boxed(r);
-    if (how === "gone") delete r.at.t1; else r.fail.t1 = how === "throws" ? "throw" : "unreachable";
+    if (how === "gone") delete r.at.t1; else if (how === "back to a shell") { r.at.t1 = "shell"; setRole(r.file, "s-t1", false); } else r.fail.t1 = how === "throws" ? "throw" : "unreachable";
     leaves(r, draft); await r.tick(); await r.tick(Date.now() + 20_000);
     expect([draft.kind, how, r.sent, queued(r.file).length]).toEqual([draft.kind, how, [], 1]);
+    if (r.at.t1 === "shell") setRole(r.file, "s-t1", true, { terminal: "t1", repo: "app", cwd: root, agent: "claude", ts: new Date().toISOString() });
     r.at.t1 = "idle"; delete r.fail.t1; delete r.state.mark;
     await r.tick(Date.now() + 40_000); await r.tick(Date.now() + 60_000);
     expect([draft.kind, how, heard(r, "green").length, queued(r.file).length]).toEqual([draft.kind, how, 1, 0]);
@@ -212,6 +213,8 @@ win("a notice held for a busy Lead goes back to its own Lead when that one retur
   r.at.t1 = "idle"; await r.tick();
   expect(r.sent).toEqual([["t1", expect.stringContaining("human answered (with tax)")]]);
   expect(r.sent[0][1]).not.toContain("is gone");
+  const shell = await rig({ leads: { t1: "idle", t2: "working" } }); await ask(shell); shell.at.t1 = "shell"; setRole(shell.file, "s-t1", false);
+  expect([await answer(shell), shell.sent]).toEqual([expect.objectContaining({ waiting: "working" }), []]);
   const other = await rig({ leads: { t1: "idle", t2: "working" } }); await ask(other); delete other.at.t1; await answer(other); await other.tick(); other.at.t2 = "idle"; await other.tick();
   expect(other.sent).toEqual([["t2", expect.stringContaining("its own Lead t1 is gone")]]);
 });
