@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { closeDb, openDb, rebuild, recordEvents, stageStore, tryLock, withLock, writeTx } from "../cli/db.js";
-import { appendEvents, externalize, feedSeq, fullBody, look, makeEvent, readEvents, readThreads, sha256 } from "../cli/ledger.js";
+import { WAKE, appendEvents, externalize, feedSeq, fullBody, look, makeEvent, readEvents, readThreads, sha256 } from "../cli/ledger.js";
 import { kvAdvance, kvAll, kvClaim, kvDrop, kvGet, kvKeys, kvPin, kvPut, kvUpdate } from "../cli/store.js";
 import { foldThreads, FOLD_VERSION } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
@@ -177,7 +177,7 @@ test("one process writes many large bodies at once: each event keeps its own bod
   expect(Object.entries(count).map(([i, n]) => [Number(i), n])).toEqual(Array.from({ length: 20 }, (_, i) => [i, i < 4 ? 2 : 1]));
   expect(rows(file, "SELECT COUNT(*) AS n FROM blobs")).toEqual([{ n: 20 }]);
   closeDb(file);
-  expect(readdirSync(dir).filter((name) => !name.startsWith("loomr.db"))).toEqual([]);
+  expect(readdirSync(dir).filter((name) => !name.startsWith("loomr.db") && name !== WAKE)).toEqual([]);
 });
 
 test("a body comes back as it was written, from its event or from blobs: a byte order mark, a NUL, joined emoji, odd line ends", () => {

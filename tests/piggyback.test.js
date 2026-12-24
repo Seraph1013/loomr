@@ -2,7 +2,7 @@ import { test, expect, afterEach } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { readEvents } from "../cli/ledger.js";
+import { WAKE, readEvents } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
 import { spawnExec } from "../cli/runtime.js";
 import { runReconcileTick } from "../cli/reconciler.js";
@@ -212,5 +212,5 @@ test("lead cursors: one row per (repo, terminal), monotonic, its version the eve
   expect(commitLeadCursor(file, leadKey("other", "t1"), { id: "o", n: 1 })).toBe(true);
   expect(rows(file, "SELECT key, version FROM kv WHERE ns = 'lead_cursor' ORDER BY key")).toEqual([{ key: "app@t1", version: 3 }, { key: "other@t1", version: 1 }]);
   expect([readLeadCursor(file, "app@t1"), readLeadCursor(file, "other@t1")]).toEqual([{ id: "e-new", n: 3 }, { id: "o", n: 1 }]);
-  expect(readdirSync(dir).filter((f) => !f.startsWith("loomr.db"))).toEqual([]);
+  expect(readdirSync(dir).filter((f) => !f.startsWith("loomr.db") && f !== WAKE)).toEqual([]);
 });
