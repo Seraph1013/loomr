@@ -5,7 +5,7 @@ import { shownScreen } from "./state.js";
 import { onWindows } from "./desk.js";
 
 const read = async () => { try { return await readTextFile(`${appHome()}/keys.json`); } catch { return null; } };
-const keeper = keyKeeper({ watch: () => watchFolder(appHome()), look: async () => { const t = await read(); return t === null ? null : `${shared("layout")}\n${t}`; } });
+const keeper = keyKeeper({ now: Date.now, watch: () => watchFolder(appHome()), look: async () => { const t = await read(); return t === null ? null : `${shared("layout")}\n${t}`; } });
 export const keepKeys = (cx, keys) => { if (!checking()) keeper.bind(cx, keys); };
 export const watchKeys = (cx) => { if (!checking() && window()?.platform !== "linux") keeper.watch(cx); };
 

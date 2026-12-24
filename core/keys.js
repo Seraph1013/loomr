@@ -1,7 +1,7 @@
 export const LOOK_MS = 2000, BEAT_MS = 500;
 export const AGAIN_MS = [100, 700, 1500, 3500, 7000];
 
-export function keyKeeper({ look, watch = null, now = Date.now }) {
+export function keyKeeper({ look, now, watch = null }) {
   const sets = [];
   let due = [], sign = null, looked = 0, beat = 0;
   const put = (cx, keys) => { try { const list = typeof keys === "function" ? keys() : keys; if (list.length) cx.bind_keys(list); } catch { } };

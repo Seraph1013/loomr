@@ -20,7 +20,7 @@ export const OUTLINE_KEYS = [
   ...[EDIT, EMPTY].flatMap((ctx) => CHORDS.map(([keystroke, a]) => ({ keystroke, action: OUTLINE_ACTIONS[a], context: ctx + " > Input" }))),
   { keystroke: "backspace", action: OUTLINE_ACTIONS.drop, context: EMPTY + " > Input" },
 ];
-const keeper = keyKeeper({ watch: () => watchFolder(appHome()), look: async () => { try { return `${shared("layout")}\n${await readTextFile(`${appHome()}/keys.json`)}`; } catch { return null; } } });
+const keeper = keyKeeper({ now: Date.now, watch: () => watchFolder(appHome()), look: async () => { try { return `${shared("layout")}\n${await readTextFile(`${appHome()}/keys.json`)}`; } catch { return null; } } });
 
 const INDENT = 18, EDIT_SETTLE_MS = 300, TYPE_SAVE_MS = 350;
 const rangeOf = (caret, len) => {
