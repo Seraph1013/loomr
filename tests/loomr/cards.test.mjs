@@ -581,3 +581,45 @@ test("codex single-choice keeps picked option with notes in answers and UI", asy
   assert.equal(byId(el, "card-q0-o1")._a.bg, "#selected", "codex keeps picked single-choice row highlighted with notes");
   assert.equal(byId(el, "card-q0-other")._a.bg, "#selected");
 });
+
+const locked = { type: "card", kind: "approval", request: "permit-1", title: "The command is not shown in full, so it cannot be allowed from here. Open the terminal, read all of it, and answer there.", command: "", tool: "", locked: "cut", deny: true };
+const empties = (el) => (el?.kids ?? []).flatMap((c) => (c == null ? ["empty"] : typeof c === "object" ? empties(c) : []));
+test("a permission that cannot be checked has no Allow, by click or by key; Deny and the terminal stay, and no empty child is drawn (Herdr drops the whole card)", async () => {
+  cardNow = locked;
+  const cx = fakeCx(), c = new Cards();
+  await c.poll(cx, "t1", true);
+  let el = c.view("t1", T);
+  assert.match(textOf(el), /not shown in full/);
+  assert.equal(byId(el, "card-allow"), null);
+  assert.ok(byId(el, "card-terminal"));
+  assert.deepEqual(empties(el), []);
+  assert.equal(c.key_down({ key: "1" }, cx, "t1"), false);
+  await cx.settle(); assert.deepEqual(acts, []);
+  assert.equal(c.key_down({ key: "2" }, cx, "t1"), true);
+  await cx.settle(); assert.ok(acts[0].includes("--deny"));
+  cardNow = { ...locked, request: "permit-2", deny: false };
+  await c.poll(cx, "t1", true, true);
+  el = c.view("t1", T);
+  assert.equal(byId(el, "card-deny"), null);
+  assert.equal(c.key_down({ key: "2" }, cx, "t1"), false);
+});
+
+test("an answer refused because another question came says so, not that the choices are kept", async () => {
+  cardNow = { ...question, question: { ...question.question, questions: [question.question.questions[0]] } };
+  const cx = fakeCx(), c = new Cards();
+  await c.poll(cx, "t1", true);
+  byId(c.view("t1", T), "card-q0-o0")._h.on_click({}, cx);
+  fake.result = "changed"; fake.message = "Your choices are kept.";
+  const exec0 = fake.exec; fake.exec = (cmd, args) => { const r = exec0(cmd, args); if (args[0] === "answer") cardNow = { ...cardNow, request: "toolu_next" }; return r; };
+  byId(c.view("t1", T), "card-answer")._h.on_click({}, cx); await cx.settle();
+  assert.match(textOf(byId(c.view("t1", T), "card-note")), /changed on screen/);
+});
+
+test("a request that failed is told as that, and goes with the next good state", async () => {
+  cardNow = { type: "card", failed: true };
+  const cx = fakeCx(), c = new Cards();
+  await c.poll(cx, "t1", true);
+  assert.match(textOf(c.view("t1", T)), /last request failed/);
+  await c.poll(cx, "t1", false);
+  assert.equal(c.view("t1", T), null);
+});

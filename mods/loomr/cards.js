@@ -230,13 +230,14 @@ export class Cards {
     }
 
     if (c.kind === "approval" && c.locked) {
+      const said = tail();
       return box.child(head(tr("The agent waits in the terminal")))
         .child(div().id(`${id}-locked`).text_size(12.5).text_color(t.foreground).child(tr(c.title)))
         .child(h_flex().gap(8).items_center()
           .child(button("terminal", tr("Answer in terminal"), true, toTerminal))
           .when(c.deny === true, (el) => el.child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), held(e.sending, Date.now()) || c.answered === true)))
           .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))))
-        .child(tail());
+        .when(Boolean(said), (el) => el.child(said));
     }
 
     if (c.kind === "approval") {
