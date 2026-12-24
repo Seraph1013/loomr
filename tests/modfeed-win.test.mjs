@@ -1518,6 +1518,22 @@ test("card: multi-question unread vs --all, answers, question revalidation, bloc
   }
 });
 
+test("card: a set of questions the window kept is let go once it is answered and another is asked", () => {
+  const sb = sandbox();
+  term(sb, "t1", { argv: ["claude"] });
+  const ask = (id, text, at) => claudeQuestionLine(id, [{ question: text, header: "H", multiSelect: false, options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }], at);
+  const first = ask("toolu_first", "First?", T0 + 1000), card = (...more) => runCli(sb, ["card", "--terminal", "t1", ...more, "--cache", sb.cache]).find("card");
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi"), first]);
+  sb.setState({ screen: "" });
+  const kept = JSON.stringify(card("--all").question);
+  assert.equal(card("--question", kept).request, "toolu_first");
+  const done = JSON.stringify({ type: "user", timestamp: iso(T0 + 2000), cwd: sb.work, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_first", content: 'Your questions have been answered: "First?"="A".' }] } });
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi"), first, done]);
+  assert.equal(card("--question", kept).kind, undefined);
+  writeClaudeLog(sb, "q.jsonl", [claudeMeta(sb.work), claudeUser("hi"), first, done, ask("toolu_second", "Second?", T0 + 3000)]);
+  assert.equal(card("--question", kept).request, "toolu_second");
+});
+
 test("answer: blocked options and own answers fail before any keys", () => {
   const sb = sandbox();
   term(sb, "t1", { argv: ["claude"] });

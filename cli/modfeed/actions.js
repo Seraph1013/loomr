@@ -926,6 +926,13 @@ function screenPickerMatchesLogQuestion(screenQ, logQ) {
   return matchingLogQuestionIndex(screenQ, logQ) >= 0;
 }
 
+function stillAsked(kept, pending, found, screen) {
+  if (pending?.toolUseId === kept.toolUseId || !found.path) return true;
+  if (!kept.toolUseId.startsWith("screen-")) return false;
+  const shown = screen.ok ? detectScreenQuestion(screen.text, found.kind) : null;
+  return shown ? shown.toolUseId === kept.toolUseId : !pending;
+}
+
 function buildQuestionCard(q, { all = false, answers = null, visibleIndex = 0 } = {}) {
   const qs = Array.isArray(q.questions) ? q.questions : [];
   let shown = qs;
@@ -987,12 +994,12 @@ async function cardAction(ctx) {
     }
     pruneTerminalClaims(ctx, terminal.terminal, screen, null);
   }
-  if (suppliedQ) {
+  const items = readLogItems(found);
+  const q = pendingLogQuestion(items);
+  if (suppliedQ && stillAsked(suppliedQ, q, found, screen)) {
     ctx.emit(buildQuestionCard(suppliedQ, { all: true, answers }));
     return null;
   }
-  const items = readLogItems(found);
-  const q = pendingLogQuestion(items);
   if (q) {
     let visibleIndex = 0;
     if (screen.ok && q.questions.length > 1) {
