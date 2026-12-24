@@ -11,13 +11,14 @@ import {
 import { AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
 import { hcAnswer, hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
-import { askOnScreen, cutShort, giveAnswers, isAskScreen, listOnScreen, readAsk, shownIndex } from "./ask.js";
+import { askOnScreen, cutShort, giveAnswers, listOnScreen, readAsk, shownIndex } from "./ask.js";
 import { codexCut, codexIndex, giveCodexAnswers, readCodexAsk } from "./ask-codex.js";
-import { ASKED } from "../../core/asked.js";
+import { permitNow } from "./permit.js";
+import { ASKED, PERMIT } from "../../core/asked.js";
 import { locate, parseTerminalArg, } from "./locate.js";
 import { spawnSync } from "node:child_process";
 import {
-  TEXT_CAP, cutText, decodeBase64, fingerprintBase64, fnv1a, foundInLine, headerFromBytes,
+  decodeBase64, fingerprintBase64, fnv1a, foundInLine, headerFromBytes,
   RECOMMENDED_SUFFIXES, parseConversation, parseJsonLine, resourcesForFile, searchRun, serializeQuestion,
 } from "./parsers.js";
 import { readRange } from "./parsers.js";
@@ -30,7 +31,6 @@ export const IMPLEMENTED_COMMANDS = [
 
 export const BOX_NOT_EMPTY = "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.";
 const MOVED_ON = "The agent started a new conversation; the chat now shows it. Nothing was sent.";
-export const CLIPPED_TITLE = "Command too long to show here. Read it in the terminal before you answer.";
 
 function readTailLines(path, bytes = 512 * 1024) {
   try {
@@ -595,77 +595,6 @@ function isRuleLine(l) {
   const t = trimWs(l);
   return t.length >= 10 && /^─+$/.test(t);
 }
-function isCountdownLine(l) {
-  return l.startsWith("⚠") && /\b\d{1,2}:\d{2}\b/.test(l);
-}
-
-function screenBox(screen) {
-  const raw = linesOfScreen(screen);
-  let ask = -1;
-  for (let i = raw.length - 1; i >= 0; i--) if (raw[i].includes("Do you want")) { ask = i; break; }
-  if (ask < 0) return null;
-  if (raw.some((l) => l.includes("Enter to select") && l.includes("navigate"))) return null;
-  let rule = -1;
-  for (let i = ask - 1; i >= 0; i--) if (trimWs(raw[i]).startsWith("─")) { rule = i; break; }
-  const top = rule >= 0 ? rule + 1 : 0;
-  let end = ask;
-  while (end + 1 < raw.length && trimWs(raw[end + 1]) !== "" && !trimWs(raw[end + 1]).startsWith("Esc to cancel")) end++;
-  const bx = [];
-  for (let i = top; i <= end; i++) {
-    let t = trimWs(raw[i]);
-    if (t.startsWith("❯")) t = trimWs(t.slice(1));
-    if (!t || t.startsWith("Tip:") || isCountdownLine(t)) continue;
-    if (/^[✻✽✶✳✢·•]\s/.test(t) && !t.startsWith("• ")) continue;
-    if (t.includes("Working…") || t.includes("Working...")) continue;
-    bx.push(t);
-  }
-  if (!bx.length) return null;
-  const header = bx[0];
-  if (bx[bx.length - 1] === header) return null;
-  let askAt = -1;
-  for (let i = bx.length - 1; i >= 0; i--) if (bx[i].includes("Do you want")) { askAt = i; break; }
-  if (askAt < 0) askAt = bx.length;
-  const body = askAt >= 1 ? bx.slice(1, askAt) : [];
-  let cmdLines;
-  const ruleIdx = body.map((l, i) => (l.startsWith("╌") ? i : -1)).filter((i) => i >= 0);
-  if (ruleIdx.length >= 2) cmdLines = body.slice(ruleIdx[0] + 1, ruleIdx[1]);
-  else if (ruleIdx.length === 1) cmdLines = body.slice(ruleIdx[0] + 1).filter((l) => !l.startsWith("╌"));
-  else cmdLines = body.filter((l) => !l.startsWith("╌"));
-  const ungutter = (l) => (l.startsWith("│") ? trimWs(l.slice(1)) : l);
-  if (rule < 0 && (header.startsWith("│") || body.filter((l) => l.startsWith("╌")).length === 1)) {
-    return { header: "", tool: "", command: "", lines: bx, clipped: true, id: screenPromptId("", bx) };
-  }
-  const command = cmdLines.map(ungutter).join("\n");
-  const tool = header.split(/\s+/).filter(Boolean)[0] ?? "";
-  return { header, tool, command, lines: bx, clipped: false, id: screenPromptId(tool, bx) };
-}
-
-function screenPromptId(tool, lines) {
-  return "screen-" + fnv1a(`tool:${tool}\n${lines.join("\n")}`);
-}
-
-function screenShowsPrompt(screen) {
-  if (isAskScreen(screen)) return false;
-  const ls = linesOfScreen(screen).map((l) => l.replace(/^[│|┃ \t]+|[│|┃ \t]+$/g, ""));
-  const yesRe = /^(?:❯\s*)?1\.\s+Yes\b/;
-  for (let i = 0; i < ls.length; i++) {
-    if (!ls[i].startsWith("Do you want")) continue;
-    let end = -1;
-    for (let j = i; j < Math.min(i + 3, ls.length); j++) if (ls[j].endsWith("?")) { end = j; break; }
-    if (end < 0) continue;
-    const next = ls.slice(end + 1).filter((x) => x !== "").slice(0, 3);
-    if (next.some((x) => yesRe.test(x))) return true;
-  }
-  return false;
-}
-
-function detectScreenApproval(screen) {
-  if (!screenShowsPrompt(screen)) return null;
-  const b = screenBox(screen);
-  if (!b) return null;
-  return b;
-}
-
 function claudeScreenQuestion(screen) {
   const on = askOnScreen(screen);
   if (!on) return null;
@@ -693,7 +622,6 @@ function detectScreenQuestion(screen, agentKind = "claude") {
       break;
     }
   }
-  if (!qText && agentKind === "codex") return null;
   if (!qText) {
     for (let i = firstOpt - 1; i >= 0; i--) {
       const t = trimWs(raw[i]);
@@ -724,7 +652,7 @@ function detectScreenQuestion(screen, agentKind = "claude") {
   const id = "screen-" + fnv1a(sig);
   return {
     toolUseId: id, agent: agentKind, delivery: "picker", state: "pending",
-    questions: [{ id: qText, header, text: qText, multi: false, options, own: list.own }],
+    questions: [{ id: qText, header, text: qText, multi: false, options }],
   };
 }
 
@@ -807,9 +735,7 @@ function terminalClaimFiles(ctx, terminal) {
 }
 function claimMatchesApproval(claim, approval) {
   if (!claim || !approval) return false;
-  if (claim.request && claim.request === approval.id) return true;
-  const hasIdentity = Boolean(claim.tool || claim.command);
-  return hasIdentity && claim.tool === approval.tool && claim.command === approval.command;
+  return Boolean(claim.request) && claim.request === approval.id;
 }
 function pruneTerminalClaims(ctx, terminal, screenResult, approval) {
   if (!screenResult || !screenResult.ok) return;
@@ -922,11 +848,16 @@ function askedInLog(found, screen) {
   const q = ASKERS[found.kind] ? pendingLogQuestion(readLogItems(found)) : null;
   return q ? ASKERS[found.kind].index(screen, q.questions) : -1;
 }
+function permitShown(found, screen) {
+  const permit = screen.ok ? permitNow(found, screen.text) : null;
+  return permit && askedInLog(found, screen.text) >= 0 ? null : permit;
+}
 function screenPickerMatchesLogQuestion(screenQ, logQ) {
   return matchingLogQuestionIndex(screenQ, logQ) >= 0;
 }
 
 function stillAsked(kept, pending, found, screen) {
+  if (kept.toolUseId.startsWith("permit-")) return false;
   if (pending?.toolUseId === kept.toolUseId || !found.path) return true;
   if (!kept.toolUseId.startsWith("screen-")) return false;
   const shown = screen.ok ? detectScreenQuestion(screen.text, found.kind) : null;
@@ -978,15 +909,17 @@ async function cardAction(ctx) {
   }
   let approval = null;
   if (screen.ok) {
-    approval = detectScreenApproval(screen.text);
-    if (approval && askedInLog(found, screen.text) >= 0) approval = null;
+    approval = permitShown(found, screen);
+    if (approval?.question) {
+      ctx.emit(buildQuestionCard(approval.question, { all: true, answers }));
+      return null;
+    }
     if (approval) {
       const claim = findActiveClaim(ctx, terminal.terminal, approval, screen);
       const card = {
         type: "card", kind: "approval", request: approval.id,
-        title: approval.clipped ? CLIPPED_TITLE : approval.header,
-        command: cutText(approval.command, TEXT_CAP),
-        tool: approval.tool,
+        title: approval.title, command: approval.command, tool: approval.tool,
+        ...(approval.locked ? { locked: approval.locked, deny: approval.deny } : {}),
       };
       if (claim) card.answered = true;
       ctx.emit(card);
@@ -1010,8 +943,8 @@ async function cardAction(ctx) {
     ctx.emit(buildQuestionCard(q, { all, answers, visibleIndex }));
     return null;
   }
-  if (screen.ok) {
-    const sq = detectScreenQuestion(screen.text, found.kind);
+  if (screen.ok && found.kind === "claude") {
+    const sq = claudeScreenQuestion(screen.text);
     if (sq) {
       ctx.emit(buildQuestionCard(sq, { all, answers }));
       return null;
@@ -1028,11 +961,15 @@ async function approveAction(ctx) {
   const deny = ctx.has("--deny");
   if (!request || allow === deny) throw new MfError("usage", "approve needs --request <id> and one of --allow, --deny");
   const terminal = parseTerminalArg(terminalRaw, ctx.home);
-  await locate(terminal.terminal, ctx.where);
-  const changed = () => ctx.emit({ type: "done", result: "changed", message: "the approval on screen is not the one shown" });
+  const found = await locate(terminal.terminal, ctx.where);
+  const changed = () => ctx.emit({ type: "done", result: "changed", message: PERMIT.changed });
   const screen = await hcReadScreen(terminal.terminal, ctx.env);
   if (!screen.ok) { changed(); return null; }
-  const approval = detectScreenApproval(screen.text);
+  const approval = permitShown(found, screen);
+  if (approval && approval.id === request && (allow ? approval.locked : !approval.deny)) {
+    ctx.emit({ type: "done", result: "failed", message: approval.title });
+    return null;
+  }
   if (!approval || approval.id !== request) {
     pruneTerminalClaims(ctx, terminal.terminal, screen, approval);
     changed();
@@ -1045,7 +982,7 @@ async function approveAction(ctx) {
       return null;
     }
     const again = await hcReadScreen(terminal.terminal, ctx.env);
-    const nowApproval = again.ok ? detectScreenApproval(again.text) : null;
+    const nowApproval = permitShown(found, again);
     if (!again.ok || !nowApproval || nowApproval.id !== request) {
       if (again.ok) pruneTerminalClaims(ctx, terminal.terminal, again, nowApproval);
       changed();
@@ -1115,16 +1052,17 @@ async function answerAction(ctx) {
   if (!request || !answers) throw new MfError("usage", "answer needs --request <id> and --answers <json>");
   const found = await locate(terminal.terminal, ctx.where);
   const screen = await hcReadScreen(terminal.terminal, ctx.env);
-  const changed = () => ctx.emit({ type: "done", result: "changed", message: ASKED.changed });
+  const changed = () => ctx.emit({ type: "done", result: "changed", message: request.startsWith("permit-") ? PERMIT.changed : ASKED.changed });
   let q = null;
   let source = null;
   let logQ = null;
   let sq = null;
   if (screen.ok) {
-    const approval = detectScreenApproval(screen.text);
-    if (approval && askedInLog(found, screen.text) < 0) { changed(); return null; }
+    const permit = permitShown(found, screen);
+    if (permit && (!permit.question || permit.id !== request)) { changed(); return null; }
     sq = detectScreenQuestion(screen.text, found.kind);
-    if (sq && sq.toolUseId === request) { q = sq; source = "screen"; }
+    if (permit) { q = permit.question; source = "permit"; }
+    else if (found.kind === "claude" && sq?.toolUseId === request) { q = sq; source = "screen"; }
   }
   if (!q) {
     const items = readLogItems(found);
@@ -1183,8 +1121,15 @@ async function answerAction(ctx) {
     else ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the text" });
     return null;
   }
-  if (found.kind !== "claude" && source === "screen" && answers.some((a, k) => trimWs(a.other ?? "") && !q.questions[k].own)) {
-    ctx.emit({ type: "done", result: "failed", message: ASKED.noOwn });
+  if (source === "permit") {
+    if (trimWs(answers[0].other ?? "")) { ctx.emit({ type: "done", result: "failed", message: ASKED.noOwn }); return null; }
+    const lock = await tryWithFileLock(terminalLockPath(ctx, terminal.terminal), async () => {
+      if (permitShown(found, await hcReadScreen(terminal.terminal, ctx.env))?.id !== request) { changed(); return null; }
+      if (hcKeys(terminal.terminal, [String(answers[0].picks[0] + 1)], ctx.env)) ctx.emit({ type: "done", result: "sent" });
+      else ctx.emit({ type: "done", result: "failed", message: "herdr-core did not take the keys" });
+      return null;
+    });
+    if (!lock.acquired) ctx.emit({ type: "done", result: "busy", message: ASKED.busy });
     return null;
   }
   if (found.kind === "claude" || (ASKERS[found.kind] && source === "log-picker")) {
@@ -1199,11 +1144,7 @@ async function answerAction(ctx) {
   const second = await hcReadScreen(terminal.terminal, ctx.env);
   if (!second.ok) { changed(); return null; }
   const sq2 = detectScreenQuestion(second.text, found.kind);
-  if (source === "screen") {
-    if (!sq2 || sq2.toolUseId !== request) { changed(); return null; }
-  } else {
-    if (!sq2 || !logQ || !screenPickerMatchesLogQuestion(sq2, logQ)) { changed(); return null; }
-  }
+  if (!sq2 || !logQ || !screenPickerMatchesLogQuestion(sq2, logQ)) { changed(); return null; }
   const keys = [];
   const sends = [];
   const multiple = q.questions.length > 1 || q.questions[q.questions.length - 1]?.multi;
@@ -2332,4 +2273,4 @@ export function runAction(cmd, ctx) {
   }
 }
 
-export { parseAnswers, detectScreenApproval, detectScreenQuestion, screenBox, boxHasText, parsePicArg, decodePng };
+export { parseAnswers, detectScreenQuestion, boxHasText, parsePicArg, decodePng };

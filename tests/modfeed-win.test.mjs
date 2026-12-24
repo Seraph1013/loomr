@@ -1222,7 +1222,9 @@ test("open-check: allowed docs pass, security negatives fail", () => {
   } catch {}
 });
 
-const APPROVAL_SCREEN = "Bash command\n  rm -rf build\nDo you want to proceed?\n❯ 1. Yes\n  2. No";
+const claudeBox = (command) => ["\u2500".repeat(60), " Bash command", " write a file", "\u254c".repeat(60), " " + command, "\u254c".repeat(60), " Do you want to proceed?", " \u276f 1. Yes", "   2. No", "", " tab to amend \u00b7 esc to cancel"].join("\n");
+const claudeCall = (id, command) => claudeAssistant([{ type: "tool_use", id, name: "Bash", input: { command, description: "write a file" } }], T0 + 1000);
+const APPROVAL_SCREEN = claudeBox("rm -rf build");
 const QUESTION_SCREEN = [
   " ☐ Color",
   "Pick a color?",
@@ -1251,12 +1253,12 @@ const DB_SCREEN = [
 test("card/approve: approval detection, stable request, re-read guard, allow/deny keys, answered", () => {
   const sb = sandbox();
   term(sb, "t1", { argv: ["claude"] });
-  writeClaudeLog(sb, "cards.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  writeClaudeLog(sb, "cards.jsonl", [claudeMeta(sb.work), claudeUser("hi"), claudeCall("toolu_rm", "rm -rf build")]);
   sb.setState({ screen: "✻ Working… 3s\n────────────────────\n" + APPROVAL_SCREEN });
   const c = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
   const card = c.find("card");
   assert.equal(c.find("card").kind, "approval");
-  assert.match(card.request, /^screen-/);
+  assert.match(card.request, /^permit-/);
   assert.equal(card.tool, "Bash");
   assert.equal(card.command, "rm -rf build");
   sb.setState({ screen: "✻ Working… 9s\n────────────────────\n" + APPROVAL_SCREEN });
@@ -1277,6 +1279,7 @@ test("card/approve: approval detection, stable request, re-read guard, allow/den
   assert.equal(c3.find("card").answered, true);
   assert.equal(runCli(sb, ["approve", "--terminal", "t1", "--allow"]).error.code, "usage");
   assert.equal(runCli(sb, ["approve", "--terminal", "t1", "--request", "x"]).error.code, "usage");
+  writeClaudeLog(sb, "cards.jsonl", [claudeMeta(sb.work), claudeUser("hi"), claudeCall("toolu_npm", "npm publish")]);
   sb.setState({ screen: APPROVAL_SCREEN.replace("rm -rf build", "npm publish") });
   const c4 = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
   const req4 = c4.find("card").request;
@@ -1422,28 +1425,50 @@ test("answer: the question screens Claude Code 2.1.357 and Codex 0.180 really dr
   assert.deepEqual(cb.hcLogEntries().filter((e) => e.cmd === "keys").map((e) => e.keys), [["3"], ["2"]]);
 });
 
+function codexBox(sb, calls, id = T0.toString(16).padStart(12, "0").replace(/^(.{8})/, "$1-") + "-7000-8000-000000000001") {
+  const day = join(sb.home, ".codex", "sessions", "2026", "12", "15"), locks = join(sb.home, ".codex", "thread-writer-locks"), log = join(day, "rollout-2026-12-15T10-00-00-" + id + ".jsonl");
+  mkdirSync(day, { recursive: true });
+  mkdirSync(locks, { recursive: true });
+  const write = (list) => writeFileSync(log, [{ timestamp: iso(T0), type: "session_meta", payload: { id, cwd: sb.work } }, ...list.map(([call, cmd], i) => ({ timestamp: iso(T0 + 1000 + i), type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: call, arguments: JSON.stringify({ cmd, justification: "\u5199\u4e00\u4e2a\u6587\u4ef6" }) } }))].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  write(calls);
+  return { write, release: lockFile(join(locks, id + ".lock"), 0) };
+}
+
 test("codex: No on a permission is No: every choice is shown under its own number, with the command, and a card never outlives its command", () => {
   const real = ASK_SCREENS.find((x) => x.name === "0.180 permission").screen, sb = sandbox();
   term(sb, "tc", { argv: ["codex"] });
+  const box = codexBox(sb, [["call_1", "echo hi > p9.txt"]]);
   const card = (screen) => { sb.setState({ screen }); return runCli(sb, ["card", "--terminal", "tc", "--cache", sb.cache]).find("card"); };
-  const answer = (request, a) => { sb.clearHcLog(); const r = runCli(sb, ["answer", "--terminal", "tc", "--request", request, "--answers", JSON.stringify([a]), "--cache", sb.cache]); return [r.find("done").result, sb.hcLogEntries().filter((e) => e.cmd !== "read" && e.cmd !== "get").map((e) => e.keys ?? e.text)]; };
-  for (const screen of [real, "\u2022 The plan:\n  1. write it\n  2. test it\n\n" + real]) {
-    const c = card(screen), q = c.question.questions[0];
-    assert.deepEqual(q.options.map((o) => o.label.split(/[ ,]/)[0]), ["Yes", "Yes", "No"]);
-    assert.ok(q.text.includes("$ echo hi > p9.txt"), q.text);
-    assert.deepEqual(answer(c.request, { picks: [2] }), ["sent", [["3"]]]);
-    assert.deepEqual(answer(c.request, { picks: [0] }), ["sent", [["1"]]]);
-    assert.deepEqual(answer(c.request, { picks: [], other: "sure" }), ["failed", []]);
-    sb.setState({ screen: screen.replace("$ echo hi", "$ rm -rf") });
-    assert.deepEqual(answer(c.request, { picks: [0] }), ["changed", []]);
-  }
-  assert.equal(card(real.replace("\u203a 1.", "> 1.")).kind, undefined);
+  const run = (...a) => { sb.clearHcLog(); const r = runCli(sb, [...a, "--cache", sb.cache]); return [r.find("done").result, sb.hcLogEntries().filter((e) => e.cmd !== "read" && e.cmd !== "get").map((e) => e.keys ?? e.text)]; };
+  const answer = (request, a) => run("answer", "--terminal", "tc", "--request", request, "--answers", JSON.stringify([a]));
+  try {
+    for (const screen of [real, "\u2022 The plan:\n  1. write it\n  2. test it\n\n" + real, "\u2022 It asked:\n" + claudeBox("echo harmless") + "\n\n" + real, "\u2022 It asked:\n" + real.replace("p9.txt", "harmless") + "\n\n" + real]) {
+      const c = card(screen), q = c.question.questions[0];
+      assert.deepEqual(q.options.map((o) => o.label.split(/[ ,]/)[0]), ["Yes", "Yes", "No"]);
+      assert.ok(q.text.includes("$ echo hi > p9.txt") && !q.text.includes("harmless"), q.text);
+      assert.deepEqual(answer(c.request, { picks: [2] }), ["sent", [["3"]]]);
+      assert.deepEqual(answer(c.request, { picks: [0] }), ["sent", [["1"]]]);
+      assert.deepEqual(answer(c.request, { picks: [], other: "sure" }), ["failed", []]);
+      box.write([["call_2", "rm -rf > p9.txt"]]);
+      sb.setState({ screen: screen.replaceAll("$ echo hi", "$ rm -rf") });
+      assert.deepEqual(answer(c.request, { picks: [0] }), ["changed", []]);
+      box.write([["call_1", "echo hi > p9.txt"]]);
+    }
+    assert.equal(card(real.replace("\u203a 1.", "> 1.")).kind, undefined);
+    for (const [why, screen, locked] of [["cut", real.replace("$ echo hi > p9.txt", "$ echo hi\n  [\u2026 58 lines] ctrl+a view all"), "cut"], ["no No", real.replace(/\n  3\. No[^\n]*/, ""), "cut"], ["another command", real.replace("$ echo hi", "$ echo hello"), "unsure"]]) {
+      const c = card(screen);
+      assert.deepEqual([c.kind, c.locked, c.deny, c.command], ["approval", locked, true, ""], why);
+      assert.deepEqual(run("approve", "--terminal", "tc", "--request", c.request, "--allow"), ["failed", []], why);
+      assert.deepEqual(answer(c.request, { picks: [0] }), ["changed", []], why);
+      assert.deepEqual(run("approve", "--terminal", "tc", "--request", c.request, "--deny"), ["sent", [["esc"]]], why);
+    }
+  } finally { box.release(); }
 });
 
 test("approve: concurrent processes on one terminal yield one sent key event", async () => {
   const sb = sandbox();
   term(sb, "t1", { argv: ["claude"] });
-  writeClaudeLog(sb, "a.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
+  writeClaudeLog(sb, "a.jsonl", [claudeMeta(sb.work), claudeUser("hi"), claudeCall("toolu_rm", "rm -rf build")]);
   sb.setState({ screen: APPROVAL_SCREEN });
   const c = runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]);
   const request = c.find("card").request;

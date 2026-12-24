@@ -1,5 +1,5 @@
 import { sayRow, tr } from "../../core/i18n.js";
-import { sayAsked } from "../../core/asked.js";
+import { COMMAND_LINES, commandLines, sayAsked } from "../../core/asked.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, ImagePlus, MessagesSquare, Quote, RotateCw, SquarePen, X } from "./icons.jsx";
 import { Button, Dialog, Modal, ScrollArea, Select, cn } from "./ui.jsx";
@@ -412,18 +412,19 @@ function LeadCard(props) {
       <Match when={c()?.kind === "approval"}>
         <article data-lead-card="approval" data-request={request()} class="card animate-in fade-in-0 duration-200">
           {kick(tr("Approval"), c().tool && c().title !== c().tool ? c().tool : null)}
-          <h3 class="card-title">{c().title || (c().tool ? c().tool + tr(" wants to run") : tr("Approval needed"))}</h3>
+          <h3 class="card-title">{c().locked ? tr(c().title) : c().title || (c().tool ? c().tool + tr(" wants to run") : tr("Approval needed"))}</h3>
           <Show when={c().command}>
             <div class="code-box mt-2.5">
-              <pre data-lead-command class="max-h-40 min-w-0 overflow-auto rounded-[10px] bg-fill py-2 pr-10 pl-3 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-ink">{c().command}</pre>
+              <pre data-lead-command class="max-h-56 min-w-0 overflow-auto rounded-[10px] bg-fill py-2 pr-10 pl-3 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-ink">{c().command}</pre>
               <CopyButton what="command" text={() => c().command} />
             </div>
+            <Show when={commandLines(c().command) > COMMAND_LINES}><div data-lead-long class="mt-1.5 text-[12.5px] text-ink-3">{tr("{0} lines. Scroll to the end before you allow it.", c().command.split("\n").length)}</div></Show>
           </Show>
           <div class="mt-3 mb-1 flex min-w-0 flex-wrap items-center gap-2">
             <Show when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">{tr("Answer sent. Waiting for the agent.")}</span></Show>
             <div class="ml-auto flex shrink-0 items-center gap-2">
-              <button type="button" data-lead-deny class="btn-soft h-8! px-3.5! disabled:pointer-events-none disabled:opacity-45" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(false)}>{tr("Deny")}</button>
-              <button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(true)}>{orch.cardBusy ? tr("Sending…") : tr("Allow once")}</button>
+              <Show when={!c().locked || c().deny}><button type="button" data-lead-deny class="btn-soft h-8! px-3.5! disabled:pointer-events-none disabled:opacity-45" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(false)}>{tr("Deny")}</button></Show>
+              <Show when={!c().locked}><button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(true)}>{orch.cardBusy ? tr("Sending…") : tr("Allow once")}</button></Show>
             </div>
           </div>
           <Note />
@@ -459,7 +460,7 @@ function LeadCard(props) {
                   );
                 }}</For>
               </div>
-              <Show when={live() && !sent()}>
+              <Show when={live() && !sent() && qq().own !== false}>
                 <div class="reply mt-1!">
                   <input data-lead-other value={others()[at()] ?? ""} placeholder={tr("Or type your own answer")} aria-label={tr("Your own answer")} enterkeyhint={last() ? "send" : "next"} disabled={off()}
                     onInput={(e) => setOthers((o) => ({ ...o, [at()]: e.currentTarget.value }))} onKeyDown={enter} />

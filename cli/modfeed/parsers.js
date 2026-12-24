@@ -631,6 +631,7 @@ export function serializeQuestion(q) {
       text: x.text ?? "",
       multi: Boolean(x.multi),
       options: (x.options || []).map((o) => ({ label: o.label ?? "", detail: o.detail ?? "", recommended: Boolean(o.recommended) })),
+      ...(x.own === false ? { own: false } : {}),
     })),
   };
   if (Array.isArray(q.answers)) out.answers = q.answers;

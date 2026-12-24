@@ -560,6 +560,7 @@ export function createOrch(repo, terms) {
     if (out) { etags.delete(t); pull(t, true); setTimeout(() => pull(t, true), 900); }
     await readCard(t, true);
     if (out?.result === "changed" && !out.message && !untrack(card).card) note = tr("The screen changed. Answer in the terminal.");
+    else if (out?.result === "changed" && untrack(card).card && untrack(card).card.request !== c0.card.request) note = tr("It changed on screen. Here is what it shows now.");
     setCard(t, { note });
     return out;
   };

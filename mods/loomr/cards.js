@@ -7,7 +7,7 @@ import * as sidecar from "./sidecar.js";
 import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
-import { sayAsked } from "./core/asked.js";
+import { COMMAND_LINES, commandLines, sayAsked } from "./core/asked.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -131,6 +131,7 @@ export class Cards {
     const n = digit(e);
     if (c.kind === "approval") {
       if (c.answered) return false;
+      if (c.locked && (n === 1 || c.deny !== true)) return false;
       if (n === 1 || n === 2) { cx.spawn((cx) => this.approve(cx, address, n === 1)); return true; }
       return false;
     }
@@ -169,18 +170,20 @@ export class Cards {
     if (held(e.sending, Date.now()) || !e.card) return;
     if (elsewhere(address, this.onScreen)) return sayElsewhere();
     const mine = e.sending = Date.now(); e.note = null; cx.notify();
-    let note = null, changedNoMsg = false;
+    const was = e.card.request;
+    let note = null, changedNoMsg = false, changed = false;
     try {
       const r = await run(e.card);
       const done = r.lines.find((l) => l.type === "done");
       if (r.error) note = r.error.message;
       else if (done?.result === "sent") e.card = null;
       else if (sidecar.agentChanged(done)) note = sidecar.keysMayBeIn(done) ? done.message : tr(AGENT_CHANGED);
-      else if (done?.result === "changed") { changedNoMsg = !done?.message; note = sayAsked(done?.message, tr) || tr("It changed on screen. Here is what it shows now."); }
+      else if (done?.result === "changed") { changed = true; changedNoMsg = !done?.message; note = sayAsked(done?.message, tr) || tr("It changed on screen. Here is what it shows now."); }
       else note = sayAsked(done?.message, tr) || tr("The keys did not go out.");
     } finally { if (e.sending === mine) e.sending = 0; }
     await this.poll(cx, address, true, true);
     if (changedNoMsg && !e.card) note = tr("The screen changed. Answer in the terminal.");
+    else if (changed && e.card && e.card.request !== was) note = tr("It changed on screen. Here is what it shows now.");
     e.note = note;
     cx.notify();
   }
@@ -224,10 +227,21 @@ export class Cards {
           .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     }
 
+    if (c.kind === "approval" && c.locked) {
+      return box.child(head(tr("The agent waits in the terminal")))
+        .child(div().id(`${id}-locked`).text_size(12.5).text_color(t.foreground).child(tr(c.title)))
+        .child(h_flex().gap(8).items_center()
+          .child(button("terminal", tr("Answer in terminal"), true, toTerminal))
+          .when(c.deny === true, (el) => el.child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), held(e.sending, Date.now()) || c.answered === true)))
+          .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))))
+        .child(tail());
+    }
+
     if (c.kind === "approval") {
       box.child(head(c.title || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
-      if (c.command) box.child(div().id(`${id}-command`).max_h(140).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
+      if (c.command) box.child(div().id(`${id}-command`).max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
         .text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(c.command));
+      if (commandLines(c.command) > COMMAND_LINES) box.child(div().id(`${id}-long`).text_size(12).text_color(t.muted).child(tr("{0} lines. Scroll to the end before you allow it.", c.command.split("\n").length)));
       const off = held(e.sending, Date.now()) || c.answered === true;
       box.child(h_flex().gap(8).items_center()
         .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), true, (cx) => this.approve(cx, address, true), off))
@@ -267,7 +281,7 @@ export class Cards {
       const input = this.others[qi];
       if (this.address !== address) { this.others.forEach((b, k) => b.set_value(e.others.get(k) ?? "")); this.address = address; }
       const keep = (_ev, cx) => cx.stop_propagation();
-      if (input) sec.child(h_flex().id(`${id}-q${qi}-other`).px(10).py(7).gap(10).items_center().rounded(8)
+      if (input && qq.own !== false) sec.child(h_flex().id(`${id}-q${qi}-other`).px(10).py(7).gap(10).items_center().rounded(8)
         .bg(own ? t.selected : t.background).border(1).border_color(own ? t.accent : t.border)
         .on_mouse_down("left", keep).on_key_down(keep)
         .child(div().size(14).flex_none().rounded(qq.multi ? 3 : 7).border(1).border_color(own ? t.accent : t.muted).bg(own ? t.accent : t.background))
