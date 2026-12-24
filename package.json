@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "mkdir -p bin && cd bin && bun build --compile --minify --bytecode ../cli/main.js --outfile feed && rm -f .*.bun-build",
+    "build:modfeed": "bun build --compile --minify --bytecode --windows-hide-console cli/modfeed.js --outfile bin/flockbook-modfeed.exe",
     "test": "bun test",
     "bench": "bun scripts/bench.js",
     "e2e": "bun scripts/e2e.js",

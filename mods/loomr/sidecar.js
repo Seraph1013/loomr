@@ -47,7 +47,8 @@ export async function hasCommand(name) {
 export const forgetCommands = () => { known = null; };
 
 const local = (terminal) => ({ terminal, home: home(), exec: ([cmd, ...args]) => (cmd === "hc" ? hc(args) : exec(cmd, args, { timeout: 5000 })) });
-const recover = (terminal) => recoverAgyLog({ ...local(terminal), read: () => readTextFile(cachePath()), write: (text, was) => writeTextFile(cachePath(), text, was), clock: Date.now });
+const onWindows = () => window()?.platform === "windows";
+const recover = async (terminal) => !onWindows() && recoverAgyLog({ ...local(terminal), read: () => readTextFile(cachePath()), write: (text, was) => writeTextFile(cachePath(), text, was), clock: Date.now });
 async function entryOf(terminal) { try { return JSON.parse(await readTextFile(cachePath())).entries?.[bare(terminal)] ?? null; } catch { return null; } }
 async function unplaced(terminal) { const e = await entryOf(terminal); return e?.kind === "agy" && !e.path; }
 async function read(terminal, ask, lost) {

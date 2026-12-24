@@ -566,7 +566,9 @@ export function installAgent(path, bin, agent, { dryRun = false } = {}) {
 const PI_MARK = "// loomr-guard: managed by Loomr.";
 export const piExtension = (bin) => PI_MARK + String.raw` "loomr guard install" overwrites this file, "loomr guard uninstall" removes it.
 import { spawn } from "node:child_process";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const LOOMR = ${bin.startsWith("$HOME/") ? "(process.env.HOME || homedir()) + " + JSON.stringify(bin.slice(5)) : JSON.stringify(bin)};
@@ -589,7 +591,24 @@ function guard(args: string[], input: object, timeout: number): Promise<Result> 
 }
 const session = (ctx: ExtensionContext) => ({ session_id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd });
 
+// Windows cannot tell from outside which session file a Pi process writes, so the process says it itself. The chat helper reads this.
+function saySession(pi: ExtensionAPI) {
+  const dir = join((process.env.PI_CODING_AGENT_DIR || "~/.pi/agent").replace(/^~(?=[\\/]|$)/, () => homedir()), "loomr-sessions"), own = join(dir, process.pid + ".json");
+  const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch (e) { return (e as { code?: string }).code === "ESRCH"; } };
+  try { for (const name of readdirSync(dir)) if (/^\d+\.json$/.test(name) && gone(Number.parseInt(name, 10))) rmSync(join(dir, name), { force: true }); } catch {}
+  pi.on("session_start", (_event, ctx) => {
+    const file = ctx.sessionManager.getSessionFile();
+    try {
+      if (!file) return rmSync(own, { force: true });
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(own, JSON.stringify({ pid: process.pid, file, at: Date.now() }));
+    } catch {}
+  });
+  pi.on("session_shutdown", (event) => { if (event.reason === "quit") try { rmSync(own, { force: true }); } catch {} });
+}
+
 export default function (pi: ExtensionAPI) {
+  if (process.platform === "win32") saySession(pi);
   let continued = false; // the Stop guard already sent this run on once
   let reload: "compact" | "clear" | null = null; // the context was lost: the next run loads a new brief
   let brief = "";
