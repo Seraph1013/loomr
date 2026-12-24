@@ -15,4 +15,4 @@ export function narrow(models, typed, most) {
   return { shown: hits.slice(0, most), rest: Math.max(0, hits.length - most) };
 }
 export const BOXED_WORKERS = ["claude", "agy"];
-export const ENGINE_NAMES = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", pi: "Pi" };
+export const ENGINE_NAMES = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", pi: "Pi", droid: "Droid" };

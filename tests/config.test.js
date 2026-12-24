@@ -140,7 +140,7 @@ test("the four setups in each README are valid config files that run as written"
 });
 
 test("effort: each agent's levels and flag, refused off its agent, null the agent's own default", () => {
-  expect(EFFORT_LEVELS).toEqual({ claude: ["low", "medium", "high", "max"], agy: ["none", "low", "medium", "high", "xhigh", "max"], pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], codex: ["low", "medium", "high", "xhigh"] });
+  expect(EFFORT_LEVELS).toEqual({ claude: ["low", "medium", "high", "max"], agy: ["none", "low", "medium", "high", "xhigh", "max"], pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], codex: ["low", "medium", "high", "xhigh"], ...(process.platform === "win32" ? { droid: ["low", "medium", "high", "xhigh", "max"] } : {}) });
   expect([effortArgs("claude", "high"), effortArgs("agy", "none"), effortArgs("pi", "minimal"), effortArgs("codex", "xhigh"), effortArgs("claude", null), effortArgs("codex", "")])
     .toEqual([["--effort", "high"], ["--effort", "none"], ["--thinking", "minimal"], ["-c", "model_reasoning_effort=xhigh"], [], []]);
   for (const [agent, levels] of Object.entries(EFFORT_LEVELS)) for (const e of [...levels, null, ""]) expect([agent, e, effortProblem(agent, e)]).toEqual([agent, e, null]);

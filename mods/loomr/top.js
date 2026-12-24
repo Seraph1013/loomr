@@ -19,6 +19,7 @@ const KEY_CMD = "loomr.command";
 export function statusMark(status, t) {
   if (status === "working") return svg(icon("spinner")).size(13).flex_none().text_color(t.working).spin(SPIN_MS);
   if (status === "done") return svg(icon("check")).size(13).flex_none().text_color(t.done);
+  if (status === "failed") return div().size(13).flex_none().rounded(7).bg(t.blocked).flex().items_center().justify_center().child(svg(icon("close")).size(9).text_color(t.background));
   if (status === "blocked") return div().size(9).m(2).flex_none().rounded(5).bg(t.blocked);
   return div().size(12).m(0.5).flex_none().rounded(6).border(1.3).border_color(t.dim);
 }

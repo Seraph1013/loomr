@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homeOf } from "./db.js";
-import { AGENT_HOOKS, HOOK_MATCHER, agentHookFiles, homeBin, isOurs, loomrExe, piExtension } from "./guard.js";
+import { AGENT_HOOKS, HOOK_MATCHER, agentHookFiles, homeBin, hookCommand, isOurs, loomrExe, piExtension } from "./guard.js";
 
 const AGAIN = ". Run loomr guard install, then start the lead again", PROBE = "loomr observe ok GUARD-CHECK", LIMIT_MS = 15_000;
 const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
@@ -43,9 +43,14 @@ const FINDERS = {
     return existsSync(exe) ? { argv: [exe, "guard", "--agent", "pi"], hook: { timeout: 5 } } : { why: exe + " is missing" };
   },
 };
+FINDERS.droid = ({ env, home }) => {
+  const org = json(join(home, ".factory", "org-managed-settings.cache.json"))?.managedSettings, exe = loomrExe(home);
+  if (org?.general?.allowManagedHooksOnly === true || org?.hooks?.hooksDisabled === true) return { why: "your Factory organization lets droid run its own hooks only, so the loomr guard would not run" };
+  return existsSync(exe) ? { hook: { command: hookCommand(exe, "guard --agent droid") } } : { why: exe + " is missing" };
+};
 const input = (agent, session, cwd) => JSON.stringify(agent === "agy"
   ? { toolCall: { name: "run_command", args: { CommandLine: PROBE, Cwd: cwd } }, conversationId: session, rootConversationId: session, cwd }
-  : { session_id: session, cwd, hook_event_name: "PreToolUse", tool_name: { claude: "PowerShell", codex: "Bash", pi: "bash" }[agent], tool_input: { command: PROBE } });
+  : { session_id: session, cwd, hook_event_name: "PreToolUse", tool_name: { claude: "PowerShell", codex: "Bash", pi: "bash", droid: "Execute" }[agent], tool_input: { command: PROBE } });
 const denied = (agent, code, out) => { if (agent !== "agy") return code === 2; try { return JSON.parse(out).decision === "deny"; } catch { return false; } };
 
 export async function leadGuardProblem({ agent, guard, cwd, env }) {

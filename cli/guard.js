@@ -116,7 +116,7 @@ function programAt(words, from = 0) {
   return cut < 0 ? at : programAt(words, cut + 1);
 }
 
-const WINDOWS_SHELL = /^(?:PowerShell|Monitor)$/;
+const WINDOWS_SHELL = /^(?:PowerShell|Monitor|Execute)$/;
 const wordsOf = (command, dialect) => (WIN ? leadingWords(command, dialect) : shellCommands(command));
 export function bareHcSend(command, dialect = "sh") {
   for (const words of wordsOf(command, dialect)) {
@@ -197,7 +197,7 @@ export function brainBulkCopy(command, { cwd, home }) {
 function shellCall(input, agent = null) {
   const call = input?.toolCall, tool = call?.name ?? input?.tool_name, ti = call?.args ?? input?.tool_input;
   const command = tool === "run_command" ? ti?.CommandLine : tool === "Bash" || tool === "bash" || (WIN && WINDOWS_SHELL.test(tool)) ? ti?.command : null;
-  const dialect = tool === "run_command" || tool === "PowerShell" || agent === "codex" ? "ps" : "sh";
+  const dialect = tool === "run_command" || tool === "PowerShell" || tool === "Execute" || agent === "codex" ? "ps" : "sh";
   return typeof command === "string" ? { command, cwd: ti.Cwd || input.cwd, dialect } : null;
 }
 
@@ -207,9 +207,10 @@ const shellTargets = (command) => [...(WIN ? [] : bashTargets(command)), ...(com
 function targets(tool, ti) {
   const str = (x) => (typeof x === "string" && x ? [x] : []);
   switch (tool) {
-    case "Edit": case "Write": case "MultiEdit": return str(ti.file_path);
+    case "Edit": case "Write": case "MultiEdit": case "Create": return str(ti.file_path);
     case "NotebookEdit": return str(ti.notebook_path);
     case "edit_file": case "write_file": return str(ti.Path);
+    case "ApplyPatch": return str(ti.input ?? ti.patch).flatMap(patchTargets);
     case "apply_patch": return str(ti.command).flatMap(patchTargets);
     case "Bash": return str(ti.command).flatMap(shellTargets);
     case "run_command": return str(ti.CommandLine).flatMap(shellTargets);
@@ -261,7 +262,7 @@ export function envelopeVerdict(text, env = {}) {
   if (!env.HC_TERMINAL_ID || !/\bhc\b[\s\S]*\bsend\b/.test(text)) return null;
   let input;
   try { input = JSON.parse(text); } catch { return null; }
-  const shell = ["Bash", "bash", ...(WIN ? ["PowerShell", "Monitor"] : [])].includes(input?.tool_name) ? shellCall(input) : null;
+  const shell = ["Bash", "bash", ...(WIN ? ["PowerShell", "Monitor", "Execute"] : [])].includes(input?.tool_name) ? shellCall(input) : null;
   return shell && bareHcSend(shell.command, shell.dialect) ? ENVELOPE_REASON : null;
 }
 

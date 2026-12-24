@@ -6,13 +6,15 @@ import { isObj } from "../core/view.js";
 import { BOT_ID_RE, REPO_RE as BOT_REPO_RE } from "../core/bot-contract.js";
 import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { homeOf } from "./db.js";
-import { VENDORS, modelOwner } from "../core/models.js";
+import { BOXED_WORKERS, VENDORS, modelOwner } from "../core/models.js";
 
 export const ROLES = {
-  lead: { order: ["agy", "claude", "codex", "pi"], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },
+  lead: { order: ["agy", "claude", "codex", "pi", ...(process.platform === "win32" ? ["droid"] : [])], agentEnv: ["LOOMR_LEAD_AGENT", "LOOMR_ORCH_AGENT"], modelEnv: ["LOOMR_LEAD_MODEL"] },
   worker: { order: ["claude", "codex", "agy", "pi"], agentEnv: ["LOOMR_WORKER_AGENT"], modelEnv: ["LOOMR_WORKER_MODEL"] },
 };
-const AGENTS = ROLES.lead.order;
+const LEADS = ROLES.lead.order, WORKERS = LEADS.filter((a) => ROLES.worker.order.includes(a)), agentsOf = (role) => (role === "worker" ? WORKERS : LEADS);
+export const LEAD_ONLY = "droid runs as a Lead only: Loomr cannot confine it as a worker";
+const oneOfAgents = (list, a) => list.join("|") + (a === "droid" && !list.includes(a) ? " (" + LEAD_ONLY + ")" : "");
 const FIELDS_OF = { lead: ["agent", "model", "effort"], worker: ["agent", "model", "effort"], decision: ["provider", "light_model", "heavy_model"] };
 export const CONFIG_KEYS = Object.entries(FIELDS_OF).flatMap(([role, fields]) => fields.map((f) => role + "." + f));
 const blank = (v) => v === null || v === undefined || (typeof v === "string" && !v.trim());
@@ -23,6 +25,7 @@ export const EFFORT_LEVELS = {
   agy: ["none", "low", "medium", "high", "xhigh", "max"],
   pi: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh"],
+  ...(process.platform === "win32" ? { droid: ["low", "medium", "high", "xhigh", "max"] } : {}),
 };
 const EFFORT_FLAG = {
   claude: (e) => ["--effort", e],
@@ -53,7 +56,7 @@ export function readConfig(path) {
   for (const role of Object.keys(ROLES)) {
     const r = data[role] ?? {};
     if (!isObj(r)) bad(`config ${path}: ${role} must be an object like {"agent": "claude", "model": "opus"}`);
-    if (r.agent && !AGENTS.includes(r.agent)) bad(`config ${path}: ${role}.agent must be ${AGENTS.join("|")}`);
+    if (r.agent && !agentsOf(role).includes(r.agent)) bad(`config ${path}: ${role}.agent must be ${oneOfAgents(agentsOf(role), r.agent)}`);
     if (r.model && typeof r.model !== "string") bad(`config ${path}: ${role}.model must be a string`);
     const effort = effortProblem(r.agent || null, r.effort || null);
     if (effort) bad(`config ${path}: ${role}.${effort}`);
@@ -124,7 +127,7 @@ export function workerProfiles(data, no = bad) {
     if (seen.has(name.toLowerCase())) no(`workers.${name}: the name is taken twice (names ignore case)`);
     seen.add(name.toLowerCase());
     const at = "workers." + name, text = (k) => { if (blank(w[k])) return null; if (typeof w[k] !== "string") no(`${at}.${k} must be a string`); return w[k].trim(); };
-    if (!AGENTS.includes(w.agent)) no(`${at}.agent must be ${AGENTS.join("|")}, got ${JSON.stringify(w.agent ?? null)}`);
+    if (!WORKERS.includes(w.agent)) no(`${at}.agent must be ${oneOfAgents(WORKERS, w.agent)}, got ${JSON.stringify(w.agent ?? null)}`);
     const model = text("model"), effort = text("effort"), when = text("when");
     const mismatch = modelMismatch(w.agent, model);
     if (mismatch) no(`${at}: ${mismatch.split(" — ")[0]}`);
@@ -142,7 +145,7 @@ export function resolveWorkerProfile(name, { env, config = null }) {
   return hit;
 }
 
-export const onPath = (env, names = AGENTS) => names.filter((a) => Bun.which(a, { PATH: env.PATH ?? "" }));
+export const onPath = (env, names = LEADS) => names.filter((a) => Bun.which(a, { PATH: env.PATH ?? "" }));
 
 export function resolveAgent(role, { flags = {}, env, config = null }) {
   const { order, agentEnv, modelEnv } = ROLES[role], path = configPath(env);
@@ -189,7 +192,7 @@ export function autoSettings(data, path = "file", no = (m) => bad(`config ${path
     if (!Array.isArray(list) || !list.length) no(`auto.${key} must be a non-empty array like ["claude:opus", "agy"]`);
     return list.map((x) => {
       const { agent, model, effort } = parseEntry(x);
-      if (!AGENTS.includes(agent)) no(`auto.${key}: the agent must be ${AGENTS.join("|")}, got ${JSON.stringify(x)}`);
+      if (!WORKERS.includes(agent)) no(`auto.${key}: the agent must be ${oneOfAgents(WORKERS, agent)}, got ${JSON.stringify(x)}`);
       if (model && typeof model !== "string") no(`auto.${key}: the model must be a string, got ${JSON.stringify(x)}`);
       if (agent === "claude" && !model) no(`auto.${key}: claude needs a model, e.g. "claude:opus"`);
       const mismatch = modelMismatch(agent, model);
@@ -209,7 +212,7 @@ function autoView(config, path) {
 
 export function configView(env) {
   const path = configPath(env), config = readConfig(path);
-  const roles = Object.keys(ROLES).map((role) => { const r = resolveAgent(role, { env, config }); return [role, { ...r, problem: AGENTS.includes(r.agent) ? modelMismatch(r.agent, r.model) : `unknown agent "${r.agent}": pick ${AGENTS.join("|")}` }]; });
+  const roles = Object.keys(ROLES).map((role) => { const r = resolveAgent(role, { env, config }); return [role, { ...r, problem: agentsOf(role).includes(r.agent) ? modelMismatch(r.agent, r.model) : `unknown agent "${r.agent}": pick ${oneOfAgents(agentsOf(role), r.agent)}` }]; });
   const view = Object.fromEntries(roles);
   return { ...view, workers: workerProfiles(config), decision: decisionView(env, config, path, view.worker.agent), auto: autoView(config, path), path, installed: onPath(env) };
 }
@@ -233,7 +236,7 @@ export function formatConfig(view) {
 export function setConfig(env, key, value) {
   if (!CONFIG_KEYS.includes(key)) bad("config set takes " + CONFIG_KEYS.join(", ") + ", not " + key);
   const [role, field] = key.split(".");
-  if (field === "agent" && value && !AGENTS.includes(value)) bad(`${key} must be ${AGENTS.join("|")}`);
+  if (field === "agent" && value && !agentsOf(role).includes(value)) bad(`${key} must be ${oneOfAgents(agentsOf(role), value)}`);
   if (field === "provider" && value && !PROVIDER_NAMES.includes(value)) bad(`${key} must be ${PROVIDER_NAMES.join("|")}, or "" to turn the decision model off`);
   const path = configPath(env), data = readConfig(path), old = isObj(data[role]) ? data[role] : {}, next = { ...old, [field]: value };
   if (!value) delete next[field];
@@ -275,7 +278,7 @@ export function readWebConfig(env) {
   const role = (r) => ({ agent: data[r]?.agent || null, model: data[r]?.model || null, effort: data[r]?.effort || null });
   let auto, autoProblem = null;
   try { auto = autoSettings(data, path); } catch (e) { auto = autoSettings({}, path); autoProblem = e.message; }
-  return { path, agents: AGENTS, installed: onPath(env), efforts: EFFORT_LEVELS, lead: role("lead"), worker: role("worker"), workers: workerProfiles(data), auto, autoProblem, defaults: AUTO_DEFAULTS,
+  return { path, agents: LEADS, ...(process.platform === "win32" ? { boxed: BOXED_WORKERS, workerNow: resolveAgent("worker", { env, config: data }).agent } : {}), installed: onPath(env), efforts: EFFORT_LEVELS, lead: role("lead"), worker: role("worker"), workers: workerProfiles(data), auto, autoProblem, defaults: AUTO_DEFAULTS,
     decision: decisionWebView(env, data, path), decisionProviders: DECISION_PROVIDERS, apiFormats: API_FORMATS };
 }
 
@@ -316,7 +319,7 @@ export function saveWebConfig(env, input) {
     if (!isObj(r)) bad(`${role} must be an object like {"agent": "claude", "model": "opus", "effort": "high"}`);
     onlyKeys(r, ROLE_FIELDS, role);
     const agent = blank(r.agent) ? null : r.agent, model = blank(r.model) ? null : r.model, effort = blank(r.effort) ? null : r.effort;
-    if (agent !== null && !AGENTS.includes(agent)) bad(`${role}.agent must be ${AGENTS.join("|")}, got ${JSON.stringify(agent)}`);
+    if (agent !== null && !agentsOf(role).includes(agent)) bad(`${role}.agent must be ${oneOfAgents(agentsOf(role), agent)}, got ${JSON.stringify(agent)}`);
     if (model !== null && typeof model !== "string") bad(`${role}.model must be a string`);
     const mismatch = modelMismatch(agent, model?.trim());
     if (mismatch) bad(`${role}: ${mismatch.split(" — ")[0]}`);
@@ -386,9 +389,26 @@ async function runCli(argv, { env, timeoutMs }) {
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, stdout, stderr };
 }
+const factoryFile = (env, name) => (homeOf(env) ?? "") + "/.factory/" + name;
+export function droidModels(help, env, read = (f) => readFileSync(f, "utf8")) {
+  const json = (name) => { try { return JSON.parse(read(factoryFile(env, name)).replace(/^\ufeff/, "")); } catch { return {}; } };
+  const own = json("settings.json").customModels, policy = json("org-managed-settings.cache.json").managedSettings?.modelPolicy ?? {}, blocked = new Set(policy.blockedModelIds ?? []);
+  const listed = [...(String(help).split(/^Available Models:\s*$/m)[1] ?? "").matchAll(/^ {2}(\S+) {2,}\S/gm)].map((m) => m[1]);
+  const custom = policy.allowCustomModels === false || !Array.isArray(own) ? [] : own.map((m) => m?.id).filter((id) => typeof id === "string" && id);
+  return [...new Set([...custom, ...listed])].filter((id) => !blocked.has(id));
+}
+export async function droidModelProblem(model, { env, exec = runCli } = {}) {
+  if (!model) return null;
+  let r = null;
+  try { r = await exec(["droid", "exec", "--help"], { env, timeoutMs: 15_000 }); } catch {}
+  const models = r?.code === 0 ? droidModels(r.stdout, env) : [];
+  if (!models.length) return "droid did not list its models, so nothing can tell whether it would run \"" + model + "\"";
+  return models.includes(model) ? null : "droid does not list the model \"" + model + "\", and would run another one without saying so";
+}
+
 export async function discoverModels({ env = process.env, exec = runCli, timeoutMs = DISCOVER_TIMEOUT_MS, read = (f) => readFileSync(f, "utf8"), now = () => new Date() } = {}) {
   const installed = new Set(onPath(env));
-  const listed = async (agent, argv) => {
+  const listed = async (agent, argv, parse = parseModelList) => {
     const cmd = argv.join(" ");
     if (!installed.has(agent)) return { models: [], source: agent + " is not on PATH" };
     let timer;
@@ -397,15 +417,16 @@ export async function discoverModels({ env = process.env, exec = runCli, timeout
       const r = await Promise.race([Promise.resolve().then(() => exec(argv, { env, timeoutMs })), late]);
       if (r.code === null) return { models: [], source: cmd + " timed out after " + timeoutMs + "ms" };
       if (r.code !== 0) return { models: [], source: cmd + " exited " + r.code };
-      const models = parseModelList(r.stdout);
+      const models = parse(r.stdout);
       return { models, source: models.length ? cmd : cmd + " listed no model" };
     } catch (e) { return { models: [], source: cmd + " failed: " + String(e?.message ?? e).slice(0, 120) }; }
     finally { clearTimeout(timer); }
   };
-  const [agy, pi] = await Promise.all([listed("agy", ["agy", "models"]), listed("pi", ["pi", "--list-models"])]);
+  const droidOn = LEADS.includes("droid");
+  const [agy, pi, droid] = await Promise.all([listed("agy", ["agy", "models"]), listed("pi", ["pi", "--list-models"]), droidOn ? listed("droid", ["droid", "exec", "--help"], (out) => droidModels(out, env, read)) : null]);
   const codex = codexModels(env, read), claude = { models: CLAUDE_MODELS, source: "claude aliases" };
-  return { ok: true, models: { claude: claude.models, agy: agy.models, codex: codex.models, pi: pi.models },
-    sources: { claude: claude.source, agy: agy.source, codex: codex.source, pi: pi.source }, efforts: EFFORT_LEVELS, fetchedAt: now().toISOString() };
+  return { ok: true, models: { claude: claude.models, agy: agy.models, codex: codex.models, pi: pi.models, ...(droid ? { droid: droid.models } : {}) },
+    sources: { claude: claude.source, agy: agy.source, codex: codex.source, pi: pi.source, ...(droid ? { droid: droid.source } : {}) }, efforts: EFFORT_LEVELS, fetchedAt: now().toISOString() };
 }
 
 const sample = (agent) => ({ agent, model: agent === "claude" ? CLAUDE_MODELS[0] : null, effort: null });
@@ -414,7 +435,7 @@ export function configSchema({ env, models = null } = {}) {
   const vendors = Object.entries(VENDORS).map(([a, v]) => a + " takes " + v.pick).join(", ");
   const entryForms = '"agent", "agent:model", "agent:model:effort", "agent::effort", or {"agent", "model", "effort"}';
   const role = (name) => ({
-    shape: { agent: AGENTS, model: "string", effort: "one of the agent's efforts" },
+    shape: { agent: agentsOf(name), model: "string", effort: "one of the agent's efforts" },
     rules: [
       "each field null or left out is unset: " + (name === "lead" ? "the first agent CLI on PATH in the order " + ROLES.lead.order.join(", ") : "the first agent CLI on PATH in the order " + ROLES.worker.order.join(", ")) + ", the agent's own model and effort",
       "a flag (--agent, --model, --effort) or " + [...ROLES[name].agentEnv, ...ROLES[name].modelEnv].join(", ") + " still wins over the file",
@@ -430,7 +451,7 @@ export function configSchema({ env, models = null } = {}) {
     lead: role("lead"),
     worker: role("worker"),
     workers: {
-      shape: [Object.fromEntries(PROFILE_FIELDS.map((k) => [k, k === "agent" ? AGENTS : k === "name" ? WORKER_NAME.source : k === "when" ? "string, at most " + WHEN_MAX + " characters" : k === "effort" ? "one of the agent's efforts" : "string"]))],
+      shape: [Object.fromEntries(PROFILE_FIELDS.map((k) => [k, k === "agent" ? WORKERS : k === "name" ? WORKER_NAME.source : k === "when" ? "string, at most " + WHEN_MAX + " characters" : k === "effort" ? "one of the agent's efforts" : "string"]))],
       rules: ["the whole roster: send every profile to keep, [] removes them all", "name: unique whatever its case; a launch picks one with --worker <name>", "agent required; model and effort follow the worker's rules (claude needs a model)"],
       example: [PROFILE_SAMPLE],
     },
@@ -465,7 +486,7 @@ export function configSchema({ env, models = null } = {}) {
     path, apply: "loomr config apply < patch.json, or --file <path>",
     applyRules: ["a JSON object with any of " + WEB_KEYS.join(", ") + "; each section sent replaces that section whole, one left out stays as it is",
       "every key is checked first: one refusal exits 2 naming it, and the file stays byte for byte as it was", "keys the file holds that no section shows (decision.api_key, newer ones) are kept"],
-    agents: AGENTS, installed: onPath(env), efforts: EFFORT_LEVELS, providers, apiFormats: API_FORMATS, sections,
+    agents: LEADS, installed: onPath(env), efforts: EFFORT_LEVELS, providers, apiFormats: API_FORMATS, sections,
     example: { lead: sections.lead.example, worker: sections.worker.example }, current, status, problem, models: models?.models ?? null,
   };
 }

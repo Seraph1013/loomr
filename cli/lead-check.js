@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { statSync } from "node:fs";
-import { onPath, resolveAgent } from "./config.js";
+import { droidModelProblem, onPath, resolveAgent } from "./config.js";
 import { modelOwner } from "../core/models.js";
 import { otherOrchs } from "./orch.js";
 import { setRole } from "./guard.js";
@@ -11,6 +11,7 @@ export async function leadCheck({ flags, cwd, env, file, isLive, guardCheck = nu
   const installed = onPath(env).includes(agent), owner = modelOwner(agent, model);
   if (!installed) add("engine", { agent });
   if (owner) add("model", { agent, model, owner });
+  if (installed && agent === "droid" && await droidModelProblem(model, { env })) add("unlisted", { agent, model });
   const repo = basename(cwd), others = otherOrchs(file, { repo, env }), up = others.length ? new Set(await isLive(others)) : new Set();
   const live = others.filter((o) => up.has(o.terminal)).map((o) => o.terminal);
   if (live.length) add("live", { terminals: live });

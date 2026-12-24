@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { Exit } from "./ledger.js";
 import { hookCommand, HOOK_MATCHER, loomrExe, setRole } from "./guard.js";
 import { isOrchestrator, nameTerminal, terminalMarkers } from "./registry.js";
 import { effortArgs } from "./config.js";
 import { homeOf } from "./db.js";
+import { programOf } from "./box.js";
 
 export const DENIED = "Edit,Write,NotebookEdit";
 export const AGY_SETTINGS = JSON.stringify({ permissions: { deny: ["write_file(*)"] } });
@@ -13,12 +14,18 @@ const continued = (resume, byId = "--resume") => (resume === true ? ["--continue
 const WIN = process.platform === "win32";
 export const LEAD_FLAG = "LOOMR_LEAD_GUARD", HELD_S = 86_400;
 export const leadSettings = (home) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: HOOK_MATCHER, hooks: [{ type: "command", command: "cmd.exe", args: ["/d", "/s", "/c", hookCommand(loomrExe(home), "guard") + " || exit 2"], timeout: HELD_S }] }] } });
+export function droidSettings({ file, home, model, effort, guard }) {
+  const hook = { type: "command", command: 'cmd.exe /d /s /c "' + hookCommand(loomrExe(home), "guard --agent droid") + ' || exit 2"', timeout: HELD_S };
+  const value = { ...(guard ? { hooks: { hooksDisabled: false, PreToolUse: [{ matcher: "", hooks: [hook] }] } } : {}), ...(model || effort ? { sessionDefaultSettings: { ...(model ? { model } : {}), ...(effort ? { reasoningEffort: effort } : {}) } } : {}) };
+  return { path: join(dirname(file), "lead-settings", (guard?.session ?? "pid-" + process.pid).replace(/[^\w.-]/g, "_") + ".json"), text: JSON.stringify(value, null, 2) + "\n" };
+}
 export const residualRisk = (agent) => (agent === "codex" || agent === "agy" ? "note: the guard was checked just now and works. If loomr.exe is removed, hangs or crashes while this lead runs, " + agent + " lets its edits through and says nothing; loomr cannot close that here.\n" : "");
 export const ORCH_AGENTS = {
   claude: ({ model, effort, prompt, session, resume, held }) => ["claude", "--disallowedTools", DENIED, ...(model ? ["--model", model] : []), ...effortArgs("claude", effort), ...(session ? ["--session-id", session] : []), ...continued(resume), ...(held ? ["--settings", held] : []), "--append-system-prompt", prompt],
   agy: ({ model, effort, prompt, resume }) => ["agy", "--settings", AGY_SETTINGS, ...(model ? ["--model", model] : []), ...effortArgs("agy", effort), ...(resume ? continued(resume) : ["-i", prompt])],
   codex: ({ model, effort, prompt, role, resume }) => ["codex", ...(resume ? ["resume", resume === true ? "--last" : resume] : []), "--no-daemon", "-c", "developer_instructions=" + JSON.stringify(role), ...(model ? ["-m", model] : []), ...effortArgs("codex", effort), ...(resume ? [] : [prompt])],
   pi: ({ model, effort, prompt, session, resume }) => ["pi", "--exclude-tools", "edit,write", ...(model ? ["--model", model] : []), ...effortArgs("pi", effort), ...(session ? ["--session-id", session] : []), ...continued(resume, "--session"), "--append-system-prompt", prompt],
+  droid: ({ prompt, resume, droid }) => ["droid", ...(droid ? ["--settings", droid.path] : []), ...(resume === true ? ["--resume", "--last"] : resume ? ["--resume", resume] : []), "--append-system-prompt", prompt],
 };
 
 export function guardKey(agent, env, uuid = () => crypto.randomUUID(), resume = null) {
@@ -32,10 +39,10 @@ export function codexInstructions(env) {
   try { const own = Bun.TOML.parse(readFileSync((env.CODEX_HOME || homeOf(env) + "/.codex") + "/config.toml", "utf8")).developer_instructions; return typeof own === "string" ? own.trim() : ""; } catch { return ""; }
 }
 
-export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null, guarded = true, held = null }) {
+export function orchPlan({ agent = "agy", model = null, effort = null, repo, cwd, brief, guard = null, name = null, instructions = "", resume = null, guarded = true, held = null, droid = null }) {
   const role = ORCH_ROLE(repo, guarded), prompt = resume ? role : role + "\n\n" + brief.trim();
-  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, effort, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null, resume, held: guard ? held : null });
-  return { agent, cwd, repo, cmd, args, briefChars: resume ? 0 : brief.length, guard: guard && { session: guard.session, terminal: guard.terminal, ...(guard.resumed ? { resumed: guard.resumed } : {}) }, ...(resume ? { resume } : {}), ...(name ? { name } : {}) };
+  const [cmd, ...args] = ORCH_AGENTS[agent]({ model, effort, prompt, role: (instructions ? instructions + "\n\n" : "") + role, session: guard?.own ? guard.session : null, resume, held: guard ? held : null, droid });
+  return { agent, cwd, repo, cmd, args, briefChars: resume ? 0 : brief.length, guard: guard && { session: guard.session, terminal: guard.terminal, ...(guard.resumed ? { resumed: guard.resumed } : {}) }, ...(resume ? { resume } : {}), ...(name ? { name } : {}), ...(droid ? { droid } : {}) };
 }
 
 export function otherOrchs(file, { repo, env }) {
@@ -50,7 +57,7 @@ export function otherOrchs(file, { repo, env }) {
 export const refusal = (repo, live) => `${repo} already has a live lead: ${live.map((o) => o.terminal + (o.agent ? ` (${o.agent})` : "")).join(", ")}; reuse it, or pass --force to start another`;
 
 const ignore = () => {};
-const spawnTty = (argv, { cwd, env }) => Bun.spawn(argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
+const spawnTty = (argv, { cwd, env }) => Bun.spawn(WIN ? programOf(argv, env) : argv, { cwd, env, stdio: ["inherit", "inherit", "inherit"] }).exited;
 
 function execTty([cmd, ...args], { cwd, env }) {
   process.chdir(cwd);
@@ -70,9 +77,11 @@ export async function startOrch(plan, { file, env, now = Date.now(), spawn = sta
   const undo = () => {
     if (made.length) nameTerminal(file, g.terminal ?? g.session, "");
     for (const key of made) setRole(file, key, false);
+    if (plan.droid) rmSync(plan.droid.path, { force: true });
   };
   process.on("SIGINT", ignore);
   try {
+    if (plan.droid) { mkdirSync(dirname(plan.droid.path), { recursive: true }); writeFileSync(plan.droid.path, plan.droid.text); }
     const why = check && (await check({ agent: plan.agent, guard: g, cwd: plan.cwd, env }));
     if (why) throw new Exit(1, "lead refused, nothing started: its guard would not stop an edit. " + why[0].toUpperCase() + why.slice(1) + ". To start without a guard, pass --unguarded");
   } catch (e) { process.off("SIGINT", ignore); undo(); throw e; }

@@ -11,7 +11,7 @@ import { sameFolder } from "./core/gate.js";
 import { modelOwner, listedHere, narrow, BOXED_WORKERS, ENGINE_NAMES as NAMES } from "./core/models.js";
 import { tr } from "./core/i18n.js";
 
-const KEY_MODELS = "loomr.models", ENGINES = ["claude", "codex", "agy", "pi"];
+const KEY_MODELS = "loomr.models", ENGINES = ["claude", "codex", "agy", "pi"], engines = () => (onWindows() ? [...ENGINES, "droid"] : ENGINES);
 const MOST = 14, FRESH_MS = 10 * 60_000;
 const said = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
 
@@ -47,7 +47,7 @@ export class NewLead {
   choose() {
     if (this.picked && this.installed(this.agent)) return;
     const wanted = this.config?.lead?.agent;
-    this.agent = this.installed(wanted) ? wanted : ENGINES.find((a) => this.installed(a)) ?? null;
+    this.agent = this.installed(wanted) ? wanted : engines().find((a) => this.installed(a)) ?? null;
     if (this.agent && this.agent === wanted && this.config.lead.model && !this.model.value()) this.model.set_value(this.config.lead.model);
   }
   pickAgent(a, cx) {
@@ -63,7 +63,7 @@ export class NewLead {
     if (!a) return out;
     const owner = modelOwner(a, model);
     if (owner) out.push({ bad: true, text: tr("\"{0}\" is a {1} model; {2} cannot use it. Pick another model, or switch the engine to {1}.", model, NAMES[owner], NAMES[a]) });
-    else if (model && list?.length && !list.includes(model) && a !== "claude") out.push({ text: tr("\"{0}\" is not in {1}'s list. It may refuse to start or use another model.", model, NAMES[a]) });
+    else if (model && list?.length && !list.includes(model) && a !== "claude") out.push({ bad: a === "droid", text: tr("\"{0}\" is not in {1}'s list. It may refuse to start or use another model.", model, NAMES[a]) });
     if (onWindows()) {
       const w = this.config?.worker?.agent;
       if (w && !BOXED_WORKERS.includes(w)) out.push({ text: tr("Workers are dispatched to {0}, which cannot run isolated on Windows: dispatching will be refused. Pick claude or agy for workers.", w) });
@@ -78,6 +78,7 @@ export class NewLead {
     if (p.code === "guard") return /not been told to trust/.test(p.why) ? tr("{0} has not trusted Loomr's guard hook yet, so nothing would stop this Lead from editing code. Open it once and accept the hook, then start again.", NAMES[this.agent])
       : /guard install/.test(p.why) ? tr("Loomr's guard hook is not set up for {0}. Run loomr guard install in a terminal, then start again.", NAMES[this.agent]) : tr("This Lead's guard is not working, so it was not started: {0}", p.why);
     if (p.code === "model") return tr("\"{0}\" is a {1} model; {2} cannot use it. Pick another model, or switch the engine to {1}.", p.model, NAMES[p.owner], NAMES[p.agent]);
+    if (p.code === "unlisted") return tr("Droid does not list the model \"{0}\". It would quietly run another one, so the Lead was not started. Pick a model from the list.", p.model);
     if (p.code === "live") return tr("This repo already has a live Lead ({0}). This starts another one beside it.", p.terminals.join(", "));
     return p.code;
   }
@@ -143,9 +144,9 @@ export class NewLead {
             .child(div().id("lead-folder").flex_1().min_w(0).truncate().text_size(13).text_color(this.folder ? t.foreground : t.muted).tooltip(this.folder ?? "").child(this.folder ?? tr("No folder chosen yet")))
             .child(pill("lead-browse", tr("Choose folder…"), !this.folder, (cx) => cx.spawn((cx) => this.browse(cx))))))
         .child(v_flex().w_full().gap(8).child(heading(tr("Engine")))
-          .child(this.found ? h_flex().w_full().gap(6).flex_wrap().children(ENGINES.map((e) => pill(`lead-engine-${e}`, this.installed(e) ? NAMES[e] : `${NAMES[e]} · ${tr("Not installed")}`, a === e, (cx) => this.pickAgent(e, cx), !this.installed(e))))
+          .child(this.found ? h_flex().w_full().gap(6).flex_wrap().children(engines().map((e) => pill(`lead-engine-${e}`, this.installed(e) ? NAMES[e] : `${NAMES[e]} · ${tr("Not installed")}`, a === e, (cx) => this.pickAgent(e, cx), !this.installed(e))))
             : small(tr("Finding the engines on this computer…")))
-          .when(Boolean(this.found) && !a, (el) => el.child(small(tr("No engine was found on this computer. Install Claude Code, Codex, Antigravity or Pi first.")))))
+          .when(Boolean(this.found) && !a, (el) => el.child(small(tr("No engine was found on this computer. Install Claude Code, Codex, Antigravity, Pi or Droid first.")))))
         .child(models)
         .child(v_flex().w_full().gap(8).child(heading(tr("Name (optional)"))).child(field("lead-name", this.name)))
         .children(notes))

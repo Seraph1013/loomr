@@ -177,6 +177,9 @@ test("a terminal that waits at trust, sign-in or a prompt is in the Inbox, once"
   const share = () => shareDesk({ leads: got.leads, gates: {}, threads }, (k) => kept[k], (k, v) => { kept[k] = v; writes++; }, 1);
   share(); const first = writes; share();
   assert.equal(writes, first, "nothing new is not written again");
+  threads.push(t("f", { terminal: "t5", terminal_status: "done", evidence_head: "abcdef1", verify: { head: "abcdef1", exit: 3, ts: "2026" } }), t("g", { terminal: "t6", terminal_status: "done" }));
+  share();
+  assert.deepEqual([kept["loomr.work"].t5.failed, kept["loomr.work"].t6.failed], [true, undefined], "a finished worker whose check failed is not shown as done");
 });
 
 test("folders are the same whatever their slashes and case", () => {

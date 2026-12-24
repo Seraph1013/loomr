@@ -99,7 +99,7 @@ export const USAGE = [
   "loomr show <thread> [--since <id>] [--kind <k>] [--full] [--json] | body <event_id> | search <query> [--repo <r>] [--limit N] [--all] [--json]",
   "loomr brief [--repo <r>] [--after <seq>] [--json]",
   "loomr view [--repo <r>] [--filter ...|--ready|--stale|--all] [--threads <a,b>] [--desk] [--json]   one read for a whole panel: {threads, events}. threads is what ls prints for the same flags; events maps each thread the panel streams (the newest non-retired ones) and each one --threads names to the events show prints for it",
-  "loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>] [--effort <e>] [--unguarded] [--resume [<session-id>]]   start the repo's lead here (agent and model: see loomr config; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude, agy and pi also deny file edits, codex by its hook; refused while the repo has another live lead, unless --force. --resume: continue the agent's most recent session, or that one, with no new brief or prompt",
+  "loomr lead [--dir <path>] [--agent agy|claude|codex|pi] [--model <m>] [--repo <r>] [--print-cmd] [--force] [--name <label>] [--effort <e>] [--unguarded] [--resume [<session-id>]]   start the repo's lead here (on Windows --agent droid too; agent and model: see loomr config; --name: what the web and Herdr call it, at most 32 characters): L0 brief warm-start, guard on; claude, agy and pi also deny file edits, codex by its hook; refused while the repo has another live lead, unless --force. --resume: continue the agent's most recent session, or that one, with no new brief or prompt",
   "loomr lead models [--json]   the engines on PATH and the models each one lists on this computer; a source that starts with fallback: means the engine told us nothing",
   "loomr lead --check [--dir <path>] [--agent <a>] [--model <m>] [--json]   say whether a lead would start, and start nothing: engine on PATH, model of another vendor, folder, guard, another live lead",
   "loomr lead rename <terminal> --name <label>   name a live lead, --name \"\" for its default again",
@@ -335,7 +335,7 @@ export async function run(argv, deps = {}) {
   });
   const launchAgent = async (task) => {
     if (v.terminal) usage("--launch starts its own terminal; drop --terminal");
-    const [{ AGENTS }, { resolveAgent, resolveWorkerProfile, checkModel, modelMismatch, effortProblem }] = await Promise.all([import("./launch.js"), import("./config.js")]);
+    const [{ AGENTS }, { LEAD_ONLY, resolveAgent, resolveWorkerProfile, checkModel, modelMismatch, effortProblem }] = await Promise.all([import("./launch.js"), import("./config.js")]);
     const fromProfile = (p) => {
       const same = v.agent === undefined || v.agent === p.agent, from = "worker profile " + p.name;
       const model = v.model !== undefined ? { model: v.model || null, modelFrom: "--model" } : same ? { model: p.model, modelFrom: p.model ? from : null } : { model: null, modelFrom: null };
@@ -344,6 +344,7 @@ export async function run(argv, deps = {}) {
     };
     if (v.cmd && (v.worker !== undefined || v.effort !== undefined)) usage("--cmd runs no agent: drop --worker and --effort");
     let picked = v.cmd ? { agent: v.agent ?? "claude", agentFrom: "--agent", model: null } : v.worker !== undefined ? fromProfile(resolveWorkerProfile(v.worker, { env })) : resolveAgent("worker", { flags: v, env });
+    if (picked.agent === "droid") usage(LEAD_ONLY + ". Pick claude or agy for this worker");
     if (!AGENTS[picked.agent]) usage("--agent must be " + Object.keys(AGENTS).join("|") + (picked.agentFrom === "--agent" ? "" : ` (${picked.agentFrom} is "${picked.agent}")`));
     const effortBad = effortProblem(picked.agent, picked.effort);
     if (effortBad) usage((picked.effortFrom === "--effort" ? "--" : "") + effortBad);
@@ -382,13 +383,13 @@ export async function run(argv, deps = {}) {
   };
   const boxLaunch = async ({ inner, tree, thread, slug, worker, agent, repo, origin, host }) => {
     const [{ confineArgv, outboxRoot, prepareOutbox, workerDir }, { checkBox }, { resolve }] = await Promise.all([import("./confine.js"), import("./box.js"), import("node:path")]);
-    const engine = v.cmd ? null : agent, outbox = prepareOutbox(outboxRoot(file), slug + "-launch", { thread, attempt: "launch", author: worker, repo, ...host.meta, clone: tree.worktree, origin }), tmp = workerDir(file, slug + "-launch", "tmp");
+    const engine = v.cmd ? null : agent, home = workerDir(file, slug + "-launch", "home"), outbox = prepareOutbox(outboxRoot(file), slug + "-launch", { thread, attempt: "launch", author: worker, repo, ...host.meta, clone: tree.worktree, origin }), tmp = workerDir(file, slug + "-launch", "tmp");
     checkBox({ dirs: [tree.worktree, tmp, outbox], engine, env: { ...env, FEED_FILE: resolve(file) } });
-    return confineArgv({ argv: inner, workspace: tree.worktree, tmp, outbox, engine, env, mode: "clone", sandbox: "winbox", stateHome: workerDir(file, slug + "-launch", "home") }).argv;
+    return confineArgv({ argv: inner, workspace: tree.worktree, tmp, outbox, engine, env, mode: "clone", sandbox: "winbox", stateHome: home }).argv;
   };
   const launchThread = async (threadId, acceptText, picked, k = key) => {
     const { agent, model, effort = null } = picked, sandbox = await launchSandbox(), boxed = sandbox === "winbox", bare = !sandbox && process.platform === "win32";
-    const [{ boxNote, engineRefusal }, { isPrivateClone, unconfinedArgv }, { hostSide }] = await Promise.all([import("./box.js"), import("./confine.js"), import("./reconciler.js")]);
+    const [{ boxNote, engineRefusal, stateDirOf }, { isPrivateClone, unconfinedArgv, workerDir }, { hostSide }] = await Promise.all([import("./box.js"), import("./confine.js"), import("./reconciler.js")]);
     if (boxed && !v.cmd && engineRefusal(agent)) throw new Exit(1, "nothing was started: " + engineRefusal(agent));
     const [{ AGENTS, DEFAULT_ACCEPT, slugOf, nameOf, firstPrompt, relatedThreads, recallDeadEnds, gitRoot, ensureWorktree, dropWorktree, ensureClone, dropClone }, { resolve }] = await Promise.all([import("./launch.js"), import("node:path")]);
     const runtime = (v.runtime ?? "auto") === "auto" ? (Bun.which("hc") ? "hc" : "rex") : pickRuntime("", v.runtime);
@@ -407,7 +408,7 @@ export async function run(argv, deps = {}) {
         const host = boxed ? await hostSide({ file, slug: slug + "-launch", repoDir: repo, clone: { created: tree.created, branch: tree.branch } }) : null;
         const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + t.thread, "FEED_AUTHOR=" + worker, ...(v.cmd ? ["sh", "-c", v.cmd] : AGENTS[agent](model, [firstPrompt(t.thread, body, promptRelated, t.dead_ends, null, t.owns), ...(host ? [boxNote({ branch: tree.branch, bundle: host.bundle })] : [])].join("\n"), tree.worktree, effort))];
         const argv = sandbox ? await (boxed ? boxLaunch({ inner, tree, thread: t.thread, slug, worker, agent, repo: t.repo, origin: repo, host }) : confineLaunch({ sandbox, inner, tree, thread: t.thread, slug, worker, agent, repo: t.repo })).catch((e) => { throw new Exit(1, "cannot confine " + t.thread + ": " + e.message); }) : unconfinedArgv(inner, tree.worktree);
-        seat = await rt.launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null });
+        seat = await rt.launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null, stateDir: boxed && !v.cmd ? stateDirOf(agent, { env, home: workerDir(file, slug + "-launch", "home"), cwd: tree.worktree }) : null });
         if (!seat.ok) throw new Exit(1, `launch on ${runtime} failed: ${seat.note}`);
         const dispatched = commit({ assignee: { worker, terminal: seat.id, runtime, worktree: tree.worktree, ...(bare ? { unconfined: true } : {}) }, body });
         if (!dispatched.duplicate) started = { id: seat.id, worktree: tree.worktree };
@@ -537,7 +538,7 @@ export async function run(argv, deps = {}) {
       const r = await leadCheck({ flags: v, cwd: resolve(v.dir ?? process.cwd()), env, file, isLive, guardCheck: process.platform === "win32" && !v.unguarded ? (await import("./guard-check.js")).leadGuardProblem : null });
       return emit(r, (r.ok ? "ready" : "not ready") + r.problems.map((p) => "\n  " + JSON.stringify(p)).join("") + "\n");
     }
-    const [{ ORCH_AGENTS, orchPlan, codexInstructions, guardKey, leadSettings, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }, { resolveAgent, checkModel, effortProblem }] = await Promise.all([import("./orch.js"), import("./registry.js"), import("node:path"), import("./config.js")]);
+    const [{ ORCH_AGENTS, droidSettings, orchPlan, codexInstructions, guardKey, leadSettings, startOrch, otherOrchs, refusal }, { cleanName }, { resolve, basename }, { droidModelProblem, resolveAgent, checkModel, effortProblem }] = await Promise.all([import("./orch.js"), import("./registry.js"), import("node:path"), import("./config.js")]);
     const picked = resolveAgent("lead", { flags: v, env }), { agent, model, effort } = picked, cwd = resolve(v.dir ?? process.cwd());
     const effortBad = effortProblem(agent, effort);
     if (effortBad) usage((picked.effortFrom === "--effort" ? "--" : "") + effortBad);
@@ -547,8 +548,11 @@ export async function run(argv, deps = {}) {
     let name = null;
     if (v.name !== undefined) try { name = cleanName(v.name) || null; } catch (e) { usage("--name: " + e.message); }
     const repo = v.repo ?? basename(cwd), { text: brief } = await executeBrief({ file, repo, env, exec, now });
-    const plan = orchPlan({ agent, model, effort, repo, cwd, brief, guard: v.unguarded ? null : guardKey(agent, env, undefined, v.resume), guarded: !v.unguarded, held: process.platform === "win32" && agent === "claude" && !v.unguarded ? leadSettings(homeOf(env)) : null, resume: v.resume, name, instructions: agent === "codex" ? codexInstructions(env) : "" });
+    const guard = v.unguarded ? null : guardKey(agent, env, undefined, v.resume), droid = agent === "droid" ? droidSettings({ file, home: homeOf(env), model, effort, guard }) : null;
+    const plan = orchPlan({ agent, model, effort, repo, cwd, brief, guard, droid, guarded: !v.unguarded, held: process.platform === "win32" && agent === "claude" && !v.unguarded ? leadSettings(homeOf(env)) : null, resume: v.resume, name, instructions: agent === "codex" ? codexInstructions(env) : "" });
     if (v["print-cmd"]) return { code: 0, out: JSON.stringify(plan) + "\n" };
+    const unlisted = droid && !deps.spawnTty ? await droidModelProblem(model, { env }) : null;
+    if (unlisted) throw new Exit(1, "lead refused, nothing started: " + unlisted + ". See loomr lead models");
     const others = v.force ? [] : otherOrchs(file, { repo, env });
     if (others.length) {
       const up = await liveTerminals(others.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec);

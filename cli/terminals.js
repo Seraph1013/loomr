@@ -14,7 +14,7 @@ export async function hcTerminals(exec = spawnExec) {
   try { const l = JSON.parse(r.stdout).terminals; return Array.isArray(l) ? l : []; } catch { return []; }
 }
 
-const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "terminal"]);
+const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "droid", "factory-droid", "agent", "terminal"]);
 function customName(t, names) {
   const id = bare(t.address), own = String(t.name ?? "").trim(), low = own.toLowerCase();
   const plain = !own || bare(low) === id.toLowerCase() || /^(hc:)?t?\d+$/.test(low) || GENERIC.has(low) || low === String(t.agent ?? "").toLowerCase();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
@@ -67,6 +67,39 @@ win("a claude lead carries its own hook, which refuses when loomr is gone and wh
   expect(await hooked("git status")).toBe(2);
   writeFileSync(r.bin, "not a program");
   expect([await hooked("git status"), readFileSync(r.settings, "utf8")]).toEqual([2, before]);
+}, 60_000);
+
+win("a droid lead takes its hook and model in a settings file of its own, which goes with it; the hook holds when loomr is gone; droid is no worker", async () => {
+  const r = rig(), file = join(r.home, "state\\lead-settings\\t42.json"), seen = [];
+  const lead = (check = leadGuardProblem) => run(["lead", "--dir", r.repo, "--agent", "droid", "--model", "custom:m", "--effort", "high"], { env: r.env, stdin: () => "", exec: async () => ({ code: 1, stdout: "", stderr: "" }), spawnTty: async (argv) => { seen.push([argv, JSON.parse(readFileSync(argv[argv.indexOf("--settings") + 1], "utf8"))]); return 0; }, guardCheck: check }).then(() => null, (e) => e.message);
+  expect([await lead(), existsSync(file), r.markers()]).toEqual([null, false, []]);
+  const [argv, settings] = seen[0], h = settings.hooks.PreToolUse[0];
+  expect([argv[0], argv[argv.indexOf("--settings") + 1], argv.includes("-m"), argv.at(-2)]).toEqual(["droid", file, false, "--append-system-prompt"]);
+  expect([settings.hooks.hooksDisabled, h.matcher, h.hooks[0].timeout > 3600, settings.sessionDefaultSettings]).toEqual([false, "", true, { model: "custom:m", reasoningEffort: "high" }]);
+  await run(["guard", "on", "--session", "t42"], { env: r.env, stdin: () => "" });
+  const hooked = (tool_name, tool_input) => Bun.spawn(["cmd.exe", "/d", "/s", "/c", h.hooks[0].command], { env: r.env, cwd: r.repo, windowsVerbatimArguments: true, stdin: new Blob([JSON.stringify({ session_id: "x", cwd: r.repo, tool_name, tool_input })]), stdout: "ignore", stderr: "ignore" }).exited;
+  const code = join(r.repo, "a.js"), patch = "*** Begin Patch\n*** Update File: " + code + "\n*** End Patch";
+  for (const [tool, input, want] of [["Execute", { command: "Set-Content a.js x" }, 2], ["Execute", { command: "loomr ls" }, 0], ["Create", { file_path: code, content: "x" }, 2], ["Create", { file_path: join(r.repo, "PLAN.md"), content: "x" }, 0], ["Edit", { file_path: code }, 2], ["ApplyPatch", { input: patch }, 2], ["Read", { file_path: code }, 2], ["Read", { file_path: code, limit: 40 }, 0], ["LS", { directory_path: r.repo }, 0]]) expect([tool, input, await hooked(tool, input)]).toEqual([tool, input, want]);
+  mkdirSync(join(r.home, ".factory")); writeFileSync(join(r.home, ".factory\\org-managed-settings.cache.json"), JSON.stringify({ managedSettings: { general: { allowManagedHooksOnly: true } } }));
+  expect(await lead()).toContain("our Factory organization");
+  rmSync(join(r.home, ".factory"), { recursive: true });
+  renameSync(r.bin, r.bin + ".gone");
+  expect([await hooked("Execute", { command: "loomr ls" }), await lead(), existsSync(file)]).toEqual([2, expect.stringContaining("is missing"), false]);
+  await run(["post", "--repo", "app", "--title", "x", "--thread", "D"], { env: r.env, stdin: () => "" });
+  await expect(run(["dispatch", "D", "--launch", "--agent", "droid", "--repo-dir", r.repo], { env: r.env, stdin: () => "" })).rejects.toThrow("droid runs as a Lead only");
+  for (const args of [["config", "set", "worker.agent", "droid"]]) await expect(run(args, { env: { ...r.env, LOOMR_CONFIG: join(r.home, "c.json") }, stdin: () => "" })).rejects.toThrow("droid runs as a Lead only");
+}, 60_000);
+
+win("an engine that npm installed as a batch file starts, and gets its many-line role whole", async () => {
+  const r = rig(), dir = join(r.home, "npm"), out = join(r.home, "got.json");
+  mkdirSync(join(dir, "node_modules\\pi"), { recursive: true });
+  writeFileSync(join(dir, "node_modules\\pi\\cli.js"), "require('fs').writeFileSync(process.env.GOT, JSON.stringify(process.argv.slice(2)))");
+  writeFileSync(join(dir, "pi.cmd"), '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nnode "%dp0%\\node_modules\\pi\\cli.js" %*\r\n');
+  copyFileSync(process.execPath, join(dir, "node.exe"));
+  const p = Bun.spawn([process.execPath, join(import.meta.dir, "../cli/main.js"), "lead", "--dir", r.repo, "--agent", "pi", "--unguarded"], { env: { ...r.env, GOT: out, PATH: dir + ";" + r.env.PATH }, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
+  expect([await p.exited, await new Response(p.stderr).text()]).toEqual([0, ""]);
+  const role = JSON.parse(readFileSync(out, "utf8")).at(-1);
+  expect([role.includes("guard OFF"), role.split("\n").length > 2]).toEqual([true, true]);
 }, 60_000);
 
 win("--unguarded starts without a marker and tells the lead its guard is off", async () => {

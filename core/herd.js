@@ -80,14 +80,14 @@ export function repeatTags(leads) {
   return out;
 }
 
-const GENERIC = new Set(["antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "agent", "zsh", "bash", "fish", "shell"]);
+const GENERIC = new Set(["antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "droid", "factory-droid", "agent", "zsh", "bash", "fish", "shell"]);
 export function realName(s, also = []) {
   const v = String(s ?? "").trim(), low = v.toLowerCase();
   if (!v || /^\d+$/.test(v) || /^tb\d+$/.test(v) || GENERIC.has(low)) return null;
   return also.some((x) => x != null && String(x).toLowerCase() === low) ? null : v;
 }
 
-const ENGINES = { "claude-code": "claude", claude: "claude", antigravity: "agy" };
+const ENGINES = { "claude-code": "claude", claude: "claude", antigravity: "agy", "factory-droid": "droid" };
 export function engineOf(a, k) {
   const app = String(k?.agent ?? a?.app ?? a?.program?.key ?? "").toLowerCase();
   return ENGINES[app] ?? (app || null);

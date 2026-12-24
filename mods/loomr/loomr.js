@@ -1,6 +1,6 @@
 import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
-import { openOverlay, exec, checking, run } from "herdr";
+import { openOverlay, exec, checking, home, run } from "herdr";
 import { shared, setShared, spaces } from "./snap.js";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, hint } from "./state.js";
 import { openTerminal } from "./terminal.js";
@@ -9,7 +9,7 @@ import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
 import { openNewTab, round, spec, iconPath, extras, KEY_FILL } from "./buttons.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
-import { gateAt, isMarked, onWindows, KEY_GUARDED } from "./desk.js";
+import { gateAt, isMarked, loomrName, onWindows, KEY_GUARDED } from "./desk.js";
 import { GATE_SHORT, KEY_WORK } from "./core/gate.js";
 import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldIcon, foldStatus, mergeQuoteText, LEAD, SIDE_LINE, SIDE_ICON, SIDE_KID_ICON, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
@@ -82,8 +82,11 @@ const rowBlocked = (r) => Boolean(gateAt(r.key)) || workOf(r.key)?.asks === true
   || (r.lead && r.tab.status === "blocked" && !tabAgents(r.tab.id).some((a) => a.status === "blocked"));
 export const blockedKeys = (rows) => new Set(rows.filter(rowBlocked).map((r) => r.key));
 
-const rowStatus = (r) => (gateAt(r.key) || workOf(r.key)?.asks ? "blocked" : r.lead ? r.tab.status : r.agent?.status ?? r.term?.status) ?? null;
-export const spaceStatus = (rows) => foldStatus(rows.flatMap((r) => [rowStatus(r), r.agent?.status]));
+const rowStatus = (r) => {
+  const work = workOf(r.key), status = (r.lead ? r.tab.status : r.agent?.status ?? r.term?.status) ?? null;
+  return gateAt(r.key) || work?.asks ? "blocked" : work?.failed && status !== "working" ? "failed" : status;
+};
+export const spaceStatus = (rows) => foldStatus(rows.flatMap((r) => { const s = rowStatus(r); return s === "failed" ? ["blocked"] : [s, r.agent?.status]; }));
 
 export const KEY_FOLDED = "loomr.side.folded";
 const folded = () => new Set(shared(KEY_FOLDED) ?? []);
@@ -203,7 +206,7 @@ export function watchComposerQuote(composer, cx) {
 
 export async function skillList(cwd) {
   try {
-    const r = await exec("loomr", ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
+    const r = await exec(loomrName(home()), ["skills", ...(cwd ? ["--cwd", cwd] : []), "--json"], { timeout: 3000 });
     const j = JSON.parse(r.stdout);
     return j.ok ? j.skills : [];
   } catch { return []; }
