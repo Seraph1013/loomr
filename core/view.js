@@ -36,6 +36,8 @@ export const isLive = (t) => t.status.startsWith("LIVE");
 export const isReady = (t) => !t.retired && !t.shell && t.status === "OPEN" && t.needs_open.length === 0;
 export const isStale = (t) => !t.retired && t.status === "STALE";
 export const pendingOf = (threads) => threads.filter(isPending);
+const SAID = new Set(["Approve", "Not now"]);
+export const choiceSays = (label) => (SAID.has(label) ? tr(label) : label);
 export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: String(o.label), recommended: o.recommended === true, ...(t.blocked_kind === "awaiting_approval" && saysApprove(o.label) ? { approves: true } : {}) }));
 
 export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {

@@ -9,7 +9,7 @@ import {
   snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine,
   taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP,
   plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ROLE_NAME, ACTION, postByline, evidenceLine, deliverReply, focusCommand, terminalAlert,
-  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, defaultScope, scopeChips, receiptOf, liveReceipt,
+  blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt,
   openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount,
 } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
@@ -64,6 +64,7 @@ export default class Spec01Panel extends View {
         if (touched.snooze) this.loadSnooze(cx);
         if (touched.outline) { this.outliner.refresh(cx); this.watchOutlines(cx); }
         if (touched.feed && !(winHost() && (held(this.loading, Date.now()) || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
+        else if (touched.feed) this.missed = true;
       }
     });
     this.watchOutlines(cx);
@@ -200,12 +201,16 @@ export default class Spec01Panel extends View {
     if (this.tab === "outline" && this.outliner.stale(now) && window()?.visible !== false) this.outliner.refresh(cx);
     const states = winHost() ? agentStates() : null, moved = states !== this.states;
     this.states = states;
+    if (this.missed && !held(this.loading, now) && now - this.lastLoad >= OWN_TOUCH_MS) {
+      this.missed = false; this.chasing = !this.chasing || this.moved;
+      if (this.chasing) this.dirty = true;
+    }
     if ((winHost() && moved) || now - this.lastLoad > (winHost() && !this.hurry(now) ? QUIET_MS : REFRESH_MS)) this.dirty = true;
     if (!this.dirty || held(this.loading, Date.now()) || window()?.visible === false) return;
     const mine = this.loading = Date.now();
     this.dirty = false;
     cx.spawn(async (cx) => {
-      try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
+      try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); cx.notify();
     });
@@ -342,12 +347,12 @@ export default class Spec01Panel extends View {
 
   choices(t, list) {
     const picked = this.pickedOf(t), group = v_flex().id("choices-" + t.thread).role("radio_group").w_full();
-    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(c.label + (c.recommended ? " · " + tr("Recommended") : ""))
+    const option = (c, i, on) => h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(choiceSays(c.label) + (c.recommended ? " · " + tr("Recommended") : ""))
       .items_start().w_full().cursor_pointer().on_click((_e, cx) => this.pick(t, c.label, cx)).child(this.radio(on));
     if (!INK.clean) return group.gap(6).children(list.map((c, i) => {
       const on = c.label === picked;
       return option(c, i, on).gap(8).min_h(28).px(10).py(5).rounded(4).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(c.label))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(choiceSays(c.label)))
         .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 10.5, INK.muted)));
     }));
     const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome;
@@ -355,7 +360,7 @@ export default class Spec01Panel extends View {
       const on = c.label === picked;
       return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(12)
         .bg(on ? INK.well : fill).when(needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(INK.hover))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(c.label))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(choiceSays(c.label)))
         .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 11.5, INK.dim).line_height("19px")));
     }));
   }

@@ -1,3 +1,4 @@
+import { isFullPath } from "../../core/path.js";
 import { tr } from "../../core/i18n.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onSettled } from "solid-js";
 import { ArrowLeft, ChevronRight, Layers, PanelLeftClose, Pencil, Plus, LoomrMark, LoomrWordmark, Settings, SquareTerminal, X } from "./icons.jsx";
@@ -84,7 +85,7 @@ function OpenWorkspace(props) {
   const [error, setError] = createSignal(""), [busy, setBusy] = createSignal(null);
   createEffect(() => props.open, (open) => { if (open) { setTab(props.recent.length ? "recent" : "folder"); setText(""); setError(""); setResume(false); } });
   const value = () => text().trim(), fresh = () => tab() === "new";
-  const bad = () => (!value() ? "" : fresh() ? (isValidWorkspaceSlug(value()) ? "" : tr("Use 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit")) : value().startsWith("/") ? "" : tr("Give the absolute path, starting with /"));
+  const bad = () => (!value() ? "" : fresh() ? (isValidWorkspaceSlug(value()) ? "" : tr("Use 1 to 32 lowercase letters, digits or dashes, starting with a letter or digit")) : isFullPath(value()) ? "" : tr("Give the absolute path, starting with /"));
   const pick = (t) => { setTab(t); setText(""); setError(""); };
   const go = async (key, body) => {
     if (busy()) return;

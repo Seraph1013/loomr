@@ -4,7 +4,7 @@ import { compile, parse, postprocess, preprocess } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { render as renderPele } from "pele";
 import { ChevronDown, ChevronUp, CornerDownLeft, SquareTerminal } from "./icons.jsx";
-import { LED_COLOR, lru } from "../../core/view.js";
+import { LED_COLOR, choiceSays, lru } from "../../core/view.js";
 import { cn } from "./ui.jsx";
 import { composing } from "./orch.js";
 import { addCopyButtons } from "./copy.jsx";
@@ -179,7 +179,7 @@ export function DecisionOptions(props) {
           <button type="button" role="radio" aria-checked={props.pick.label() === c().label ? "true" : "false"} tabindex={tabStop() === c().label ? 0 : -1}
             data-decision-option data-recommended={c().recommended ? "true" : undefined} disabled={props.disabled} onClick={() => props.pick.pick(c().label)} class="opt">
             <span class="radio" aria-hidden="true" />
-            <span class="opt-text"><span class="opt-lbl">{c().label}</span><Show when={c().recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
+            <span class="opt-text"><span class="opt-lbl">{choiceSays(c().label)}</span><Show when={c().recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
           </button>
         )}</For>
       </div>
