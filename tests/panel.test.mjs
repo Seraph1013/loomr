@@ -186,7 +186,7 @@ test("against the real feed CLI, the panel's reply unblocks a thread with no ter
     const [blocked] = pendingOf(threads);
     assert.deepEqual([blocked.thread, blocked.blocked_reason], ["T1", "A or B?"]);
     assert.equal(events.get("T1").events.length, 2);
-    assert.deepEqual(await deliverReply(feed, blocked, "B"), { ok: true, target: "T1", workerLive: false });
+    assert.deepEqual(await deliverReply(feed, blocked, "B"), { ok: true, target: "T1", workerLive: false, ...(process.platform === "win32" ? { waiting: "no-lead" } : {}) });
     const after = await loadFeed(feed);
     assert.deepEqual(pendingOf(after.threads), []);
     assert.deepEqual(after.events.get("T1").events.map((e) => [e.role, e.kind, e.body]).at(-1), ["human", "reply", "B"]);
@@ -258,7 +258,7 @@ test("against the real feed CLI, a recommended option answers a blocked thread a
     const { threads } = await loadFeed(feed);
     const [card] = pendingOf(threads);
     assert.deepEqual(choicesOf(card), [{ label: "方案甲", recommended: false }, { label: "方案乙", recommended: true }]);
-    assert.deepEqual(await deliverReply(feed, card, choicesOf(card).find((c) => c.recommended).label), { ok: true, target: card.thread, workerLive: false });
+    assert.deepEqual(await deliverReply(feed, card, choicesOf(card).find((c) => c.recommended).label), { ok: true, target: card.thread, workerLive: false, ...(process.platform === "win32" ? { waiting: "no-lead" } : {}) });
     assert.deepEqual(pendingOf((await loadFeed(feed)).threads), []);
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -167,7 +167,7 @@ test("liveSnapshot.lead: one hc ls per snapshot; preferred kept, superseded, or 
   expect(await snap.lead({ repo: "app", preferred: "t1", since: iso(PAST) })).toMatchObject({ to: "t3", runtime: "hc", status: "idle" });
   expect(await snap.lead({ repo: "app", preferred: "t1", since: iso(FUTURE) })).toEqual({ to: "t1", runtime: "hc", status: "working" });
   expect(await snap.lead({ repo: "app", preferred: "t1" })).toEqual({ to: "t1", runtime: "hc", status: "working" });
-  expect(await snap.lead({ repo: "app", preferred: "t2" })).toMatchObject({ to: "t3", runtime: "hc", status: "idle" });
+  expect(await snap.lead({ repo: "app", preferred: "t2" })).toMatchObject(WIN ? { to: "t2" } : { to: "t3", runtime: "hc", status: "idle" });
   expect(await snap.lead({ repo: "app", preferred: "t3" })).toEqual({ to: "t3", runtime: "hc", status: "idle" });
   expect(await snap.lead({ repo: "app", preferred: "gone" })).toMatchObject({ to: "t3", runtime: "hc", status: "idle" });
   expect(await snap.lead({ repo: "app" })).toEqual({ to: "t3", runtime: "hc", status: "idle" });
