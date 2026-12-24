@@ -299,7 +299,7 @@ function approvalOracle(events, thread) {
     if (e.kind === "blocked") { q = { id: e.id, head: e.blocked_head ?? null, approval: e.blocked_kind === "awaiting_approval" }; approved = null; if (q.approval) asked = true; continue; }
     if (!q) continue;
     const retire = e.kind === "withdraw" || e.kind === "supersede", humanAnswer = (e.kind === "reply" || e.kind === "decision") && e.role === "human";
-    if (q.approval) { if (retire || humanAnswer) { if (e.kind === "reply" && humanAnswer && e.approval_of === q.id && (e.approved_head ?? null) === q.head && !K.refusesApproval(e.body)) approved = q.head; q = null; } }
+    if (q.approval) { if (retire || humanAnswer) { if (e.kind === "reply" && humanAnswer && e.approval_of === q.id && (e.approved_head ?? null) === q.head && e.body === "Approve") approved = q.head; q = null; } }
     else if (["reply", "decision", "dispatch", "withdraw", "supersede"].includes(e.kind)) q = null;
   }
   return { asked, approved };

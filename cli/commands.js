@@ -12,9 +12,10 @@ import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
 import { exitReader, holdTree } from "./win32.js";
 import { clip, firstLine } from "../core/view.js";
+import { approvesNow } from "../core/approval.js";
 import { evaluateRatchet, reworkRoundsOf, breakerRefusal, WINDOW_DAYS } from "../core/ratchet.js";
 import { fail, usage, WITNESS_BYTES, OBSERVE_SUMMARY_CHARS, witnessProblem, appendEvents, LEAD_ROLE, storedRole, shownRole, IDLE_MS, Exit, look, makeEvent, readThread, readThreads, externalize, appendEvent, liveCandidates, selectThreads, sortThreads, relTime, repoOfCwd, staleApproval } from "./ledger.js";
-import { askedHead, awaitsObservation, withStatus, refusesApproval, sameHead, shortHead } from "../core/ledger.js";
+import { askedHead, awaitsObservation, withStatus, sameHead, shortHead } from "../core/ledger.js";
 
 export const BRIEF_BYTES = 3072;
 export const BRIEF_HINT = "L1: loomr show <T> --since <cursor> · L2: loomr body <event_id>";
@@ -326,7 +327,7 @@ export async function outboxMeta(caller, thread) {
 }
 
 export async function executeReply({ file, caller, thread, kind, role, body, blockedKind = null, blockedHead = null, options = null, recommend = null, deadEnds = null, evidence = null,
-  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, takeOver = false, noNotify = false, env, exec, now = Date.now() }) {
+  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, takeOver = false, approve = false, noNotify = false, env, exec, now = Date.now() }) {
   if ((role === undefined || role === null) && caller.terminal && !caller.outbox && thread) {
     const t = readThread(file, thread);
     if (t && bareId(caller.terminal) !== bareId(t.terminal) && (bareId(caller.terminal) === bareId(t.dispatcher_terminal) || (await isGuardedLead(file, caller.terminal, t.repo)))) { role = "lead"; kind ??= "reply"; }
@@ -337,6 +338,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
   role = pickRole("reply", role, "worker");
   const pinned = forEvent != null || forHead != null;
   if (pinned && (kind !== "reply" || role !== "human")) usage("--for-event and --for-head go with --kind reply --role human only");
+  if (approve && (kind !== "reply" || role !== "human")) usage("--approve goes with --kind reply --role human only");
   if (toBot && (role !== LEAD_ROLE || kind !== "reply")) usage("--to-bot goes with a lead's --kind reply only");
   const rework = role === LEAD_ROLE && (kind === "reply" || kind === "decision") && !toBot;
   if (rethink && !rework) usage("--rethink goes with a lead's --kind reply or decision only");
@@ -348,7 +350,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     const { writeOutboxDraft } = await import("./confine.js"), path = writeOutboxDraft(caller.outbox, { kind, body, evidence, options: opts, dead_ends: dead, idempotency_key: idempotencyKey, blocked_kind: blockedKind ?? null, blocked_head: blocking ? blockedHead : null });
     return { outbox: path, thread };
   }
-  let target = null, prevUpdated = null, routine = false;
+  let target = null, prevUpdated = null, routine = false, unclear = false;
   const foreign = rework && !takeOver ? await foreignLead(file, { caller: caller.terminal, t: readThread(file, thread), env, exec }) : null;
   if (foreign) fail(foreign);
   const written = appendAs({ file, caller, key: idempotencyKey, now }, (feed) => {
@@ -357,12 +359,14 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     routine = routineOf(feed, target.thread);
     const stale = pinned && staleApproval(target, forEvent, forHead);
     if (stale) throw new Stale(stale);
-    const approves = kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval" && !refusesApproval(body);
+    const approves = kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval" && approvesNow({ approve, body });
+    if (approve && !approves) throw new Stale("nothing in " + target.thread + " waits for an approval now");
+    unclear = !approves && kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval";
     return { kind, role, thread: target.thread, repo: target.repo, blocked_kind: blockedKind ?? null, body, evidence, options: opts, dead_ends: dead, attempt: caller.thread === target.thread ? caller.attempt : null,
       blocked_head: blocking ? blockedHead ?? askedHead(blockedKind, target) : null,
-      approval_of: approves ? target.blocked_event_id : null, approved_head: approves ? target.blocked_head : null, rethink, to_bot: toBot || null };
+      approval_of: approves ? target.blocked_event_id : null, approved_head: approves ? target.blocked_head : null, approve: approves && approve ? true : null, rethink, to_bot: toBot || null };
   });
-  const notes = [];
+  const notes = unclear && !written.duplicate ? ["recorded as a reply, not as an approval: to approve, say just approve, or pass --approve"] : [];
   let delivered = null;
   if (!written.duplicate && target && !noNotify && env.LOOM_NO_NOTIFY !== "1") {
     try {

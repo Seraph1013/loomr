@@ -50,7 +50,7 @@ test("R1 (AC3): the Inbox row carries the relay; Confirm writes the human's appr
   const a = await row(CARD.A);
   expect(a.relay).toEqual({ decision: "approve", by: "bot:grok", note: null, ts: expect.any(String) });
   const pin = (t) => ({ expected_event_id: t.blocked_event_id, expected_head: t.blocked_head });
-  const confirm = await req("POST", "/api/reply", { token: null, headers: { "idempotency-key": "page-key-1" }, body: { thread: CARD.A, text: "Approve (relayed by bot:grok)", ...pin(a) } });
+  const confirm = await req("POST", "/api/reply", { token: null, headers: { "idempotency-key": "page-key-1" }, body: { thread: CARD.A, text: "Approve (relayed by bot:grok)", approve: true, ...pin(a) } });
   expect(confirm[0]).toBe(200);
   const human = (await readEvents(s.file)).findLast((e) => e.thread === CARD.A);
   expect([human.role, human.approval_of, human.approved_head]).toEqual(["human", a.blocked_event_id, a.blocked_head]);
@@ -62,7 +62,7 @@ test("R1 (AC3): the Inbox row carries the relay; Confirm writes the human's appr
   expect([declined.role, declined.approval_of ?? null]).toEqual(["human", null]);
   s.reask();
   const d = await row(CARD.D), stale = { expected_event_id: "e-old", expected_head: d.blocked_head };
-  expect((await req("POST", "/api/reply", { token: null, headers: { "idempotency-key": "page-key-3" }, body: { thread: CARD.D, text: "Approve (relayed by bot:grok)", ...stale } }))[0]).toBe(409);
+  expect((await req("POST", "/api/reply", { token: null, headers: { "idempotency-key": "page-key-3" }, body: { thread: CARD.D, text: "Approve (relayed by bot:grok)", approve: true, ...stale } }))[0]).toBe(409);
 });
 
 test("inbox.attention: a tripped thread a repo-wide verify has since passed is gone; an unverified tripped one stays", async () => {

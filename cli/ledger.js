@@ -15,7 +15,7 @@ export const KINDS = ["intent", "dispatch", "progress", "evidence", "decision", 
   "workspace_hold", "workspace_ready", "observe_ok", "observe_drift"];
 export const BLOCKED_KINDS = ["needs_input", "awaiting_approval", "observe_timeout"];
 export const FIELDS = ["id", "ts", "thread", "parent_thread", "needs", "repo", "author", "role", "terminal", "kind", "blocked_kind", "idempotency_key", "title", "body", "body_ref", "evidence", "assignee", "successor", "options"];
-export const OPTIONAL_FIELDS = ["dead_ends", "tier", "owns", "attempt", "branch", "gate", "proof", "blocked_head", "approval_of", "approved_head", "rethink", "workspace", "to_bot", "usage", "checkpoint", "setpoint", "observe_window_s", "head", "summary", "dead_end", "witness", "url"], AUTO_TIERS = ["L0", "L1", "L2"];
+export const OPTIONAL_FIELDS = ["dead_ends", "tier", "owns", "attempt", "branch", "gate", "proof", "blocked_head", "approval_of", "approved_head", "approve", "rethink", "workspace", "to_bot", "usage", "checkpoint", "setpoint", "observe_window_s", "head", "summary", "dead_end", "witness", "url"], AUTO_TIERS = ["L0", "L1", "L2"];
 export const WITNESS_BYTES = 2048, OBSERVE_SUMMARY_CHARS = 500;
 export const INLINE_BYTES = 1024, IDLE_MS = 3600e3;
 
@@ -102,7 +102,7 @@ export function checkEvent(e) {
   if (e.role === "bot") {
     if (!BOT_KINDS.has(e.kind)) fail("a bot writes reply, decision or intent only, not " + e.kind);
     if (!BOT_AUTHOR.test(e.author) || e.terminal !== null) fail("a bot writes as bot:<id>, from no terminal");
-    for (const k of ["approval_of", "approved_head", "tier", "owns", "rethink", "dead_ends", "attempt"]) if (e[k] !== undefined) fail("a bot's event carries no " + k + ": only a human approves");
+    for (const k of ["approval_of", "approved_head", "approve", "tier", "owns", "rethink", "dead_ends", "attempt"]) if (e[k] !== undefined) fail("a bot's event carries no " + k + ": only a human approves");
   }
   if (!isTextOrNull(e.thread) || !isTextOrNull(e.parent_thread) || !isTextOrNull(e.terminal) || !isTextOrNull(e.idempotency_key) || !isTextOrNull(e.body)) fail("thread, parent_thread, terminal, idempotency_key, body are string|null");
   if (!Array.isArray(e.needs) || !e.needs.every(isText)) fail("needs must be string[]");
@@ -133,6 +133,7 @@ export function checkEvent(e) {
   if (e.blocked_head !== undefined && (e.kind !== "blocked" || !isText(e.blocked_head))) fail("blocked_head is a non-empty string, on blocked events only");
   if (e.approval_of !== undefined && (e.kind !== "reply" || e.role !== "human" || !isText(e.approval_of))) fail("approval_of is a non-empty string, on a human reply only");
   if (e.approved_head !== undefined && (e.approval_of === undefined || !isText(e.approved_head))) fail("approved_head is a non-empty string, next to approval_of only");
+  if (e.approve !== undefined && (e.approve !== true || e.approval_of === undefined)) fail("approve is true, next to approval_of only");
   if (e.to_bot !== undefined && (e.to_bot !== true || e.kind !== "reply" || e.role !== LEAD_ROLE)) fail("to_bot is true, on a lead's reply only");
   if (e.rethink !== undefined && ((e.kind !== "reply" && e.kind !== "decision" && e.kind !== "dispatch") || e.role !== LEAD_ROLE || !isText(e.rethink))) fail("rethink is a non-empty string, on a lead's reply, decision or dispatch only");
   if ((e.kind === "proof") !== (e.proof !== undefined) || (e.proof !== undefined && (!isObj(e.proof) || !isText(e.proof.branch) || !isText(e.proof.head) || !isText(e.attempt)))) fail("proof is {branch, head, ...} with an attempt, on proof events and only there");

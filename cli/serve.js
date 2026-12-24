@@ -646,6 +646,7 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
         const dismiss = input?.dismiss, thread = str(input, "thread"), text = str(input, "text", true);
         if (dismiss !== undefined && dismiss !== true) return bad(400, "dismiss is true when set");
         if (dismiss && input.text !== undefined) return bad(400, "dismiss takes no text");
+        if (input?.approve !== undefined && (input.approve !== true || dismiss)) return bad(400, "approve is true when set, next to a text");
         if (!thread || (!dismiss && !text)) return bad(400, "reply needs JSON {thread, text} or {thread, dismiss: true} with non-empty strings");
         const idem = idempotencyKey(req, input, thread); if (idem.error) return bad(400, idem.error);
         const pin = {};
@@ -664,7 +665,7 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
           return json({ ok: true, thread, dismissed: true, sent: null, ...(dup ? { duplicate: true } : {}) });
         }
         let sent = null, dup = false;
-        try { const r = await executeReply({ ...reply, kind: "reply", body: text, forEvent: pin.expected_event_id ?? null, forHead: pin.expected_head ?? null }); sent = r.delivered; dup = r.duplicate; }
+        try { const r = await executeReply({ ...reply, kind: "reply", body: text, approve: input.approve === true, forEvent: pin.expected_event_id ?? null, forHead: pin.expected_head ?? null }); sent = r.delivered; dup = r.duplicate; }
         catch (e) { return json({ ok: false, step: "reply", ...(e?.stale ? { stale: true } : {}), error: String(e?.message ?? e) }, e?.stale ? 409 : 500); }
         states.poke();
         return json({ ok: true, thread, sent, ...(dup ? { duplicate: true } : {}) });

@@ -169,13 +169,13 @@ export default function App() {
       catch (err) { notify(false, tr("Expand failed ") + id + " · " + err.message); }
     },
     send: (thread, text) => deliver(thread, (b) => write("/api/reply", b), { thread, text }, replied(thread)),
-    async answer(t, text) {
+    async answer(t, text, approve = false) {
       const thread = t.thread;
       text = String(text ?? "").trim();
       if (!text || held(thread)) return false;
       hold(thread, true);
       setAnswered((m) => new Map(m).set(thread, Date.now()));
-      try { notify(true, replied(thread)(await write("/api/reply", { thread, text, ...questionPin(t) }))); return true; }
+      try { notify(true, replied(thread)(await write("/api/reply", { thread, text, ...(approve ? { approve: true } : {}), ...questionPin(t) }))); return true; }
       catch (err) {
         if (err.sent) { notify(false, unlogged(err)); return true; }
         setAnswered((m) => { const n = new Map(m); n.delete(thread); return n; });

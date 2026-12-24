@@ -1,5 +1,6 @@
 import { tr } from "./i18n.js";
 import { LOOMR } from "./place.js";
+import { saysApprove } from "./approval.js";
 
 export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -35,7 +36,7 @@ export const isLive = (t) => t.status.startsWith("LIVE");
 export const isReady = (t) => !t.retired && !t.shell && t.status === "OPEN" && t.needs_open.length === 0;
 export const isStale = (t) => !t.retired && t.status === "STALE";
 export const pendingOf = (threads) => threads.filter(isPending);
-export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: String(o.label), recommended: o.recommended === true }));
+export const choicesOf = (t) => (t.blocked_options ?? []).map((o) => ({ label: String(o.label), recommended: o.recommended === true, ...(t.blocked_kind === "awaiting_approval" && saysApprove(o.label) ? { approves: true } : {}) }));
 
 export const stuckOf = (threads, { gates = {}, leads = {} } = {}) => {
   const at = new Map(threads.filter((t) => t.terminal && !t.retired).map((t) => [t.terminal, t])), out = [];
@@ -503,11 +504,11 @@ export function freshCount(items, now) {
   while (n < items.length && now - items[n].actMs <= FRESH_WINDOW_MS) n++;
   return Math.min(items.length, Math.max(GROUP_ROWS, n));
 }
-export const replyArgs = (t, text) => ["reply", t.thread, "--kind", "reply", "--role", "human", text];
-export async function deliverReply(feed, thread, text) {
+export const replyArgs = (t, text, approve = false) => ["reply", t.thread, "--kind", "reply", "--role", "human", ...(approve ? ["--approve"] : []), text];
+export async function deliverReply(feed, thread, text, approve = false) {
   const body = String(text ?? "").trim();
   if (!body) return null;
-  const r = await feed(replyArgs(thread, body));
+  const r = await feed(replyArgs(thread, body, approve));
   if (r.code !== 0) return { ok: false, step: "reply", target: thread.terminal ?? thread.thread, note: firstLine(r.stderr || r.stdout) || "exit " + r.code };
   const workerLive = Boolean(thread.terminal) && String(r.stdout ?? "").split("\n").includes("notified " + thread.terminal);
   const waiting = String(r.stdout ?? "").split("\n").find((l) => l.startsWith("waiting: "))?.slice(9).trim() ?? null;

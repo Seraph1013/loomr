@@ -118,6 +118,34 @@ test("F-b: a verify clears an earlier approval question (preserving approval_ask
   expect(await r.thread("G")).toMatchObject({ blocked_kind: null, approval: null });
 });
 
+test("a Chinese refusal stops the merge and is asked again; a Chinese approval, or the button's mark, ships that head", async () => {
+  for (const yes of [["批准"], ["--approve", "批准（由 bot:grok 转达）"]]) {
+    const r = rig();
+    await goal(r, "G");
+    const head = await r.work("G", "src/g.js");
+    await r.tick();
+    await r.worker("G", ["--kind", "blocked", "--blocked-kind", "awaiting_approval", "删掉旧表，可以吗？"]);
+    expect(await r.tick()).toEqual(STOPPED("G"));
+    for (const no of ["不行", "拒绝（由 bot:grok 转达）", "为什么要删？"]) {
+      await r.human("G", no);
+      expect(await r.thread("G")).toMatchObject({ blocked_kind: null, approval: null, approval_asked: true });
+      let step = await r.tick();
+      if (step.action === "noop") { await r.cli(["auto", "resume", "G"]); step = await r.tick(); }
+      if (step.action === "verify_proof") step = await r.tick();
+      expect([no, step.action]).toEqual([no, "stale_approval"]);
+      expect((await r.thread("G")).blocked_kind).toBe("awaiting_approval");
+      expect(r.ships()).toEqual([]);
+    }
+    await r.human("G", ...yes);
+    expect(await r.thread("G")).toMatchObject({ approval: { head } });
+    await r.cli(["auto", "resume", "G"]);
+    let step = await r.tick();
+    if (step.action === "verify_proof") step = await r.tick();
+    expect(step).toMatchObject({ action: "ship", ok: true });
+    expect(r.ships()).toEqual(["ship --merge wt/g-a1"]);
+  }
+}, 60000);
+
 test("a hand-written approval_of that names another question, or another head, approves nothing", async () => {
   const r = rig();
   await goal(r, "G");

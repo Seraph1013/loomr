@@ -1853,7 +1853,7 @@ test("versioned approval: a blocked pins its head, a human reply approves that o
   expect(lines(file).length).toBe(before);
   expect((await feed(file, ["reply", "C", "--kind", "progress", "--for-event", idOf(ask), "x"])).err).toContain("--for-event and --for-head go with --kind reply --role human only");
 
-  const ok = await feed(file, ["reply", "C", "--kind", "reply", "--role", "human", "--for-event", idOf(ask), "--for-head", "aaaaaaa", "Ship"], { author: "victor", terminal: null });
+  const ok = await feed(file, ["reply", "C", "--kind", "reply", "--role", "human", "--for-event", idOf(ask), "--for-head", "aaaaaaa", "--approve", "Ship"], { author: "victor", terminal: null });
   expect(ok.code).toBe(0);
   expect((await readEvents(file)).at(-1)).toMatchObject({ kind: "reply", role: "human", approval_of: idOf(ask), approved_head: "aaaaaaa1111" });
   const approved = await snap();

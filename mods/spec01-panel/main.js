@@ -260,12 +260,12 @@ export default class Spec01Panel extends View {
   toggleScope(cx) { this.scopeOpen = !this.scopeOpen; cx.notify(); }
   send(id, cx) { const i = this.inputs.get(id); return this.answer(id, i?.value() ?? "", cx, i); }
 
-  answer(id, text, cx, input = null) {
+  answer(id, text, cx, input = null, approve = false) {
     const thread = this.threads.find((t) => t.thread === id);
     if (!thread || !text.trim()) return;
     input?.set_value(""); this.receipt = receiptNow(true, tr("Sending → {0}", thread.terminal ?? thread.thread)); cx.notify();
     cx.spawn(async (cx) => {
-      const r = await deliverReply((a) => this.feed(a), thread, text).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
+      const r = await deliverReply((a) => this.feed(a), thread, text, approve).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
       if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
       this.receipt = r?.ok && r.waiting ? receiptNow(false, tr("Saved, not delivered yet · {0}", unsentWhy(r.waiting))) : r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
       this.dirty = true; cx.notify();
@@ -330,7 +330,7 @@ export default class Spec01Panel extends View {
     const label = this.pickedOf(t);
     if (label == null || this.sentPick(t)) return;
     this.sentPicks.set(t.thread, { at: t.blocked_at, label });
-    this.answer(t.thread, label, cx);
+    this.answer(t.thread, label, cx, null, choicesOf(t).some((c) => c.label === label && c.approves));
   }
 
   radio(on) {

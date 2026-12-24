@@ -151,7 +151,7 @@ function SnoozeMenu(props) {
 const RELAY_SAYS = { approve: "approve", reject: "reject", dismiss: tr("dismiss as obsolete") };
 function RelayTicket(props) {
   const r = () => props.t.relay, by = () => r().by ?? tr("a bot");
-  const confirm = () => (r().decision === "dismiss" ? props.act.dismiss(props.t) : props.act.answer(props.t, (r().decision === "approve" ? tr("Approve") : tr("Reject")) + tr(" (relayed by ") + by() + ")"));
+  const confirm = () => (r().decision === "dismiss" ? props.act.dismiss(props.t) : props.act.answer(props.t, (r().decision === "approve" ? tr("Approve") : tr("Reject")) + tr(" (relayed by ") + by() + ")", r().decision === "approve"));
   const decline = () => props.act.answer(props.t, tr("Declined: the ") + r().decision + tr(" relayed by ") + by() + tr(" is not confirmed"));
   return (
     <div data-relay={props.t.thread} role="note" class="flex min-w-0 flex-col gap-1.5 rounded-[10px] bg-fill px-2.5 py-2">
@@ -196,9 +196,9 @@ const AnyPending = (props) => (props.t.workspace && !props.t.blocked_kind ? <Wor
 
 function PendingCard(props) {
   const ask = () => props.t.ask;
-  const answer = (text) => props.act.answer(props.t, text);
+  const answer = (text) => props.act.answer(props.t, text), picked = (label) => props.act.answer(props.t, label, choices().some((c) => c.label === label && c.approves));
   const choices = () => choicesOf(props.t);
-  const pick = createPick(() => props.t.blocked_at, choices, answer);
+  const pick = createPick(() => props.t.blocked_at, choices, picked);
   const [allOpts, setAllOpts] = createSignal(false);
   const [own, setOwn] = createSignal(Boolean(props.act.drafts[props.t.thread]));
   const [more, setMore] = createSignal(false);

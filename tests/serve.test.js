@@ -958,7 +958,7 @@ test("POST /api/reply with the question's version: a match approves it, a stale 
   expect(hc.calls.some((c) => c[1] === "send")).toBe(false);
   expect((await readEvents(file)).length).toBe(before);
 
-  const r = await post({ thread: "B1", text: "A", expected_event_id: ask.id });
+  const r = await post({ thread: "B1", text: "A", approve: true, expected_event_id: ask.id });
   expect(r.status).toBe(200);
   expect((await readEvents(file)).at(-1)).toMatchObject({ kind: "reply", role: "human", body: "A", approval_of: ask.id });
   expect(foldThreads(await readEvents(file)).find((t) => t.thread === "B1").approval).toMatchObject({ event_id: ask.id, head: null });
@@ -973,7 +973,7 @@ test("POST /api/reply: the row carries a pinned head, and an answer naming it ap
   await run(["reply", "B1", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--head", "1234567abc", "new ask"], { env, stdin: () => "" });
   const row = (await (await fetch(base + "/api/state")).json()).threads.find((t) => t.thread === "B1");
   expect(row.blocked_head).toBe("1234567abc");
-  const r = await post({ thread: "B1", text: "A", expected_event_id: row.blocked_event_id, expected_head: row.blocked_head });
+  const r = await post({ thread: "B1", text: "A", approve: true, expected_event_id: row.blocked_event_id, expected_head: row.blocked_head });
   expect(r.status).toBe(200);
   expect((await readEvents(file)).at(-1)).toMatchObject({ approval_of: row.blocked_event_id, approved_head: "1234567abc" });
 });
