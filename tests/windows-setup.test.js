@@ -3,7 +3,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, re
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { KEYS, addKeys, addSection, dropSection, installLoomr, ledgerDir, rollbackLoomr, stage, stateOf, storeOf, uninstallLoomr } from "../cli/setup.js";
+import { OLD_KEYS as KEYS, addKeys, addSection, dropSection, installLoomr, ledgerDir, rollbackLoomr, stage, stateOf, storeOf, uninstallLoomr } from "../cli/setup.js";
 import { isOurs } from "../cli/guard.js";
 import { makeEvent } from "../cli/ledger.js";
 
@@ -196,7 +196,29 @@ win("keys: Herdr's file is never made for it, a file that holds loomr's keys alo
   await installLoomr({ ...own, versionDir: build(own, "v1") });
   await uninstallLoomr(own);
   expect(read(join(own.herdr, "keys.json"))).toBe(before);
-  for (const t of ["{}", '{"a":1}', '\ufeff{\n  "a": {}\n}\n', '{\r\n    "a": 1\r\n}\r\n']) { const { text, piece } = addSection(t, KEYS); expect([JSON.parse(text.replace("\ufeff", ""))["layout:loomr"], dropSection(text, piece)]).toEqual([KEYS, t]); }
+  for (const t of ["{}", '{"a":1}', '\ufeff{\n  "a": {}\n}\n', '{\r\n    "a": 1\r\n}\r\n']) { const { text, piece } = addSection(t, "layout:loomr", KEYS); expect([JSON.parse(text.replace("\ufeff", ""))["layout:loomr"], dropSection(text, "layout:loomr", piece)]).toEqual([KEYS, t]); }
+});
+
+win("keys: every section the version ships is added, an older one is brought up to date, the user's own section stays, and a rollback puts the old ones back", async () => {
+  const next = { "layout:loomr": { ...KEYS, "ctrl-alt-up": "space.prev" }, "layout:loomr-mine": { ...KEYS, "ctrl-alt-up": "space.prev" } }, with2 = (u, id) => { const v = build(u, id); put(join(v, "layouts", "keys.windows.json"), j(next)); return v; };
+  const u = user(), file = join(u.herdr, "keys.json"), before = read(file);
+  await installLoomr({ ...u, versionDir: with2(u, "v1") });
+  expect(JSON.parse(read(file))).toEqual({ global: { "ctrl-t": "mine" }, ...next });
+  await uninstallLoomr(u);
+  expect(read(file)).toBe(before);
+  const o = user(), at = join(o.herdr, "keys.json");
+  legacy(o);
+  const old = read(at);
+  await installLoomr({ ...o, versionDir: with2(o, "v1"), src: "Z:\\x" });
+  expect(JSON.parse(read(at))).toEqual({ global: { a: "b" }, ...next });
+  const changed = JSON.parse(read(at)); changed.global.extra = "since";
+  writeFileSync(at, j(changed));
+  await rollbackLoomr(o);
+  expect(JSON.parse(read(at))).toEqual({ ...JSON.parse(old), global: { a: "b", extra: "since" } });
+  const m = user({ keys: { global: {}, "layout:loomr-mine": { "ctrl-j": "user.mine" } } }), path = join(m.herdr, "keys.json"), own = read(path), r = await installLoomr({ ...m, versionDir: with2(m, "v1") });
+  expect([said(r, "keys-theirs")[0].args[1], JSON.parse(read(path))["layout:loomr-mine"], JSON.parse(read(path))["layout:loomr"]]).toEqual(["layout:loomr-mine", { "ctrl-j": "user.mine" }, next["layout:loomr"]]);
+  await uninstallLoomr(m);
+  expect(read(path)).toBe(own);
 });
 
 win("what the user made or changed is kept: a theme of the same name, an edited layout, a skill link to elsewhere; a stranger's loomr.exe stops it", async () => {
@@ -232,7 +254,8 @@ win("a hook file that is not JSON is left alone and the exit code says so; a mov
 win("stage copies what Herdr and the agents load, with the kernel in each mod and none of what Herdr writes there", () => {
   const u = user(), src = join(import.meta.dir, ".."), to = join(storeOf(u.home), "versions", "s1");
   put(join(to, "bin", "loomr.exe"), "x");
-  stage({ src, to, head: "abc", version: "0" });
+  stage({ src, to, head: "abc", version: "0", bin: "D:\\my tools" });
+  for (const m of ["loomr", "spec01-panel"]) expect(read(join(to, "mods", m, "core", "place.js"))).toBe('export const LOOMR = "D:/my tools/loomr.exe";\n');
   for (const p of ["mods/loomr/main.js", "mods/loomr/core/view.js", "mods/spec01-panel/core/view.js", "mods/spec01-panel/kit/tokens.js", "layouts/loomr.json", "themes/flockbook.json", "themes/LICENSE-flockbook", "skills/lead/SKILL.md", "uninstall.ps1", "scripts/setup-common.ps1"]) expect([p, stateOf(join(to, p)).kind]).toEqual([p, "file"]);
   for (const p of ["mods/loomr/gpui-kit.d.ts", "mods/spec01-kit"]) expect([p, existsSync(join(to, p))]).toEqual([p, false]);
   for (const p of ["install.ps1", "uninstall.ps1", "scripts/setup-common.ps1"]) expect([p, readFileSync(join(src, p)).subarray(0, 3).toString("hex")]).toEqual([p, "efbbbf"]);

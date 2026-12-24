@@ -86,10 +86,10 @@ function Find-Bun([string]$Given) {
 
 $script:Words = @{
   "wrote" = "写入    {0}"; "linked" = "链接    {0}"; "removed" = "清掉    {0}"; "restored" = "还原    {0}"; "hook" = "拦截钩子 {0}"; "unhooked" = "去掉钩子 {0}"
-  "keys-added" = "快捷键  已把 Loomr 的 12 个键加进 {0}，其他键没有动"
+  "keys-added" = "快捷键  已把 Loomr 的键加进 {0}，其他键没有动"
   "keys-repair" = "修复    {0} 里只剩 Loomr 的键（旧版安装造成的），已移走；下次打开 Herdr 时它会写回自己的默认键，随后 Loomr 再把自己的键加进去"
   "keys-later" = "快捷键  Herdr 还没有写过自己的快捷键文件，先不建。第一次用 Loomr 布局时会自动加上，Herdr 的默认键都在"
-  "keys-theirs" = "保留    {0} 里的 Loomr 快捷键是你自己写的，没有动"
+  "keys-theirs" = "保留    {0} 里的 {1} 是你自己写的，没有动"
   "keys-dropped" = "快捷键  已从 {0} 去掉 Loomr 的键，其他键没有动"
   "theirs" = "保留    {0} 是你自己的文件，没有覆盖"
   "skill-theirs" = "注意    {0} 已被别的 Skill 占用，没有覆盖；Loomr 的同名 Skill 因此没有装上"

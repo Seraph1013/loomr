@@ -9,8 +9,8 @@ import { processInfo, runningImages } from "./win32.js";
 import { claimName } from "./winbox.js";
 import { isObj } from "../core/view.js";
 
-export const EXES = ["loomr.exe", "loom.exe", "feed.exe"], HELPER = "flockbook/bin/flockbook-modfeed.exe", HELPER_MARK = "flockbook/bin/.loomr-installed", SECTION = "layout:loomr";
-export const KEYS = {
+export const EXES = ["loomr.exe", "loom.exe", "feed.exe"], HELPER = "flockbook/bin/flockbook-modfeed.exe", HELPER_MARK = "flockbook/bin/.loomr-installed", SECTION = "layout:loomr", KEY_FILE = "keys.windows.json";
+export const OLD_KEYS = {
   "ctrl-b": "loomr.sidebar", "ctrl-`": "loomr.terminal", "ctrl-shift-r": "loomr.resources", "ctrl-f": "loomr.find", "ctrl-g": "loomr.find-next", "ctrl-shift-g": "loomr.find-prev",
   "ctrl-alt--": "loomr.text-smaller", "ctrl-alt-=": "loomr.text-larger", "ctrl-alt-0": "loomr.text-default", "ctrl-alt-shift-left": "loomr.move-left", "ctrl-alt-shift-right": "loomr.move-right", "ctrl-shift-,": "loomr.settings",
 };
@@ -145,29 +145,45 @@ export function recover(store, dry = false) {
 }
 
 const indentOf = (t) => /\n([ \t]+)"/.exec(t)?.[1] ?? "  ";
-export function addSection(t, value) {
-  const doc = JSON.parse(t.replace(/^\ufeff/, "")), end = t.lastIndexOf("}"), pad = indentOf(t), eol = t.includes("\r\n") ? "\r\n" : "\n", head = t.slice(0, end).trimEnd();
-  const body = JSON.stringify(value, null, pad).split("\n").join(eol + pad), piece = (Object.keys(doc).length ? "," : "") + eol + pad + JSON.stringify(SECTION) + ": " + body + (head.length === end ? eol : "");
+const parsed = (t) => JSON.parse(t.replace(/^\ufeff/, ""));
+export function addSection(t, section, value) {
+  const doc = parsed(t), end = t.lastIndexOf("}"), pad = indentOf(t), eol = t.includes("\r\n") ? "\r\n" : "\n", head = t.slice(0, end).trimEnd();
+  const body = JSON.stringify(value, null, pad).split("\n").join(eol + pad), piece = (Object.keys(doc).length ? "," : "") + eol + pad + JSON.stringify(section) + ": " + body + (head.length === end ? eol : "");
   return { text: head + piece + t.slice(head.length), piece };
 }
-export function dropSection(t, piece) {
-  if (piece && t.split(piece).length === 2) { const cut = t.replace(piece, () => ""); try { if (!(SECTION in JSON.parse(cut.replace(/^\ufeff/, "")))) return cut; } catch {} }
-  const doc = JSON.parse(t.replace(/^\ufeff/, "")), eol = t.includes("\r\n") ? "\r\n" : "\n";
-  delete doc[SECTION];
+export function dropSection(t, section, piece) {
+  if (piece && t.split(piece).length === 2) { const cut = t.replace(piece, () => ""); try { if (!(section in parsed(cut))) return cut; } catch {} }
+  const doc = parsed(t), eol = t.includes("\r\n") ? "\r\n" : "\n";
+  delete doc[section];
   return (t.startsWith("\ufeff") ? "\ufeff" : "") + JSON.stringify(doc, null, indentOf(t)).split("\n").join(eol) + (/\n\s*$/.test(t) ? eol : "");
 }
-function keysPlan(path, rec) {
+const keysOf = (versionDir) => json(join(versionDir, "layouts", KEY_FILE)) ?? { [SECTION]: OLD_KEYS };
+const addedBy = (rec) => rec?.keys?.added ?? (rec?.legacy ? { [SECTION]: { value: OLD_KEYS } } : {});
+const wrote = (doc, section, added) => Boolean(doc?.[section] && added[section] && isDeepStrictEqual(doc[section], added[section].value));
+function withoutOurs(t, added) {
+  const doc = parsed(t), mine = Object.keys(added).filter((section) => wrote(doc, section, added)).reverse();
+  if (!mine.length) return null;
+  if (mine.length === Object.keys(doc).length && !mine.some((section) => added[section].piece)) return "";
+  return mine.reduce((now, section) => dropSection(now, section, added[section].piece), t);
+}
+function keysPlan(path, rec, sections) {
   const t = text(path);
   if (t === null) return { want: null, keys: { pending: true } };
   let doc;
-  try { doc = JSON.parse(t.replace(/^\ufeff/, "")); } catch (e) { refuse("bad-json", path, e.message); }
+  try { doc = parsed(t); } catch (e) { refuse("bad-json", path, e.message); }
   if (!isObj(doc)) refuse("bad-json", path, "not an object");
-  const has = doc[SECTION], ours = has && (isDeepStrictEqual(has, rec?.keys?.added ?? KEYS) || isDeepStrictEqual(has, KEYS));
-  if (ours && Object.keys(doc).length === 1) return { want: GONE, keys: { pending: true }, note: "keys-repair" };
-  if (has && !ours) return { want: null, keys: { theirs: true } };
-  if (ours && isDeepStrictEqual(has, KEYS)) return { want: null, keys: { added: KEYS, piece: rec?.keys?.piece ?? null } };
-  const { text: next, piece } = addSection(ours ? dropSection(t, rec?.keys?.piece) : t, KEYS);
-  return { want: textFile(next), keys: { added: KEYS, piece }, note: "keys-added" };
+  const was = addedBy(rec), ours = (section) => wrote(doc, section, was) || isDeepStrictEqual(doc[section], sections[section]) || (section === SECTION && isDeepStrictEqual(doc[section], OLD_KEYS));
+  if (Object.keys(doc).length && Object.keys(doc).every(ours)) return { want: GONE, keys: { pending: true }, note: "keys-repair" };
+  const theirs = Object.keys(sections).filter((section) => section in doc && !ours(section)), added = {};
+  let next = t;
+  for (const [section, value] of Object.entries(sections)) {
+    if (theirs.includes(section)) continue;
+    if (isDeepStrictEqual(doc[section], value)) { added[section] = { value, piece: was[section]?.piece ?? null }; continue; }
+    const r = addSection(section in doc ? dropSection(next, section, was[section]?.piece) : next, section, value);
+    next = r.text; added[section] = { value, piece: r.piece };
+  }
+  for (const section of Object.keys(was)) if (!(section in sections) && wrote(doc, section, was)) next = dropSection(next, section, was[section].piece);
+  return { want: next === t ? null : textFile(next), keys: { added, ...(theirs.length ? { theirs } : {}) }, note: "keys-added" };
 }
 function sharedPlan(path, gone, to) {
   const t = text(path), doc = t === null ? null : json(path);
@@ -229,12 +245,12 @@ async function idle(where, waitMs) {
 }
 
 const SOURCE = ["cli", "core", "web/dist", "mods", "layouts", "themes", "skills", "scripts", "package.json", "install.ps1", "uninstall.ps1"];
-function sourceOf(src, to) {
+function sourceOf(src, to, bin) {
   const hash = createHash("sha256"), walk = (p, rel) => { const st = lstatSync(p, { throwIfNoEntry: false }); if (!st) return; if (st.isDirectory()) { for (const n of names(p)) if (!MADE.includes(n) || rel === "") walk(join(p, n), rel + "/" + n); } else if (st.isFile()) hash.update(rel + "\0" + sha(readFileSync(p)) + "\n"); };
   for (const s of SOURCE) walk(join(src, s), s);
-  return hash.update("helper " + existsSync(join(to, "bin", "flockbook-modfeed.exe"))).digest("hex");
+  return hash.update("bin " + bin + "\0helper " + existsSync(join(to, "bin", "flockbook-modfeed.exe"))).digest("hex");
 }
-export function stage({ src, to, head = null, version }) {
+export function stage({ src, to, head = null, version, bin = null }) {
   const copy = (from, at) => cpSync(from, at, { recursive: true, dereference: true, filter: (p) => !(MADE.includes(basename(p)) && dirname(dirname(p)).toLowerCase() === resolve(src, "mods").toLowerCase()) && basename(p) !== "node_modules" });
   for (const n of names(join(src, "mods"))) {
     const from = join(src, "mods", n);
@@ -242,13 +258,14 @@ export function stage({ src, to, head = null, version }) {
     copy(from, join(to, "mods", n));
     mkdirSync(join(to, "mods", n, "core"), { recursive: true });
     for (const f of names(join(src, "core")).filter((f) => f.endsWith(".js"))) copyFileSync(join(src, "core", f), join(to, "mods", n, "core", f));
+    if (bin) writeFileSync(join(to, "mods", n, "core", "place.js"), "export const LOOMR = " + JSON.stringify(join(bin, "loomr.exe").replaceAll("\\", "/")) + ";\n");
     if (n === "spec01-panel") { mkdirSync(join(to, "mods", n, "kit"), { recursive: true }); for (const f of names(join(src, "mods", "spec01-kit")).filter((f) => f.endsWith(".js"))) copyFileSync(join(src, "mods", "spec01-kit", f), join(to, "mods", n, "kit", f)); }
   }
   for (const d of ["layouts", "themes", "skills"]) if (existsSync(join(src, d))) copy(join(src, d), join(to, d));
   mkdirSync(join(to, "scripts"), { recursive: true });
   for (const f of ["install.ps1", "uninstall.ps1", "scripts/setup-common.ps1"]) if (existsSync(join(src, f))) copyFileSync(join(src, f), join(to, f));
   if (!existsSync(join(to, "mods", "loomr", "main.js"))) refuse("no-mod", src);
-  save(join(to, "version.json"), { id: basename(to), version, head, src: resolve(src), source: sourceOf(src, to), at: new Date().toISOString() });
+  save(join(to, "version.json"), { id: basename(to), version, head, src: resolve(src), source: sourceOf(src, to, bin), at: new Date().toISOString() });
 }
 
 const layoutMods = (doc) => { const out = new Set(), walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (isObj(n)) { if (typeof n.mod === "string") out.add(n.mod); Object.values(n).forEach(walk); } }; walk(doc); return out; };
@@ -309,10 +326,10 @@ export async function installLoomr({ home, herdr, bin, versionDir, src = null, e
   for (const n of names(join(versionDir, "themes")).filter((n) => n.endsWith(".json"))) { const p = join(herdr, "themes", n); take(p, fileOf(join(versionDir, "themes", n)), { adopt: false, clash: () => { say("theirs", p); return false; } }); }
   for (const root of skillRoots(home)) for (const n of names(join(versionDir, "skills"))) { const p = join(root, n); take(p, { kind: "link", target: join(versionDir, "skills", n) }, { clash: (now) => { if (now.kind === "link" && ourSkill(now.target, n, store)) return true; say("skill-theirs", p); return false; } }); }
 
-  const keysFile = join(herdr, "keys.json"), keys = keysPlan(keysFile, rec);
+  const keysFile = join(herdr, "keys.json"), keys = keysPlan(keysFile, rec, keysOf(versionDir));
   next.keys = keys.keys;
   if (keys.want) add(keysFile, keys.want, keys.note, { json: true });
-  if (keys.keys.pending) say("keys-later"); else if (keys.keys.theirs) say("keys-theirs", keysFile);
+  if (keys.keys.pending) say("keys-later"); else if (keys.keys.theirs) say("keys-theirs", keysFile, keys.keys.theirs.join(", "));
   take(join(herdr, "loomr", "paths.json"), textFile(JSON.stringify({ loomr: join(bin, "loomr.exe").replaceAll("\\", "/"), state: ledgerDir(home).replaceAll("\\", "/"), ...(keys.keys.pending ? { keys: "pending" } : {}) }, null, 2) + "\n"), { clash: (now) => { const p = json(join(herdr, "loomr", "paths.json")); return now.kind === "file" && p && typeof p.loomr === "string" ? true : refuse("taken", join(herdr, "loomr", "paths.json")); }, note: null });
 
   const goneLayouts = [], goneMods = [];
@@ -394,7 +411,12 @@ export async function rollbackLoomr({ home, dry = false, waitMs = 5000, onStep }
     if (config && !like(now, after) && !like(now, before)) {
       const t = before.copy ? text(before.copy) : null;
       if (agent) want = agent === "pi" ? before : reworked(scratch, path, transplant(t, agent)) ?? now;
-      else if (basename(path) === "keys.json") { const had = t && JSON.parse(t.replace(/^\ufeff/, ""))[SECTION], cur = json(path); want = !cur || (cur[SECTION] && !isDeepStrictEqual(cur[SECTION], rec.keys.added)) ? now : isDeepStrictEqual(had ?? null, cur[SECTION] ?? null) ? now : (() => { const off = cur[SECTION] ? dropSection(text(path), rec.keys.piece) : text(path); return textFile(had ? addSection(off, had).text : off); })(); }
+      else if (basename(path) === "keys.json") {
+        const cur = text(path), had = t === null ? {} : parsed(t), off = cur === null ? null : withoutOurs(cur, addedBy(rec));
+        let back = off === null || off === "" ? cur : off;
+        if (back !== null) for (const section of Object.keys(addedBy(rec))) if (had[section] && !(section in parsed(back))) back = addSection(back, section, had[section]).text;
+        want = back === null || back === cur ? now : textFile(back);
+      }
       else want = now;
       say("merged-back", path);
     }
@@ -405,7 +427,8 @@ export async function rollbackLoomr({ home, dry = false, waitMs = 5000, onStep }
     const s = sharedPlan(join(rec.herdr, "shared.json"), ["loomr-mine", "loomr-edited"], "loomr"), p = join(rec.herdr, "shared.json");
     if (s && !items.some((i) => same(i.path, p))) items.push({ path: p, want: s.want, json: true });
   }
-  if (rec.keys?.pending === undefined && !j.keysAdded && rec.keys?.added && !j.items.some((i) => basename(i.path) === "keys.json")) { const p = join(rec.herdr, "keys.json"), cur = json(p); if (cur && isDeepStrictEqual(cur[SECTION], rec.keys.added)) items.push({ path: p, want: textFile(dropSection(text(p), rec.keys.piece)), json: true }); }
+  const keysFile = join(rec.herdr, "keys.json");
+  if (rec.keys?.added && !j.keysAdded && existsSync(keysFile) && !j.items.some((i) => same(i.path, keysFile))) { const off = withoutOurs(text(keysFile), rec.keys.added); if (off) items.push({ path: keysFile, want: textFile(off), json: true }); }
   const ledger = j.ledger?.op === "migrate" && j.ledger.backup && backupState(dirname(j.ledger.backup), basename(j.ledger.backup))?.status === "committed" ? { op: "rollback", backup: j.ledger.backup } : null;
   if (dry) { for (const i of items) say(i.want.kind === "absent" ? "would-remove" : "would-put", i.path); if (ledger) say("would-unmigrate", ledger.backup); return { code: 0, lines, dry: true }; }
   const { journal, done } = commit(store, { id: freshId(store, stampId() + "-rollback"), kind: "rollback", items, ledger, onStep });
@@ -442,9 +465,13 @@ export async function uninstallLoomr({ home, herdr, bin, env = process.env, dry 
         if (off) push(path, off, "unhooked", { json: true });
       } catch (e) { say("hook-bad", path, e.message); }
     }
-    const keysFile = join(at.herdr, "keys.json"), doc = json(keysFile), added = rec.keys?.added ?? (rec.legacy ? KEYS : null);
-    if (doc?.[SECTION]) { if (added && isDeepStrictEqual(doc[SECTION], added)) { if (Object.keys(doc).length === 1 && !rec.keys?.piece) push(keysFile, GONE, "keys-dropped", { json: true }); else push(keysFile, textFile(dropSection(text(keysFile), rec.keys?.piece)), "keys-dropped", { json: true }); } else say("keys-theirs", keysFile); }
-    else if (existsSync(keysFile) && !doc) say("json-skipped", keysFile);
+    const keysFile = join(at.herdr, "keys.json"), doc = json(keysFile), added = addedBy(rec);
+    if (existsSync(keysFile) && !doc) say("json-skipped", keysFile);
+    if (doc) {
+      const off = withoutOurs(text(keysFile), added), left = Object.keys(doc).filter((section) => /^layout:loomr(?:-mine)?$/.test(section) && !wrote(doc, section, added));
+      if (off !== null) push(keysFile, off === "" ? GONE : textFile(off), "keys-dropped", { json: true });
+      if (left.length) say("keys-theirs", keysFile, left.join(", "));
+    }
     const shared = sharedPlan(join(at.herdr, "shared.json"), [...gone, "loomr", "loomr-mine"], existsSync(join(at.herdr, "layouts", "flockbook.json")) ? "flockbook" : null);
     if (shared) push(join(at.herdr, "shared.json"), shared.want, null, { json: true });
     if (existsSync(recordPath(store))) push(recordPath(store), GONE, null);
@@ -471,11 +498,11 @@ export function addKeys({ home, onStep }) {
   locked(store);
   const rec = recordOf(store);
   if (!rec?.keys?.pending) return { code: 0, lines };
-  const path = join(rec.herdr, "keys.json"), plan = keysPlan(path, rec), pathsFile = join(rec.herdr, "loomr", "paths.json");
+  const path = join(rec.herdr, "keys.json"), plan = keysPlan(path, rec, keysOf(join(store, "versions", rec.current))), pathsFile = join(rec.herdr, "loomr", "paths.json");
   if (plan.keys.pending) return { code: 0, lines };
   const paths = textFile(JSON.stringify({ ...json(pathsFile), keys: undefined }, null, 2) + "\n"), next = { ...rec, keys: plan.keys, owned: { ...rec.owned, [Object.keys(rec.owned).find((p) => same(p, pathsFile)) ?? pathsFile]: plain(paths) } };
   commit(store, { id: freshId(store, stampId() + "-keys"), kind: "keys", items: [...(plan.want ? [{ path, want: plan.want, json: true }] : []), { path: pathsFile, want: paths }, { path: recordPath(store), want: textFile(JSON.stringify(next, null, 2) + "\n") }], onStep });
-  say(plan.keys.theirs ? "keys-theirs" : "keys-added", path);
+  say(plan.keys.theirs ? "keys-theirs" : "keys-added", path, plan.keys.theirs?.join(", ") ?? "");
   return { code: 0, lines };
 }
 
@@ -487,7 +514,7 @@ export async function setup(args, { env = process.env, version } = {}) {
   const home = resolve(o.home ?? homeOf(env)), opts = { ...o, env, home, herdr: resolve(o.herdr ?? join(home, ".config", "herdr-app")), bin: resolve(o.bin ?? join(home, ".local", "bin")), ...(o.waitMs ? { waitMs: Number(o.waitMs) } : {}) };
   let r;
   try {
-    if (what === "stage") { stage({ src: resolve(o.src), to: resolve(o.versionDir), head: o.head || null, version }); r = { code: 0, lines: [] }; }
+    if (what === "stage") { stage({ src: resolve(o.src), to: resolve(o.versionDir), head: o.head || null, version, bin: opts.bin }); r = { code: 0, lines: [] }; }
     else if (what === "install") r = await installLoomr(opts);
     else if (what === "rollback") r = await rollbackLoomr(opts);
     else if (what === "uninstall") r = await uninstallLoomr(opts);

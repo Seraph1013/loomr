@@ -1,8 +1,8 @@
-import { exec, checking } from "herdr";
+import { exec, checking, home } from "herdr";
 import { shared, setShared, terminals, agents, spaces } from "./snap.js";
 import { tabAgents } from "./state.js";
 import { setting } from "./config.js";
-import { KEY_GUARDED, onWindows } from "./desk.js";
+import { KEY_GUARDED, loomrName, onWindows } from "./desk.js";
 import { pureFor, orchestrators, readMarkers, repeatTags, bare, agentTitle, tabTitle, engineOf } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
 
@@ -28,7 +28,7 @@ function guarded() {
 
 export async function renameLead(id, name) {
   let r;
-  try { r = await exec("loomr", ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
+  try { r = await exec(loomrName(home()), ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
   if (r?.code !== 0) return String(r?.stderr || r?.stdout || tr("loomr did not answer")).trim().split("\n")[0];
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};

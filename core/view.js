@@ -1,4 +1,5 @@
 import { tr } from "./i18n.js";
+import { LOOMR } from "./place.js";
 
 export const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -8,7 +9,7 @@ export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "You",
 export const ROLE_TAG = { orchestrator: "LEAD", worker: "WORKER", human: "YOU", system: "SYS" };
 export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved", observe_ok: "observed ok", observe_drift: "observed drift" };
 
-export const feedBin = (h) => `${h}/.local/bin/loomr`;
+export const feedBin = (h) => LOOMR ?? `${h}/.local/bin/loomr`;
 export const stateDir = (h) => `${h}/loomr/.state`;
 export const firstLine = (s) => String(s ?? "").trim().split("\n")[0];
 export const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();

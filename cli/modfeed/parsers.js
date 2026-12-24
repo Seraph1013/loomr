@@ -6,6 +6,7 @@ import { basename, dirname, extname, join as nodeJoin, } from "node:path";
 import { MfError } from "./error.js";
 import { DOC_EXTS, } from "./win.js";
 import { feedDroid, isDroidLine, readDroidSessionMeta } from "./droid.js";
+import { MONTHS } from "../../core/i18n.js";
 
 export const TEXT_CAP = 20000;
 export const OUTPUT_CAP = 400;
@@ -1516,7 +1517,6 @@ function localDate(ms) {
   return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), hh: String(d.getHours()).padStart(2, "0"), mm: String(d.getMinutes()).padStart(2, "0"), dayStart: new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() };
 }
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function clockOf(ms) {
   const l = localDate(ms);

@@ -41,7 +41,7 @@ export function relabel() {
 }
 
 const DAYS = { Sun: "周日", Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六" };
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const span = (s) => s.replace(/(\d+)h/, "$1 小时").replace(/(\d+)m/, "$1 分").replace(/(\d+)s/, "$1 秒");
 const ROW_PARTS = [
   [/^Worked (.+)$/, (m) => "用时 " + span(m[1])], [/^(\d+) tools?$/, (m) => m[1] + " 次工具调用"], [/^Yesterday (.+)$/, (m) => "昨天 " + m[1]],

@@ -70,11 +70,11 @@ try {
   $modfeed = Join-Path $src "cli\modfeed.js"
   if (-not $SkipModfeed -and (Test-Path -LiteralPath $modfeed -PathType Leaf)) {
     Write-Line "编译    会话程序 flockbook-modfeed.exe"
-    Build-Program $modfeed "flockbook-modfeed.exe" @() @("version", "--home", $herdr)
+    Build-Program $modfeed "flockbook-modfeed.exe" @("--windows-hide-console") @("version", "--home", $herdr)
   }
   Remove-Item -LiteralPath $build -Recurse -Force
   $exe = Join-Path $version "bin\loomr.exe"
-  $code = Invoke-Setup $exe @("setup", "stage") (@("--src", $src, "--version-dir", $version) + $(if ($head) { @("--head", $head) } else { @() }))
+  $code = Invoke-Setup $exe @("setup", "stage") (@("--src", $src, "--version-dir", $version, "--bin", $bin) + $(if ($head) { @("--head", $head) } else { @() }))
   if ($code -eq 0) {
     if ($AcceptNoReturn) { $flags += "--accept-no-return" }
     $code = Invoke-Setup $exe @("setup", "install") (@("--src", $src, "--version-dir", $version, "--herdr", $herdr, "--bin", $bin) + $flags)
