@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
 import { LEAD_ROLE, ringDeliverer, look, readThreads } from "./ledger.js";
-import { claimGone, dropClaim, newClaim, openDb, readTx, writeTx } from "./db.js";
+import { claimGone, dropClaim, newClaim, openDb, pidDead, readTx, writeTx } from "./db.js";
 import { sameHead } from "../core/ledger.js";
 import { kvAdvance, kvAll, kvGet, kvPin, kvPut, kvUpdate } from "./store.js";
 import { markerOf, terminalMarkers } from "./registry.js";
@@ -17,6 +17,14 @@ export function runsServe({ name, command, started, wrote }) {
   const args = String(command ?? "").trim().replace(/^(?:"[^"]*"|\S+)\s*/, ""), inTime = started <= wrote + SLACK_MS;
   if (OURS.test(name)) return command ? /^serve\b/.test(args) : inTime;
   return /^bun\.exe$/i.test(name) && (/(?:main|feed)\.js"?\s+serve\b/.test(args) || inTime);
+}
+export const holdsQueue = ({ name, started, claimed }) => (OURS.test(name) || /^bun\.exe$/i.test(name)) && started <= claimed + SLACK_MS;
+export function queueHeld(path, pid) {
+  if (!(pid > 0) || pidDead(pid)) return false;
+  if (process.platform !== "win32") return true;
+  const table = processTable(), p = table.get(pid);
+  if (!table.size) return true;
+  try { return Boolean(p) && holdsQueue({ name: p.name, started: Number(p.start / 10000n) - UNIX_AT, claimed: statSync(path).ctimeMs }); } catch { return true; }
 }
 export function servePid(file) {
   const path = pidPath(file);

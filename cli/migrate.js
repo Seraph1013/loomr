@@ -3,7 +3,7 @@ import { chmodSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSy
 import { basename, dirname, join, resolve } from "node:path";
 import { WAKE, checkEvent, sha256 } from "./ledger.js";
 import { closeDb, fail, insertEvent, pidDead, rebuild, stageStore, storePath, writeTx, Exit, LEGACY_FEED, STORE_FILE } from "./db.js";
-import { servePid, serveStop } from "./notify-queue.js";
+import { queueHeld, servePid, serveStop } from "./notify-queue.js";
 import { validatePrompts } from "./prompts.js";
 import { foldThreads } from "../core/ledger.js";
 import { isObj, oneLine } from "../core/view.js";
@@ -53,7 +53,7 @@ function preflight({ dir, source, target }) {
   const taken = TAILS.map((tail) => target + tail).find(there);
   if (taken) fail(taken + " already exists: loomr migrate never writes over a store");
   if (!there(source)) fail("no feed to migrate at " + source);
-  const held = namesIn(dir).find((name) => { const pid = Number(CLAIMED.exec(name)?.[1] ?? 0); return pid > 0 && !pidDead(pid); });
+  const held = namesIn(dir).find((name) => { return queueHeld(join(dir, name), Number(CLAIMED.exec(name)?.[1] ?? 0)); });
   if (held) fail("a live process is still delivering " + join(dir, held) + ": wait for it to end, then run loomr migrate again");
 }
 

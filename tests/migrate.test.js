@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { closeDb } from "../cli/db.js";
 import { fullBody, makeEvent, preview, readEvents, readThreads, sha256 } from "../cli/ledger.js";
 import { migrate, rollback } from "../cli/migrate.js";
-import { readArms, readLeadCursor } from "../cli/notify-queue.js";
+import { holdsQueue, queueHeld, readArms, readLeadCursor } from "../cli/notify-queue.js";
 import { readPrompts } from "../cli/prompts.js";
 import { kvGet } from "../cli/store.js";
 import { breakerAt } from "../cli/guard.js";
@@ -129,6 +129,24 @@ for (const [when, [spoil, why]] of Object.entries(REFUSED)) test("it refuses " +
   const before = tree(old.dir);
   expect([await refused(old.loomr(["migrate"])), tree(old.dir), readdirSync(old.dir).filter(isAside)]).toEqual([[2, expect.stringMatching(why)], before, []]);
 });
+
+test("a queue left by a dead process is moved even when its number now belongs to another program; one a loomr claimed after it started is not", async () => {
+  if (process.platform !== "win32") return;
+  const other = Bun.spawn(["ping.exe", "-n", "30", "127.0.0.1"], { stdout: "ignore" });
+  try {
+    const old = legacy();
+    old.put("notify-queue.jsonl." + other.pid + ".x2.flushing", "");
+    expect(queueHeld(join(old.dir, "notify-queue.jsonl." + other.pid + ".x2.flushing"), other.pid)).toBe(false);
+    await old.loomr(["migrate"]);
+    holdsAll(old);
+  } finally { other.kill(); await other.exited; }
+  const dir = temp("mig-claim-"), queue = join(dir, "notify-queue.jsonl"), claim = queue + "." + process.pid + ".x1.flushing";
+  writeFileSync(queue, "{}\n"); utimesSync(queue, OLD / 1000, OLD / 1000); renameSync(queue, claim);
+  expect([statSync(claim).mtimeMs, queueHeld(claim, process.pid)]).toEqual([OLD, true]);
+  const at = Date.now();
+  expect([["loomr.exe", at - 5000], ["loom.exe", at], ["feed.exe", at - 1], ["bun.exe", at - 9], ["loomr.exe", at + 60_000], ["bun.exe", at + 60_000], ["chrome.exe", at - 5000], ["notloomr.exe", at - 5000]].map(([name, started]) => holdsQueue({ name, started, claimed: at })))
+    .toEqual([true, true, true, true, false, false, false, false]);
+}, 30_000);
 
 test("an entry it cannot read stops the migration by name; --allow-skip-bad leaves it behind, listed in the manifest and kept in the backup", async () => {
   const old = legacy(), { dir, feed, file, events, put, notice, loomr } = old, last = makeEvent({ kind: "progress", repo: "app", author: "w1", role: "worker", thread: "A", body: "after the torn line" }, OLD + 3600_000);
