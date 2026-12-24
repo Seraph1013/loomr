@@ -101,7 +101,10 @@ function commit(store, { id, kind, items, extra = {}, ledger = null, onStep = ()
     if (ledger) { journal.ledger = { ...ledger, ...moveLedger(ledger) }; onStep(step++); }
     save(journalOf(store, id), { ...journal, status: "done" });
   } catch (e) {
-    const { left } = restore(store, journal);
+    let ended;
+    try { ended = align(store, { ...journal, ledger }); } catch (again) { throw new Refusal("unfinished", again.message); }
+    if (ended.finished) return { journal: ended.finished, done: log };
+    const { left } = ended;
     throw left.length ? new Refusal("stuck", e.message, left.join(", ")) : e instanceof Refusal ? e : new Refusal("undone", e.message);
   }
   onStep(step);
@@ -124,6 +127,19 @@ function restore(store, journal) {
   if (!left.length) save(journalOf(store, journal.id), { ...journal, status: "restored", theirs });
   return { left, theirs };
 }
+function align(store, j) {
+  const l = j.ledger, finish = (ledger) => { const finished = { ...j, status: "done", ledger: { ...l, ...ledger } }; save(journalOf(store, j.id), finished); return { finished }; };
+  if (l?.op === "migrate") {
+    const fresh = backupsIn(l.dir).find((n) => !l.had.includes(n)), at = fresh && backupState(l.dir, fresh);
+    if (at?.status === "committed") return finish({ backup: join(l.dir, fresh), counts: at.counts, skipped: at.skipped?.length ?? 0 });
+    if (at?.status === "moving") unmigrate({ backup: join(l.dir, fresh) });
+  }
+  if (l?.op === "rollback") {
+    const state = () => backupState(dirname(l.backup), basename(l.backup)), at = state();
+    if (at?.status === "rolled_back" || at?.aside) { if (at.status !== "rolled_back") unmigrate({ backup: l.backup }); const end = state(); return finish({ aside: end?.aside ?? null, written: end?.written_since ?? null }); }
+  }
+  return restore(store, j);
+}
 export function recover(store, dry = false) {
   const said = [];
   for (const id of names(join(store, "txn"))) {
@@ -131,17 +147,8 @@ export function recover(store, dry = false) {
     if (dry) { if (j?.status === "applying") refuse("cut-off", j.kind); continue; }
     if (!j) { rmSync(txnDir(store, id), { recursive: true, force: true }); continue; }
     if (j.status !== "applying") continue;
-    const l = j.ledger;
-    if (l?.op === "migrate") {
-      const fresh = backupsIn(l.dir).find((n) => !l.had.includes(n)), state = fresh && backupState(l.dir, fresh)?.status;
-      if (state === "committed") { save(journalOf(store, id), { ...j, status: "done", ledger: { ...l, backup: join(l.dir, fresh), counts: backupState(l.dir, fresh).counts } }); said.push(["finished", j.kind]); continue; }
-      if (state === "moving") unmigrate({ backup: join(l.dir, fresh) });
-    }
-    if (l?.op === "rollback") {
-      const at = backupState(dirname(l.backup), basename(l.backup));
-      if (at?.status === "rolled_back" || at?.aside) { if (at.status !== "rolled_back") unmigrate({ backup: l.backup }); save(journalOf(store, id), { ...j, status: "done" }); said.push(["finished", j.kind]); continue; }
-    }
-    const { left, theirs } = restore(store, j);
+    const { finished, left, theirs } = align(store, j);
+    if (finished) { said.push(["finished", j.kind]); continue; }
     if (left.length) refuse("stuck", "an earlier run was cut off", left.join(", "));
     said.push(["recovered", j.kind], ...theirs.map((p) => ["changed-kept", p]));
   }

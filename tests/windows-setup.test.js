@@ -272,3 +272,24 @@ win("stage copies what Herdr and the agents load, with the kernel in each mod an
   for (const p of ["mods/loomr/gpui-kit.d.ts", "mods/spec01-kit"]) expect([p, existsSync(join(to, p))]).toEqual([p, false]);
   for (const p of ["install.ps1", "uninstall.ps1", "scripts/setup-common.ps1"]) expect([p, readFileSync(join(src, p)).subarray(0, 3).toString("hex")]).toEqual([p, "efbbbf"]);
 });
+
+const midway = (when, act) => { let hit = false; return () => { if (!hit && when()) { hit = true; act(); } }; };
+win("the ledger has moved and the last line of the install record fails: programs and ledger stay together, in both directions", async () => {
+  for (const lasting of [false, true]) {
+    const u = user(); legacy(u);
+    const dir = ledgerDir(u.home), rec = join(storeOf(u.home), "installed.json"), now = () => [existsSync(join(dir, "loomr.db")), existsSync(join(dir, "feed-v2.jsonl")), existsSync(rec) ? JSON.parse(read(rec)).current : null];
+    const block = () => { const t = readdirSync(join(storeOf(u.home), "txn")).map((id) => join(storeOf(u.home), "txn", id, "journal.json")).find((p) => JSON.parse(read(p)).status === "applying"); mkdirSync(t + ".next"); return () => rmSync(t + ".next", { recursive: true }); };
+    let free = () => {};
+    const cut = (when) => midway(when, () => { if (lasting) free = block(); else throw new Error("disk full"); });
+    const up = await installLoomr({ ...u, versionDir: build(u, "v1"), onStep: cut(() => existsSync(join(dir, "loomr.db"))) }).then((r) => r.code, (e) => e.key);
+    expect([lasting, up, now()]).toEqual([lasting, lasting ? "unfinished" : 0, [true, false, "v1"]]);
+    free(); free = () => {};
+    expect((await installLoomr({ ...u, versionDir: build(u, "v2") })).code).toBe(0);
+    expect(now()).toEqual([true, false, "v2"]);
+    expect((await rollbackLoomr(u)).code).toBe(0); expect(now()).toEqual([true, false, "v1"]);
+    const down = await rollbackLoomr({ ...u, onStep: cut(() => existsSync(join(dir, "feed-v2.jsonl"))) }).then((r) => r.code, (e) => e.key);
+    expect([lasting, down, existsSync(join(dir, "loomr.db")), existsSync(join(dir, "feed-v2.jsonl")), existsSync(join(storeOf(u.home), "installed.json"))]).toEqual([lasting, lasting ? "unfinished" : 0, false, true, false]);
+    free();
+    expect((await installLoomr({ ...u, versionDir: build(u, "v3") })).code).toBe(0); expect(now()).toEqual([true, false, "v3"]);
+  }
+}, 60_000);
