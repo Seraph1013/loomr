@@ -6,6 +6,7 @@ import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, SPIN_MS,
 import { bare } from "./core/herd.js";
 import * as sidecar from "./sidecar.js";
 import { GUTTER, columnWidth } from "./estimate.js";
+import { isFullPath, isWinPath } from "./core/path.js";
 import { tr, trn } from "./core/i18n.js";
 
 export const KEY_DATA = "flockbook.res.data";
@@ -174,11 +175,12 @@ export function openPlan(item, address, platform = window()?.platform) {
   const path = String(item.target ?? "");
   const m = machineOf(address);
   if (m) return { why: tr("This file is on {0}. Open it there.", m) };
-  if (!path.startsWith("/")) return { why: tr("Not a full path.") };
-  const ext = (path.split("/").pop().split(".").pop() ?? "").toLowerCase();
+  const win = platform === "windows";
+  if (win ? !isWinPath(path) : !path.startsWith("/")) return { why: tr("Not a full path.") };
+  const ext = (path.split(win ? /[\\/]/ : "/").pop().split(".").pop() ?? "").toLowerCase();
   if (!OPENS.includes(ext)) return { why: tr("Flockbook does not open this kind of file.") };
   if (item.exists !== true) return { why: tr("File not found.") };
-  return { cmd: platform === "macos" ? "open" : "xdg-open", args: [path] };
+  return win ? { cmd: "rundll32.exe", args: ["url.dll,FileProtocolHandler", path] } : { cmd: platform === "macos" ? "open" : "xdg-open", args: [path] };
 }
 
 export async function openItem(item, address, cx, run = exec) {
@@ -187,11 +189,11 @@ export async function openItem(item, address, cx, run = exec) {
   if (p.copy) { cx?.write_to_clipboard?.(p.copy); return p; }
   if (!p.cmd) return p;
   if (!(await sidecar.hasCommand("open-check"))) return { why: tr("Update the Flockbook helper to open files.") };
-  const a = await sidecar.openCheck(p.args[0]);
+  const a = await sidecar.openCheck(p.args.at(-1));
   const o = a.lines?.find((l) => l.type === "openable");
   if (a.error || !o) return { why: a.error?.message ?? tr("Could not look at the file.") };
-  if (o.ok !== true || typeof o.path !== "string" || !o.path.startsWith("/")) return { why: o.why || tr("Flockbook does not open this file.") };
-  const plan = { cmd: p.cmd, args: [o.path] };
+  if (o.ok !== true || typeof o.path !== "string" || !isFullPath(o.path)) return { why: o.why || tr("Flockbook does not open this file.") };
+  const plan = { cmd: p.cmd, args: [...p.args.slice(0, -1), o.path] };
   run(plan.cmd, plan.args);
   return plan;
 }

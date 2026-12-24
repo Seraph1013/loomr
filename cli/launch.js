@@ -1,4 +1,7 @@
 import { existsSync, realpathSync, rmSync } from "node:fs";
+import { basename } from "node:path";
+import { quoted } from "../core/herd.js";
+import { spellings } from "./guard-win.js";
 import { spawnExec } from "./runtime.js";
 import { clip, firstLine, oneLine } from "../core/view.js";
 import { coversPath } from "../core/contract.js";
@@ -76,12 +79,21 @@ export async function gitRoot(dir) {
   return r.code === 0 ? realpathSync(r.stdout.trim()) : null;
 }
 
+const stuckTree = (repo, worktree, branch, elsewhere) => [
+  "What to do, with nothing lost:",
+  ...(elsewhere ? ["- " + branch + " is checked out in " + elsewhere + ". Commit what is there, then: git -C " + quoted(repo) + " worktree remove " + quoted(elsewhere)] : []),
+  ...(!elsewhere && existsSync(worktree) ? ["- " + worktree + " exists and is not a worktree of this repo. Look at what it holds and move it away: " + (process.platform === "win32" ? "ren " : "mv ") + quoted(worktree) + " " + quoted(process.platform === "win32" ? basename(worktree) + ".old" : worktree + ".old")] : []),
+  "- Then dispatch the same thread again: it takes up " + branch + ".",
+].join("\n");
 export async function ensureWorktree(repo, thread) {
   const slug = slugOf(thread), worktree = repo + "-" + slug, branch = "wt/" + slug;
-  if ((await git(repo, ["worktree", "list", "--porcelain"])).stdout.split("\n").includes("worktree " + worktree)) return { worktree, branch, created: false };
+  const win = process.platform === "win32", at = (p) => (win ? spellings(p) : [p]), mine = at(worktree);
+  const listed = (await git(repo, ["worktree", "list", "--porcelain"])).stdout.split(/\r?\n\r?\n/).map((block) => ({ path: /^worktree (.*)$/m.exec(block)?.[1]?.trim(), branch: /^branch refs\/heads\/(.*)$/m.exec(block)?.[1]?.trim() ?? null }));
+  const known = listed.find((w) => w.path && at(w.path).some((p) => mine.includes(p)));
+  if (known && existsSync(worktree)) return { worktree, branch: known.branch ?? branch, created: false };
   const hasBranch = (await git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch])).code === 0;
-  const added = await git(repo, ["worktree", "add", ...(hasBranch ? [worktree, branch] : ["-b", branch, worktree])]);
-  if (added.code !== 0) throw new Error("git worktree add " + worktree + " failed: " + firstLine(added.stderr || added.stdout));
+  const added = await git(repo, ["worktree", "add", ...(known ? ["-f"] : []), ...(hasBranch ? [worktree, branch] : ["-b", branch, worktree])]);
+  if (added.code !== 0) throw new Error("git worktree add " + worktree + " failed: " + firstLine(added.stderr || added.stdout) + "\n" + stuckTree(repo, worktree, branch, listed.find((w) => w.branch === branch)?.path ?? null));
   return { worktree, branch, created: true, newBranch: !hasBranch };
 }
 

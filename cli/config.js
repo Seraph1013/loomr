@@ -1,3 +1,4 @@
+import { isFullPath } from "../core/path.js";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Exit } from "./ledger.js";
@@ -100,10 +101,10 @@ export const WORKSPACE_ROOT_DEFAULT = "~/Developer";
 export function workspaceRootOf(data, env, no = bad) {
   const raw = data?.workspace_root ?? WORKSPACE_ROOT_DEFAULT;
   if (typeof raw !== "string" || !raw.trim() || raw.includes("\0")) no("workspace_root must be a non-empty path, like " + JSON.stringify(WORKSPACE_ROOT_DEFAULT));
-  const p = raw.trim().replace(/\/+$/, "") || "/";
-  if (!(p.startsWith("/") || p === "~" || p.startsWith("~/"))) no("workspace_root must be absolute or start with ~/, got " + JSON.stringify(raw));
-  if (p.split("/").includes("..")) no("workspace_root must not hold .., got " + JSON.stringify(raw));
-  if (p === "/" || p === "~") no("workspace_root must be a folder below / or ~, got " + JSON.stringify(raw));
+  const win = process.platform === "win32", p = raw.trim().replace(win ? /[\\/]+$/ : /\/+$/, "") || "/";
+  if (!((win ? isFullPath(p) : p.startsWith("/")) || p === "~" || p.startsWith("~/"))) no("workspace_root must be absolute or start with ~/, got " + JSON.stringify(raw));
+  if (p.split(win ? /[\\/]/ : "/").includes("..")) no("workspace_root must not hold .., got " + JSON.stringify(raw));
+  if (p === "/" || p === "~" || (win && /^[a-z]:$/i.test(p))) no("workspace_root must be a folder below / or ~, got " + JSON.stringify(raw));
   return p.startsWith("~") ? (homeOf(env) ?? "") + p.slice(1) : p;
 }
 export const readWorkspaceRoot = (env) => workspaceRootOf(readConfig(configPath(env)), env, (m) => bad(`config ${configPath(env)}: ${m}`));

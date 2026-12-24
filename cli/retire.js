@@ -8,7 +8,7 @@ import { firstLine } from "../core/view.js";
 import { spellings, under } from "./guard-win.js";
 
 export const retirable = (t) => (t.retired ? true : Boolean(t.verified) && !t.blocked_kind);
-const real = (p) => (existsSync(p) ? realpathSync(p) : p);
+const real = (p) => (process.platform === "win32" ? spellings(p).at(-1) : existsSync(p) ? realpathSync(p) : p);
 const gitErr = (r) => firstLine(r.stderr || r.stdout) || "git exited " + r.code;
 const refuse = (note) => ({ ok: false, remove: false, note });
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;

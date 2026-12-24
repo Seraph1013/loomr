@@ -1,3 +1,4 @@
+import { pathKey, samePath } from "./path.js";
 import { tr, trn } from "./i18n.js";
 
 export const FOLD = "__loomr_fold_";
@@ -181,7 +182,7 @@ export function linkedKids(have, terms = [], leadCwds = null, alive = null) {
   const up = alive ?? new Set(running.map((k) => bare(k.address)));
   const leads = [...(leadCwds ?? [])].map((l) => (Array.isArray(l) ? { key: l[0], cwd: l[1] } : l))
     .filter((l) => l.cwd).sort((a, b) => b.cwd.length - a.cwd.length);
-  const heir = (cwd) => cwd && leads.find((l) => cwd === l.cwd || cwd.startsWith(l.cwd + "-"));
+  const heir = (cwd) => cwd && leads.find((l) => samePath(cwd, l.cwd) || pathKey(cwd).startsWith(pathKey(l.cwd) + "-"));
   const live = running.filter((k) => k?.parent);
   for (let grew = true; grew;) {
     grew = false;

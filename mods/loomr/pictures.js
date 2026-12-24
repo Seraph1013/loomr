@@ -1,5 +1,6 @@
 import { PIC_H, PIC_W, PIC_FOLDED_H, PIC_GAP, PIC_MAX, MORE_W, MORE_MIN_H } from "./metrics.js";
 import { HOLD_MS } from "./core/hold.js";
+import { relativeIn } from "./core/path.js";
 
 export const drawable = (pics) => (Array.isArray(pics) ? pics : []).filter((p) => p && p.width > 0 && p.height > 0);
 export const showsPictures = (row) => drawable(row?.pics).length > 0;
@@ -36,10 +37,7 @@ export function stripHit(layout, x, y) {
 }
 
 export function imageSource(path, home) {
-  const p = String(path ?? ""), h = String(home ?? "").replace(/\/+$/, "");
-  if (!h || !p.startsWith(h + "/")) return null;
-  const rel = p.slice(h.length + 1);
-  return rel.split("/").some((s) => s === ".." || s === "") ? null : rel;
+  return relativeIn(path, home);
 }
 
 export const BUSY = 2, STALE_MS = 2000, MAX_KEPT = 600;

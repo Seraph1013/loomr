@@ -1,3 +1,4 @@
+import { samePath } from "../core/path.js";
 import { statSync, existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
@@ -438,7 +439,7 @@ export async function run(argv, deps = {}) {
     for (const id of ids) {
       const t = snapshots.find((x) => x.thread === id);
       const target = { ...t, terminal: t.terminal === terminal || held.some((x) => x.terminal === t.terminal) ? null : t.terminal,
-        worktree: held.some((x) => x.worktree === t.worktree) ? null : t.worktree };
+        worktree: held.some((x) => samePath(x.worktree, t.worktree)) ? null : t.worktree };
       try {
         const first = await reclaim([target]);
         if (first.text) lines.add(first.text);

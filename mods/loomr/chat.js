@@ -5,6 +5,7 @@ import { run, shared, setShared, appHome, notify, machines, watchFolder } from "
 import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
 import { held } from "./core/hold.js";
+import { samePath } from "./core/path.js";
 import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
@@ -331,7 +332,7 @@ export class ChatView {
         try { ch = await watchFolder(dir); } catch { }
         if (!ch?.length) { if (this.watching === dir) this.watching = null; return; }
         const name = String(this.feed()?.path ?? "").split(/[\\/]/).pop();
-        if (ch.some((p) => String(p).endsWith(name) || String(p) === dir)) { this.quietAt = Date.now(); this.lastPoll = Math.min(this.lastPoll, Date.now() - POLL_MS + LOG_MS); }
+        if (ch.some((p) => String(p).endsWith(name) || samePath(p, dir))) { this.quietAt = Date.now(); this.lastPoll = Math.min(this.lastPoll, Date.now() - POLL_MS + LOG_MS); }
       }
     });
   }
