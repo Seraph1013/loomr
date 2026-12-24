@@ -10,6 +10,7 @@ import { areClosuresDisjoint } from "./cache.js";
 import { addBotRepo, decisionOf, entryName, readAutoSettings, readBots, readWorkspaceRoot } from "./config.js";
 import { terminalMarkers } from "./registry.js";
 import { betaTrust, foldWorkspaces, isValidWorkspaceSlug, knownRepos, planWorkspaces } from "../core/workspace.js";
+import { agentCaller } from "./caller.js";
 import { SAFE_GIT, SERVE_PORT, confineArgv, detectSandbox, drainOutbox, isPrivateClone, outboxRoot, prepareOutbox, readOutboxMeta, selfArgv, unconfinedArgv, workerDir } from "./confine.js";
 import { boxNote, bundleMain, checkBox, stateDirOf } from "./box.js";
 import { loadContract, runContract } from "./contract.js";
@@ -28,9 +29,10 @@ const TAIL_LINES = 80, TAIL_BYTES = 8000;
 const CONTRACTED = new Set(["launch", "verify_proof", "ship", "probe"]);
 export const closuresCommute = (a, b, repo) => repo === "loomr" && areClosuresDisjoint(a, b);
 
-export const confinement = (env, sandbox = detectSandbox(env)) => (env.LOOMR_NO_SANDBOX === "1" ? "off" : sandbox);
+export const confinement = async ({ env, file, exec, sandbox = detectSandbox(env) }) => (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ file, env, exec })) ? "off" : sandbox);
 
-export async function launchAttempt({ file, repoDir, thread, threads, attempt, agent, model, effort = null, checkpoint = null, env, exec, sandbox = confinement(env) }) {
+export async function launchAttempt({ file, repoDir, thread, threads, attempt, agent, model, effort = null, checkpoint = null, env, exec, sandbox = undefined }) {
+  if (sandbox === undefined) sandbox = await confinement({ env, file, exec });
   if (!sandbox) throw new Error("no sandbox on this host: a worker runs confined or not at all (LOOMR_NO_SANDBOX=1 opts out)");
   const { AGENTS, slugOf, nameOf, firstPrompt, relatedThreads, ensureClone, dropClone } = await import("./launch.js");
   const name = thread.thread + "-" + attempt, worker = agent + "-" + slugOf(name), clone = await ensureClone(repoDir, name);
@@ -131,7 +133,7 @@ async function tickOnce({ file = DEFAULT_FILE, repo = null, repoDir = null, dryR
     }
     if (step.action === "ship" && handoffFn) { await handoffFn({ file, repo, repoDir: dir, env }); return { ...step, handed_off: true }; }
     const t = threads.find((x) => x.thread === step.thread), goal = autoState.threads.get(step.thread), attempt = goal.attempts.find((a) => a.id === step.attempt);
-    const ctx = { file, env, exec, t, goal, attempt, load, dir, repo, threads, contract, decideFn, shipFn, launchFn, cancelFn, sandbox: confinement(env, sandbox) };
+    const ctx = { file, env, exec, t, goal, attempt, load, dir, repo, threads, contract, decideFn, shipFn, launchFn, cancelFn, sandbox: await confinement({ env, file, exec, sandbox }) };
     const stamp = (feed, fields) => makeEvent({ author: AUTHOR, role: "system", terminal: env.FEED_TERMINAL || env.HC_TERMINAL_ID || null, thread: t.thread, repo: t.repo, ...externalize(feed, fields) });
     ctx.writeAll = (build) => appendEvents(file, (feed) => build(feed).map((fields) => stamp(feed, fields)));
     ctx.write = (build) => ctx.writeAll((feed) => [typeof build === "function" ? build(feed) : build])[0];

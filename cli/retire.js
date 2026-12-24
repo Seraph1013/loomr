@@ -1,3 +1,4 @@
+import { agentCaller } from "./caller.js";
 import { existsSync, lstatSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
@@ -34,8 +35,8 @@ export async function worktreeGuard(exec, worktree, force = false, env = process
   return { ok: true, remove: true, main, worktree, note: null };
 }
 
-function cloneGit(exec, env, dir) {
-  if (env.LOOMR_NO_SANDBOX === "1") return (args) => exec(["git", ...SAFE_GIT, "-C", dir, ...args]);
+async function cloneGit(exec, env, dir) {
+  if (env.LOOMR_NO_SANDBOX === "1" && !(await agentCaller({ env, exec }))) return (args) => exec(["git", ...SAFE_GIT, "-C", dir, ...args]);
   const sandbox = detectSandbox(env);
   if (!sandbox) return null;
   return async (args) => {
@@ -53,7 +54,7 @@ async function cloneGuard(exec, dir, force, env) {
   let mainGit = false;
   try { mainGit = Boolean(main) && lstatSync(join(main, ".git")).isDirectory(); } catch {}
   if (!beside || !mainGit) return refuse("the clone " + dir + " names no main checkout beside it (origin " + JSON.stringify(origin) + ")");
-  const git = cloneGit(exec, env, dir);
+  const git = await cloneGit(exec, env, dir);
   if (!git) return refuse("no sandbox here to inspect the clone " + dir + " in; LOOMR_NO_SANDBOX=1 inspects it unconfined");
   const head = await git(["rev-parse", "--verify", "HEAD"]), sha = String(head.stdout ?? "").trim();
   if (head.code !== 0 || !SHA.test(sha)) return refuse("cannot read HEAD of " + dir + ": " + gitErr(head));

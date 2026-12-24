@@ -15,6 +15,11 @@ export const EN_NAMES = Object.freeze({
   "右": "Right", "左": "Left", "下边": "Below", "隐藏": "Hidden", "上游原样": "As upstream", "紧凑": "Compact", "灰绿右栏": "Green panel",
 });
 
+export const NOT_YOURS = (line) => `没有启动。关掉写入隔离（--no-sandbox 或 LOOMR_NO_SANDBOX=1）只能由用户本人决定，Lead 和 worker 都不能自己做，换写法、改环境变量、经脚本调用也一样。
+可以怎么做：
+- 换一个能隔离运行的引擎重派：claude（要指定模型）或 agy，不带 --no-sandbox。环境变量是用户自己设的话，加 --sandbox 就按隔离启动。
+- 确实需要不隔离的引擎，就把原因和下面这行告诉用户，由用户在自己的终端里执行（不是 Lead 或 worker 的终端）：
+  ${line}`;
 export const ZH = Object.freeze({
   ...WEB,
   "Small": "小", "Default": "默认", "Large": "大", "Chat text: {0}": "对话字号：{0}",

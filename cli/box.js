@@ -62,7 +62,7 @@ function openssl(env) {
 const CLAUDE_KEYS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"], UNSUPPORTED = {
   codex: "it must write its own state folder, and its login lives in a file there", pi: "it must write its own state folder, which holds its login", droid: "it must write its own state folder, which holds its login" };
 export function engineRefusal(engine) {
-  return engine in UNSUPPORTED ? engine + " cannot run confined on Windows yet: " + UNSUPPORTED[engine] + ". Use agy or claude, or pass --no-sandbox to run it with no write protection" : null;
+  return engine in UNSUPPORTED ? engine + " cannot run confined on Windows yet: " + UNSUPPORTED[engine] + ". Use agy or claude. Only the person at this computer may run it with no write protection: --no-sandbox, in a terminal of their own" : null;
 }
 export function engineBox(engine, argv, { env, home, cwd }) {
   const why = engineRefusal(engine);

@@ -1,3 +1,4 @@
+import { NOT_YOURS } from "../core/zh.js";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { kvGet, kvPut } from "./store.js";
@@ -237,6 +238,7 @@ function readsRepo(tool, ti, { abs, cwd, home }) {
   }
 }
 
+const UNBOXED = /(?:^|[\s'"\\/;&|(])(?:loomr|loom|feed)(?:\.exe)?['"]?\s[^\n]*--no-sandbox\b|LOOMR_NO_SANDBOX(?:['"}]?\s*[=,]|\s+['"]?1)/i;
 const DISPATCH = "Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first.";
 export function verdict(input, home, { observer = false, agent = null, env = {} } = {}) {
   const tool = input.tool_name, cwd = input.cwd || "/";
@@ -244,6 +246,7 @@ export function verdict(input, home, { observer = false, agent = null, env = {} 
   if (readsRepo(tool, input.tool_input ?? {}, { abs, cwd, home })) return LEAD_READ_REASON;
   const shell = shellCall(input, agent);
   if (!observer && shell && leadObserveOk(shell.command, shell.dialect)) return LEAD_OBSERVE_OK_REASON;
+  if (WIN && shell && UNBOXED.test(shell.command)) return NOT_YOURS("loomr dispatch <t> --launch --agent <engine> --no-sandbox --repo-dir <dir>");
   const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
   const found = path ? { path } : WIN && shell ? windowsWrite(shell.command, { dialect: shell.dialect, cwd: shell.cwd || cwd, home, env, isCode: (p) => isRepoCode(p, home), inRepo: (p) => inRepo(p, home), inTree: (p, except) => spelled(p).some((s) => { const root = repoRoot(s, home); return root !== null && !except.test(s.slice(root.length)); }) }) : null;

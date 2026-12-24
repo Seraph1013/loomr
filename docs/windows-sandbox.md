@@ -12,7 +12,7 @@ On Windows `loomr dispatch --launch` and the autonomous loop start each worker t
 
 ## Starting without it
 
-There is no silent fallback. Only `--no-sandbox` or `LOOMR_NO_SANDBOX=1` starts an unconfined worker. Its terminal opens with a red `NOT CONFINED` line, `loomr ls` shows `UNCONFINED`, and its `dispatch` event carries `assignee.unconfined`.
+There is no silent fallback. Only `--no-sandbox` or `LOOMR_NO_SANDBOX=1` starts an unconfined worker, and only a person may use them: `loomr` walks up its own process chain and refuses when it finds a `loomr lead` session, a worker, a terminal a Lead opened, or a chain whose starter is gone. The guard refuses the same command before it runs. What this cannot see: a command typed into a person's own shell with `hc send`, and one handed to another program that starts it later (Task Scheduler, or `hc run --no-parent` with a script). Its terminal opens with a red `NOT CONFINED` line, `loomr ls` shows `UNCONFINED`, and its `dispatch` event carries `assignee.unconfined`.
 
 ## Who speaks for a human
 

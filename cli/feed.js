@@ -367,10 +367,14 @@ export async function run(argv, deps = {}) {
   const profileLine = ({ profile, agent, model, effort }) => (profile ? `worker profile ${profile}: ${[agent, model, effort].filter(Boolean).join(" · ")}\n` : "");
   const launchSandbox = async () => {
     if (v.sandbox && v["no-sandbox"]) usage("--sandbox and --no-sandbox contradict each other");
-    if (v["no-sandbox"] || (!v.sandbox && env.LOOMR_NO_SANDBOX === "1")) return null;
+    if (v["no-sandbox"] || (!v.sandbox && env.LOOMR_NO_SANDBOX === "1")) {
+      const { agentCaller, notYours } = await import("./caller.js"), why = await (deps.agentCaller ?? agentCaller)({ file, env, exec });
+      if (why) throw new Exit(1, notYours(why, "loomr " + [...argv, ...(v["no-sandbox"] ? [] : ["--no-sandbox"])].map(quoted).join(" ")));
+      return null;
+    }
     const { SANDBOX_EXEC, detectSandbox } = await import("./confine.js"), found = detectSandbox(env);
     if (found === "sandbox-exec" || found === "winbox") return found;
-    if (process.platform === "win32") throw new Exit(1, "nothing was started: the Windows write sandbox failed its self-test here, and a worker runs confined or not at all. --no-sandbox (or LOOMR_NO_SANDBOX=1) starts it with no write protection");
+    if (process.platform === "win32") throw new Exit(1, "nothing was started: the Windows write sandbox failed its self-test here, and a worker runs confined or not at all. Only the person at this computer may start it with no write protection: --no-sandbox (or LOOMR_NO_SANDBOX=1), in a terminal of their own");
     return v.sandbox ? usage("--sandbox confines a worktree with " + SANDBOX_EXEC + " (macOS), and this host has " + (found ?? "no usable OS sandbox")) : null;
   };
   const confineLaunch = async ({ sandbox, inner, tree, thread, slug, worker, agent, repo }) => {

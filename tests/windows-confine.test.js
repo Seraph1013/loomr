@@ -134,7 +134,7 @@ win("an unconfined worker is told so on its first line, and may not speak for a 
 win("dispatch --launch confines by default, refuses without a sandbox, and marks the ledger when told not to", async () => {
   const r = await rig(), runs = [], exec = async (c) => { if (c[0] === "git") return spawnExec(c); if (c[1] === "run") { runs.push(c); return { code: 0, stdout: '{"address":"w1"}', stderr: "" }; } return { code: 0, stdout: '{"terminals":[]}', stderr: "" }; };
   rmSync(r.clone, { recursive: true, force: true });
-  const go = (env, ...more) => run(["dispatch", "T", "--launch", "--runtime", "hc", "--repo-dir", r.main, ...more], { env: { ...r.env, ...env }, exec, cwd: r.main }).then((x) => x.out, (e) => "ERR " + e.message);
+  const go = (env, ...more) => run(["dispatch", "T", "--launch", "--runtime", "hc", "--repo-dir", r.main, ...more], { env: { ...r.env, ...env }, exec, cwd: r.main, agentCaller: async () => null }).then((x) => x.out, (e) => "ERR " + e.message);
   expect(await go({}, "--agent", "codex")).toContain("codex");
   expect(runs).toEqual([]);
   expect(await go({}, "--cmd", "echo hi")).toContain("confined by winbox");
