@@ -1,5 +1,6 @@
-import { closeSync, copyFileSync, cpSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { homeOf, LEGACY_FEED, STORE_FILE } from "./db.js";
@@ -63,13 +64,15 @@ function put(store, path, want) {
   mkdirSync(dirname(path), { recursive: true });
   if (want.kind === "link") { drop(store, path); symlinkSync(want.target, path, "junction"); return; }
   if (want.kind === "dir") { drop(store, path); cpSync(want.copy, path, { recursive: true }); return; }
-  const next = path + ".loomr-new";
+  const next = path + ".loomr-new", st = lstatSync(path, { throwIfNoEntry: false }), sealed = Boolean(st?.isFile()) && (st.mode & 0o200) === 0;
   rmSync(next, { force: true });
   if (want.text !== undefined) { writeFileSync(next, want.text); flush(next); }
   else if (/\.exe$/i.test(path)) { try { linkSync(want.copy, next); } catch { copyFileSync(want.copy, next); } }
   else copyFileSync(want.copy, next);
-  if (stateOf(path).kind !== "absent") try { renameSync(next, path); return; } catch { drop(store, path); }
-  renameSync(next, path);
+  if (sealed) chmodSync(path, 0o666);
+  if (stateOf(path).kind !== "absent") try { renameSync(next, path); } catch { drop(store, path); }
+  if (existsSync(next)) renameSync(next, path);
+  if (sealed) chmodSync(path, 0o444);
 }
 
 const fileOf = (path) => ({ kind: "file", sha: sha(readFileSync(path)), copy: path }), textFile = (t) => ({ kind: "file", sha: sha(t), text: t }), GONE = { kind: "absent" };
@@ -195,9 +198,9 @@ function sharedPlan(path, gone, to) {
 
 const hookFiles = (home, env) => [{ agent: "claude", path: join(env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "settings.json") }, ...agentHookFiles(home, env)].map((f) => ({ ...f, path: resolve(f.path) })).map((f) => ({ ...f, path: existsSync(f.path) ? realpathSync.native(f.path) : f.path }));
 function reworked(scratch, path, change) {
-  const t = text(path), at = join(scratch, "hook-" + crypto.randomUUID().slice(0, 8) + (/\.\w+$/.exec(path)?.[0] ?? ""));
-  mkdirSync(scratch, { recursive: true });
-  try { if (t !== null) writeFileSync(at, t); change(at); const next = text(at); return next === t ? null : next === null ? GONE : textFile(next); } finally { rmSync(at, { force: true }); }
+  const t = text(path), dir = scratch ?? mkdtempSync(join(tmpdir(), "loomr-dry-")), at = join(dir, "hook-" + crypto.randomUUID().slice(0, 8) + (/\.\w+$/.exec(path)?.[0] ?? ""));
+  mkdirSync(dir, { recursive: true });
+  try { if (t !== null) writeFileSync(at, t); change(at); const next = text(at); return next === t ? null : next === null ? GONE : textFile(next); } finally { rmSync(scratch ? at : dir, { recursive: true, force: true }); }
 }
 const hookOn = (agent, bin, home) => (at) => (agent === "claude" ? hookClaude(at, bin) : agent === "pi" ? installPi(at, homeBin(bin, home)) : installAgent(at, bin, agent));
 const hookOff = (agent) => (at) => (agent === "pi" ? uninstallPi(at) : unhook(at, agent === "claude" ? {} : { key: AGENT_HOOKS[agent].key, drop: true }));
@@ -250,7 +253,7 @@ function sourceOf(src, to, bin) {
   for (const s of SOURCE) walk(join(src, s), s);
   return hash.update("bin " + bin + "\0helper " + existsSync(join(to, "bin", "flockbook-modfeed.exe"))).digest("hex");
 }
-export function stage({ src, to, head = null, version, bin = null }) {
+export function stage({ src, to, head = null, version, bin = null, locale = null }) {
   const copy = (from, at) => cpSync(from, at, { recursive: true, dereference: true, filter: (p) => !(MADE.includes(basename(p)) && dirname(dirname(p)).toLowerCase() === resolve(src, "mods").toLowerCase()) && basename(p) !== "node_modules" });
   for (const n of names(join(src, "mods"))) {
     const from = join(src, "mods", n);
@@ -258,7 +261,7 @@ export function stage({ src, to, head = null, version, bin = null }) {
     copy(from, join(to, "mods", n));
     mkdirSync(join(to, "mods", n, "core"), { recursive: true });
     for (const f of names(join(src, "core")).filter((f) => f.endsWith(".js"))) copyFileSync(join(src, "core", f), join(to, "mods", n, "core", f));
-    if (bin) writeFileSync(join(to, "mods", n, "core", "place.js"), "export const LOOMR = " + JSON.stringify(join(bin, "loomr.exe").replaceAll("\\", "/")) + ";\n");
+    if (bin) writeFileSync(join(to, "mods", n, "core", "place.js"), "export const LOOMR = " + JSON.stringify(join(bin, "loomr.exe").replaceAll("\\", "/")) + ", LOCALE = " + JSON.stringify(/^[a-z]{2,3}([-_][a-z0-9]+)*$/i.test(locale ?? "") ? locale : null) + ";\n");
     if (n === "spec01-panel") { mkdirSync(join(to, "mods", n, "kit"), { recursive: true }); for (const f of names(join(src, "mods", "spec01-kit")).filter((f) => f.endsWith(".js"))) copyFileSync(join(src, "mods", "spec01-kit", f), join(to, "mods", n, "kit", f)); }
   }
   for (const d of ["layouts", "themes", "skills"]) if (existsSync(join(src, d))) copy(join(src, d), join(to, d));
@@ -273,7 +276,7 @@ const freshId = (store, base) => { let id = base; for (let n = 2; existsSync(txn
 const stampId = () => new Date().toISOString().replace(/[-:]|\.\d+/g, "");
 const freeName = (dir, stem) => { for (let n = 1; ; n++) { const p = join(dir, stem + (n > 1 ? "-" + n : "") + ".json"); if (!existsSync(p)) return p; } };
 const sayer = () => { const lines = []; return { lines, say: (key, ...args) => lines.push({ key, args: args.map(String) }) }; };
-function locked(store) { mkdirSync(store, { recursive: true }); if (!claimName("loomr-setup-" + sha(low(store)).slice(0, 32))) refuse("twice"); }
+function locked(store, dry) { if (!dry) mkdirSync(store, { recursive: true }); if (!claimName("loomr-setup-" + sha(low(store)).slice(0, 32))) refuse("twice"); }
 const recordOf = (store) => { const r = json(recordPath(store)); if (!r && existsSync(recordPath(store))) refuse("bad-json", recordPath(store), "not readable"); return r; };
 
 const madeOf = (dir) => json(join(dir, "version.json"))?.source ?? null, DEPTH = 3;
@@ -290,7 +293,7 @@ function chain(store, rec) {
 }
 export async function installLoomr({ home, herdr, bin, versionDir, src = null, env = process.env, dry = false, acceptNoReturn = false, waitMs = 5000, onStep }) {
   const store = storeOf(home), { lines, say } = sayer();
-  locked(store);
+  locked(store, dry);
   for (const r of recover(store, dry)) say(...r);
   const rec = recordOf(store) ?? legacyRecord({ home, herdr, bin }), owned = rec?.owned ?? {}, items = new Map(), kept = rec?.current ? join(store, "versions", rec.current) : null;
   const again = Boolean(kept && madeOf(kept) && madeOf(kept) === madeOf(versionDir) && existsSync(join(kept, "bin", "loomr.exe")));
@@ -354,7 +357,7 @@ export async function installLoomr({ home, herdr, bin, versionDir, src = null, e
   let code = 0;
   for (let d = bin; !existsSync(d) && dirname(d) !== d; d = dirname(d)) if (!next.dirs.some((x) => same(x, d))) next.dirs.push(d);
   if (!dry) mkdirSync(bin, { recursive: true });
-  const id = freshId(store, basename(versionDir)), scratch = join(store, "scratch"), origins = join(store, "origin");
+  const id = freshId(store, basename(versionDir)), scratch = dry ? null : join(store, "scratch"), origins = join(store, "origin");
   for (const { agent, path } of hookFiles(home, env)) {
     try {
       const want = reworked(scratch, path, hookOn(agent, join(bin, "loomr.exe").replaceAll("\\", "/"), home)), now = stateOf(path), was = Object.entries(rec?.configs ?? {}).find(([p]) => same(p, path))?.[1];
@@ -397,13 +400,13 @@ function transplant(beforeText, agent) {
 }
 export async function rollbackLoomr({ home, dry = false, waitMs = 5000, onStep }) {
   const store = storeOf(home), { lines, say } = sayer();
-  locked(store);
+  locked(store, dry);
   for (const r of recover(store, dry)) say(...r);
   const rec = recordOf(store) ?? refuse("not-installed"), j = json(journalOf(store, rec.txn));
   if (!j || j.first || j.kind !== "install") refuse("no-way-back");
   if (j.from && !existsSync(join(store, "versions", j.from, "bin", "loomr.exe"))) refuse("no-way-back");
   await idle({ bin: rec.bin, herdr: rec.herdr, store, rec }, waitMs);
-  const items = [], scratch = join(store, "scratch"), agentOf = (path) => Object.entries(rec.configs).find(([p]) => same(p, path))?.[1].agent;
+  const items = [], scratch = dry ? null : join(store, "scratch"), agentOf = (path) => Object.entries(rec.configs).find(([p]) => same(p, path))?.[1].agent;
   for (const { path, before, after, config } of j.items) {
     const now = stateOf(path), agent = agentOf(path);
     let want = before;
@@ -440,13 +443,13 @@ export async function rollbackLoomr({ home, dry = false, waitMs = 5000, onStep }
 
 export async function uninstallLoomr({ home, herdr, bin, env = process.env, dry = false, purge = false, waitMs = 5000, onStep }) {
   const store = storeOf(home), { lines, say } = sayer();
-  locked(store);
+  locked(store, dry);
   for (const r of recover(store, dry)) say(...r);
   const rec = recordOf(store) ?? legacyRecord({ home, herdr, bin }), at = { herdr: rec?.herdr ?? herdr, bin: rec?.bin ?? bin };
   await idle({ ...at, store, rec }, waitMs);
   const cut = rec ? null : names(join(store, "txn")).map((id) => json(journalOf(store, id))).filter((x) => x?.kind === "uninstall" && x.status === "done").at(-1), dirs = rec?.dirs ?? cut?.dirs ?? [];
   if (!rec && !cut) say("nothing");
-  const items = [], gone = [], scratch = join(store, "scratch"), push = (path, want, note = "removed", more = {}) => items.push({ path, want, note, ...more });
+  const items = [], gone = [], scratch = dry ? null : join(store, "scratch"), push = (path, want, note = "removed", more = {}) => items.push({ path, want, note, ...more });
   for (const [path, was] of Object.entries(rec?.owned ?? {})) {
     const now = stateOf(path);
     if (now.kind === "absent") { if (same(dirname(path), join(at.herdr, "layouts"))) gone.push(basename(path, ".json")); continue; }
@@ -506,7 +509,7 @@ export function addKeys({ home, onStep }) {
   return { code: 0, lines };
 }
 
-const FLAGS = { "--dry-run": "dry", "--purge-state": "purge", "--accept-no-return": "acceptNoReturn" }, VALUES = { "--home": "home", "--herdr": "herdr", "--bin": "bin", "--version-dir": "versionDir", "--src": "src", "--head": "head", "--report": "report", "--wait-ms": "waitMs" };
+const FLAGS = { "--dry-run": "dry", "--purge-state": "purge", "--accept-no-return": "acceptNoReturn" }, VALUES = { "--home": "home", "--herdr": "herdr", "--bin": "bin", "--version-dir": "versionDir", "--src": "src", "--head": "head", "--locale": "locale", "--report": "report", "--wait-ms": "waitMs" };
 export async function setup(args, { env = process.env, version } = {}) {
   const [what, ...rest] = args, o = {};
   for (let i = 0; i < rest.length; i++) { if (FLAGS[rest[i]]) o[FLAGS[rest[i]]] = true; else if (VALUES[rest[i]] && rest[i + 1] !== undefined) o[VALUES[rest[i]]] = rest[++i]; else refuse("usage", rest[i]); }
@@ -514,7 +517,7 @@ export async function setup(args, { env = process.env, version } = {}) {
   const home = resolve(o.home ?? homeOf(env)), opts = { ...o, env, home, herdr: resolve(o.herdr ?? join(home, ".config", "herdr-app")), bin: resolve(o.bin ?? join(home, ".local", "bin")), ...(o.waitMs ? { waitMs: Number(o.waitMs) } : {}) };
   let r;
   try {
-    if (what === "stage") { stage({ src: resolve(o.src), to: resolve(o.versionDir), head: o.head || null, version, bin: opts.bin }); r = { code: 0, lines: [] }; }
+    if (what === "stage") { stage({ src: resolve(o.src), to: resolve(o.versionDir), head: o.head || null, version, bin: opts.bin, locale: o.locale }); r = { code: 0, lines: [] }; }
     else if (what === "install") r = await installLoomr(opts);
     else if (what === "rollback") r = await rollbackLoomr(opts);
     else if (what === "uninstall") r = await uninstallLoomr(opts);

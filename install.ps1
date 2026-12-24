@@ -37,8 +37,10 @@ if ($Rollback) {
 if (-not (Test-Path -LiteralPath (Join-Path $src "cli\main.js") -PathType Leaf)) { Stop-Setup "停下：请在 Loomr 源码目录里运行 install.ps1。只想退回旧版的话加 -Rollback。" }
 $bun = Find-Bun $BunBin
 $id = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'") + "-" + $PID
-$version = Join-Path $store ("versions\" + $id)
+$tryDir = Join-Path ([System.IO.Path]::GetTempPath()) ("loomr-dry-" + $id)
+if ($DryRun) { $version = Join-Path $tryDir $id } else { $version = Join-Path $store ("versions\" + $id) }
 $build = Join-Path $version "build"
+$locale = Get-DisplayLanguage
 $ok = $false
 $empty = @((Join-Path $script:HomeDir ".local\share"), (Join-Path $script:HomeDir ".local")) | Where-Object { -not (Test-Path -LiteralPath $_) }
 
@@ -74,7 +76,7 @@ try {
   }
   Remove-Item -LiteralPath $build -Recurse -Force
   $exe = Join-Path $version "bin\loomr.exe"
-  $code = Invoke-Setup $exe @("setup", "stage") (@("--src", $src, "--version-dir", $version, "--bin", $bin) + $(if ($head) { @("--head", $head) } else { @() }))
+  $code = Invoke-Setup $exe @("setup", "stage") (@("--src", $src, "--version-dir", $version, "--bin", $bin) + $(if ($head) { @("--head", $head) } else { @() }) + $(if ($locale) { @("--locale", $locale) } else { @() }))
   if ($code -eq 0) {
     if ($AcceptNoReturn) { $flags += "--accept-no-return" }
     $code = Invoke-Setup $exe @("setup", "install") (@("--src", $src, "--version-dir", $version, "--herdr", $herdr, "--bin", $bin) + $flags)
@@ -83,7 +85,8 @@ try {
   $ok = ($now -and ([string]$now.current -eq $id))
 } catch { Write-Bad ("停下：" + $_.Exception.Message + " 已装的版本没有动。"); $code = 1 }
 finally {
-  if (-not $ok -and -not (Test-Path -LiteralPath (Join-Path $store "txn")) ) { foreach ($p in @($version, (Join-Path $store "versions"), $store)) { if ((Test-Path -LiteralPath $p) -and ($p -eq $version -or @(Get-ChildItem -LiteralPath $p -Force).Count -eq 0)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } } }
+  if ($DryRun) { if (Test-Path -LiteralPath $tryDir) { Remove-Item -LiteralPath $tryDir -Recurse -Force -ErrorAction SilentlyContinue } }
+  elseif (-not $ok -and -not (Test-Path -LiteralPath (Join-Path $store "txn")) ) { foreach ($p in @($version, (Join-Path $store "versions"), $store)) { if ((Test-Path -LiteralPath $p) -and ($p -eq $version -or @(Get-ChildItem -LiteralPath $p -Force).Count -eq 0)) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } } }
   elseif (-not $ok -and (Test-Path -LiteralPath $version)) { Remove-Item -LiteralPath $version -Recurse -Force -ErrorAction SilentlyContinue }
   foreach ($p in @($empty)) { if ($p -and (Test-Path -LiteralPath $p) -and @(Get-ChildItem -LiteralPath $p -Force).Count -eq 0) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue } }
 }

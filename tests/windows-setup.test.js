@@ -255,7 +255,7 @@ win("stage copies what Herdr and the agents load, with the kernel in each mod an
   const u = user(), src = join(import.meta.dir, ".."), to = join(storeOf(u.home), "versions", "s1");
   put(join(to, "bin", "loomr.exe"), "x");
   stage({ src, to, head: "abc", version: "0", bin: "D:\\my tools" });
-  for (const m of ["loomr", "spec01-panel"]) expect(read(join(to, "mods", m, "core", "place.js"))).toBe('export const LOOMR = "D:/my tools/loomr.exe";\n');
+  for (const m of ["loomr", "spec01-panel"]) expect(read(join(to, "mods", m, "core", "place.js"))).toBe('export const LOOMR = "D:/my tools/loomr.exe", LOCALE = null;\n');
   for (const p of ["mods/loomr/main.js", "mods/loomr/core/view.js", "mods/spec01-panel/core/view.js", "mods/spec01-panel/kit/tokens.js", "layouts/loomr.json", "themes/flockbook.json", "themes/LICENSE-flockbook", "skills/lead/SKILL.md", "uninstall.ps1", "scripts/setup-common.ps1"]) expect([p, stateOf(join(to, p)).kind]).toEqual([p, "file"]);
   for (const p of ["mods/loomr/gpui-kit.d.ts", "mods/spec01-kit"]) expect([p, existsSync(join(to, p))]).toEqual([p, false]);
   for (const p of ["install.ps1", "uninstall.ps1", "scripts/setup-common.ps1"]) expect([p, readFileSync(join(src, p)).subarray(0, 3).toString("hex")]).toEqual([p, "efbbbf"]);

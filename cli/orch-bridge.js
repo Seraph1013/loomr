@@ -1,6 +1,6 @@
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnExec, makeRuntime } from "./runtime.js";
 import { cleanName, nameTerminal } from "./registry.js";
@@ -16,8 +16,13 @@ export const FEED_LIMIT = 80, FEED_MAX = 500, MODFEED_TIMEOUT_MS = 15000;
 const WIN = process.platform === "win32";
 const errOf = (e) => String(e?.message ?? e);
 
-export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || (homeOf(env) || homedir()) + "/.config/herdr-app/flockbook/bin/flockbook-modfeed" + (WIN ? ".exe" : "");
-export const herdrHome = (env = process.env) => env.HERDR_HOME || (homeOf(env) || homedir()) + "/.config/herdr-app";
+const installedAt = (home) => { try { const at = JSON.parse(readFileSync(join(home, ".local/share/loomr/installed.json"), "utf8")).herdr; return typeof at === "string" ? at : null; } catch { return null; } };
+function herdrDir(env) {
+  const home = homeOf(env) || homedir(), at = WIN ? env.HERDR_APP_HOME || installedAt(home) : null;
+  return at ? at.replaceAll("\\", "/") : home + "/.config/herdr-app";
+}
+export const modfeedBin = (env = process.env) => env.FLOCKBOOK_MODFEED || herdrDir(env) + "/flockbook/bin/flockbook-modfeed" + (WIN ? ".exe" : "");
+export const herdrHome = (env = process.env) => env.HERDR_HOME || herdrDir(env);
 
 export async function renameOrch({ terminal, name, file = DEFAULT_FILE, env = process.env, exec = spawnExec, terminals = null } = {}) {
   const id = typeof terminal === "string" ? bare(terminal) : "", no = (code, error) => ({ ok: false, code, terminal: id, error });

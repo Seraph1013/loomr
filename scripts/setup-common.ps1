@@ -22,6 +22,15 @@ function Get-Setting([string]$Given, [string]$FromEnv, [string]$Default) {
   return (Get-FullPath $Default)
 }
 
+# 界面语言。写进模块里，第一次打开窗口就是中文，不用等模块自己去查。
+function Get-DisplayLanguage {
+  $desktop = Get-ItemProperty -LiteralPath "HKCU:\Control Panel\Desktop" -Name PreferredUILanguages -ErrorAction SilentlyContinue
+  if ($desktop) { $first = @($desktop.PreferredUILanguages)[0]; if ($first) { return [string]$first } }
+  $region = Get-ItemProperty -LiteralPath "HKCU:\Control Panel\International" -Name LocaleName -ErrorAction SilentlyContinue
+  if ($region) { return [string]$region.LocaleName }
+  return ""
+}
+
 # Windows 规定的命令行写法。不用 & 直接带参数，因为 5.1 和 7 对引号的处理不同。
 function ConvertTo-Argument([string]$Value) {
   if ($Value -ne "" -and $Value -notmatch '[\s"]') { return $Value }
