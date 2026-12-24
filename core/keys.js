@@ -1,9 +1,9 @@
-export const LOOK_MS = 2000, BEAT_MS = 500;
+export const LOOK_MS = 2000, CALM_MS = 10_000, BEAT_MS = 500;
 export const AGAIN_MS = [100, 700, 1500, 3500, 7000];
 
-export function keyKeeper({ look, now, watch = null }) {
+export function keyKeeper({ look, now, watch = null, place = () => null }) {
   const sets = [];
-  let due = [], sign = null, looked = 0, beat = 0;
+  let due = [], sign = null, looked = 0, beat = 0, watching = 0, at = place();
   const put = (cx, keys) => { try { const list = typeof keys === "function" ? keys() : keys; if (list.length) cx.bind_keys(list); } catch { } };
   const again = () => { const t = now(); due = AGAIN_MS.map((ms) => t + ms); };
   const tick = async (cx) => {
@@ -11,7 +11,9 @@ export function keyKeeper({ look, now, watch = null }) {
     if (t - beat < BEAT_MS / 2) return;
     beat = t;
     if (due.length && t >= due[0]) { due = due.filter((x) => x > t); for (const keys of sets) put(cx, keys); }
-    if (t - looked < LOOK_MS) return;
+    const here = place();
+    if (here !== at) { at = here; looked = 0; }
+    if (t - looked < (watching ? CALM_MS : LOOK_MS)) return;
     looked = t;
     const s = await look();
     if (s === null || s === undefined || s === sign) return;
@@ -25,9 +27,10 @@ export function keyKeeper({ look, now, watch = null }) {
       cx?.spawn?.(async () => {
         for (;;) {
           let paths = null;
-          try { paths = await watch(); } catch { }
+          watching++;
+          try { paths = await watch(); } catch { } finally { watching--; }
           if (!paths?.length) return;
-          if (paths.some((p) => /[\\/]keys\.json$/i.test(String(p)))) again();
+          if (paths.some((p) => /[\\/]keys\.json$/i.test(String(p)))) { looked = 0; again(); }
         }
       });
     },

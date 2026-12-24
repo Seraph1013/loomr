@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, reset } from "./stub/herdr.mjs";
-import { byId } from "./stub/ui.mjs";
+import { byId, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { KEY_WIN_H, KEY_WIN_W } from "../../mods/loomr/state.js";
@@ -12,6 +12,7 @@ import { markdownView } from "../../mods/loomr/mdblocks.js";
 const T = { raised: "#r", border: "#b", foreground: "#f", muted: "#m", dim: "#d" };
 const sizesOf = (el, out = []) => { if (el?.tag === "md") out.push(el._a.text_size ?? null); (el?.kids ?? []).forEach((k) => sizesOf(k, out)); return out; };
 const mdIds = (el, out = []) => { if (el?.tag === "md") out.push(el._a.id); (el?.kids ?? []).forEach((k) => mdIds(k, out)); return out; };
+const real = (el, id) => { if (!el || typeof el !== "object") return null; if (String(el._a?.id ?? "").startsWith(`real-${id}@`)) return el; for (const k of el.kids ?? []) { const f = real(k, id); if (f) return f; } return null; };
 beforeEach(() => { reset(); fake.settings = { zoom: 1 }; });
 
 test("prose is sized whenever the window is zoomed, so it grows with the rest", () => {
@@ -70,26 +71,43 @@ test("a row Herdr draws taller than guessed gets that height, so its end is not 
   const rows = [said("a1", "first"), said("a2", "```\nx\n```\n\nthe last words"), said("a3", "tail")];
   const { cx, v, draw, sizes } = await chatWith(rows), before = sizes();
   fake.settings = { zoom: 2 }; const guess = sizes()[1];
-  const box = byId(draw(), "real-a2");
+  const box = real(draw(), "a2");
   assert.ok(box, "the rows in view are measured outside the list");
   box._h.on_size_change({ width: 700, height: (guess + 40) * 2 }, cx);
   assert.equal(sizes()[1], guess + 40, "in the list's own pixels");
-  byId(draw(), "real-a3")._h.on_size_change({ width: 700, height: 2 }, cx);
+  real(draw(), "a3")._h.on_size_change({ width: 700, height: 2 }, cx);
   assert.equal(sizes()[2], before[2], "never less than the guess: a row is short while its text is still being read");
   v.width = 500;
   assert.notEqual(sizes()[1], guess + 40, "another width is another drawing");
 });
 
-test("only rows in view are measured, once, and not on other systems", async () => {
+test("rows in view are measured once, then left alone: at rest nothing hidden is drawn and nothing asks for another draw", async () => {
   const rows = Array.from({ length: 60 }, (_v, i) => said("r" + i, "line " + i));
-  const { v, draw } = await chatWith(rows);
-  v.range = [10, 14];
-  const ids = () => rows.filter((r) => byId(draw(), "real-" + r.id)).map((r) => r.id);
-  assert.deepEqual(ids(), ["r10", "r11", "r12", "r13"]);
-  const real = Date.now, now = real(); Date.now = () => now + 60_000;
-  try { assert.deepEqual(ids(), [], "settled rows are not drawn twice for ever"); } finally { Date.now = real; }
+  const { cx, v, draw } = await chatWith(rows), clock = Date.now; let now = clock();
+  Date.now = () => now;
+  try {
+    const ids = (el = draw()) => rows.filter((r) => real(el, r.id)).map((r) => r.id);
+    v.range = [10, 14];
+    const el = draw();
+    assert.deepEqual(ids(el), ["r10", "r11", "r12", "r13"]);
+    for (const id of ["r10", "r11", "r12"]) real(el, id)._h.on_size_change({ width: 700, height: 42 }, cx);
+    now += 500;
+    assert.deepEqual(ids(), ["r13"], "measured and quiet: done; r13 has no size yet");
+    v.range = [20, 22]; draw(); now += 5000; draw();
+    v.range = [12, 14];
+    const back = draw();
+    assert.deepEqual(ids(back), ["r13"], "left before it was measured: measured when it is seen again");
+    real(back, "r13")._h.on_size_change({ width: 700, height: 42 }, cx); now += 500; draw();
+    const list = () => lastList._args.render;
+    list()({ start: 0, end: 1 }); list()({ start: 12, end: 14 });
+    assert.equal(v.wantReal, false, "the list's trial of its first row is not a row in view");
+    list()({ start: 30, end: 33 });
+    assert.equal(v.wantReal, true);
+    v.wheelAt = now; assert.deepEqual(ids(), [], "nothing extra is drawn while it scrolls");
+    now += 200; assert.deepEqual(ids(), ["r30", "r31", "r32"]);
+  } finally { Date.now = clock; }
   const mac = await chatWith([said("m1", "x")], "macos");
-  assert.equal(byId(mac.draw(), "real-m1"), null);
+  assert.equal(real(mac.draw(), "m1"), null);
 });
 
 test("a table in a narrow column keeps its last column inside, and code wraps at words as drawn", () => {

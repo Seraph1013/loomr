@@ -30,7 +30,7 @@ export const pickOrch = (list, ...want) => want.find((w) => w && list.some((o) =
 export const chatMode = (orch) => (!orch.repo ? "local" : !orch.loaded ? "loading" : orch.list.length ? "herdr" : "local");
 
 const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
-export const quietText = (q) => [q.notes && plural(q.notes, "note"), (q.tools || !q.notes) && plural(q.tools || 0, tr("quiet tool call"))].filter(Boolean).join(" · ");
+export const quietText = (q) => [q.notes && plural(q.notes, tr("note")), (q.tools || !q.notes) && plural(q.tools || 0, tr("quiet tool call"))].filter(Boolean).join(" · ");
 export const quietDetail = (q) => [
   q.tools ? plural(q.tools, "tool call") + tr(" (read, edit, shell…) done without a reply") : null,
   q.notes ? plural(q.notes, tr("collaboration note")) + tr(" from <loomr> / <hc> (worker evidence, idle nudges)") : null,

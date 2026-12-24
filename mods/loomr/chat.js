@@ -47,8 +47,9 @@ export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
 const HEIGHT_MS = 40;
-const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536, SHRINK_MS = 150, HOLD_MS = [0, 60, 180, 400, 700];
+const REAL_ROWS = 12, REAL_CHARS = 65536, REST_MS = 140, HOLD_MS = [0, 60, 180, 400, 700];
 export const ROW_STEP = 4;
+const settleMs = (text) => 400 + text.length / 20, shrinkMs = (text) => (text.length < 600 ? 0 : 150);
 const stepped = (h) => (onWindows() ? Math.ceil(h / ROW_STEP) * ROW_STEP : h);
 
 function chip(t) {
@@ -99,7 +100,7 @@ export class ChatView {
     this.heights = new WeakMap();
     this.heightMs = HEIGHT_MS;
     this.heightsBy = 0;
-    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false;
+    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false;
     this.rough = 0;
     this.counted = 0;
     this.settling = false;
@@ -361,6 +362,7 @@ export class ChatView {
     if (!f || (this.busy && Date.now() - this.busy < READ_MS)) return;
     const mine = Date.now();
     this.busy = mine; this.lastPoll = mine;
+    if (onWindows()) cx.spawn((cx) => this.composer.pollStatus(cx));
     const way = this.wayIn;
     try {
       const t0 = now();
@@ -427,7 +429,13 @@ export class ChatView {
   unsure(row) {
     if ((row.k !== "user" && row.k !== "assistant") || !row.text || row.text.length > REAL_CHARS) return false;
     const r = this.real.get(row);
-    return !r || r.key !== this.realKey(row) || Date.now() - r.at < REAL_MS;
+    return !r || !r.done || r.key !== this.realKey(row);
+  }
+  rested(cx) {
+    const left = REST_MS - (Date.now() - this.wheelAt);
+    if (left > 0) { cx.timer.after(left, (cx) => this.rested(cx)); return; }
+    this.realSoon = false;
+    if (this.wantReal) cx.notify();
   }
   measured(row, key, px, cx) {
     const seen = this.real.get(row);
@@ -436,24 +444,37 @@ export class ChatView {
     const h = stepped(Math.ceil(px / appZoom()));
     seen.h = h;
     if (h > this.height(row)) return this.setHeight(row, h, cx);
-    if (h < this.height(row) && h > 2 * ROW_PAD_Y + FS) cx?.timer?.after?.(SHRINK_MS, (cx) => { if (this.real.get(row) === seen && seen.h === h && key === this.realKey(row) && h < this.height(row)) this.setHeight(row, h, cx); });
+    if (h < this.height(row) && h > 2 * ROW_PAD_Y + FS) cx?.timer?.after?.(shrinkMs(row.text), (cx) => { if (this.real.get(row) === seen && seen.h === h && key === this.realKey(row) && h < this.height(row)) this.setHeight(row, h, cx); });
   }
   setHeight(row, h, cx) {
     this.heights.set(row, { w: this.colWidth(), open: this.open.has(row.id), k: textScale(), zoom: appZoom(), h });
-    if (this.follow) this.toNewest();
-    cx?.notify?.();
+    if (this.fixing || !cx?.timer?.after) return;
+    this.fixing = true;
+    const show = (cx) => { if (this.follow) this.toNewest(); cx.notify(); };
+    cx.timer.after(0, (cx) => { this.fixing = false; show(cx); cx.timer.after(16, (cx) => { if (this.follow) show(cx); }); });
   }
   realHeights(t) {
     if (!onWindows()) return null;
     const { items } = this.drawn, n = items.length, [from, to] = this.range ?? [n - REAL_ROWS, n];
-    const rows = [...new Set(items.slice(Math.max(0, from), Math.max(0, to)).map((it) => it.row))].filter((r) => this.unsure(r));
     this.wantReal = false;
+    const at = Date.now();
+    if (at - this.wheelAt < REST_MS) return null;
+    const no = ++this.drawNo, rows = [];
+    for (const row of new Set(items.slice(Math.max(0, from), Math.max(0, to)).map((it) => it.row))) {
+      if (!this.unsure(row)) continue;
+      const key = this.realKey(row);
+      let r = this.real.get(row);
+      if (r?.key !== key) this.real.set(row, r = { key, at, no });
+      if (r.no < no - 1) r.at = at;
+      r.no = no;
+      if (at - r.at >= settleMs(row.text) * (r.h > 0 ? 1 : 5)) r.done = true; else rows.push(row);
+    }
     if (!rows.length) return null;
+    this.wantReal = true;
     const w = this.colWidth();
     return div().absolute().left(0).top(0).w(w).h(1).overflow_hidden().opacity(0).child(v_flex().w(w).children(rows.map((row) => {
       const key = this.realKey(row);
-      if (this.real.get(row)?.key !== key) this.real.set(row, { key, at: Date.now() });
-      return div().id(`real-${row.id}`).w_full().flex_none().on_size_change((size, cx) => this.measured(row, key, size.height, cx)).child(this.body(row, t, `real-${row.id}`));
+      return div().id(`real-${row.id}@${key}`).w_full().flex_none().on_size_change((size, cx) => this.measured(row, key, size.height, cx)).child(this.body(row, t, `real-${row.id}`));
     })));
   }
 
@@ -796,7 +817,7 @@ export class ChatView {
         const up = e?.delta?.y > 0;
         this.touched = true; this.hold = null;
         this.clearHover(cx);
-        if (onWindows() && !this.realSoon) { this.realSoon = true; cx.timer.after(60, (cx) => { this.realSoon = false; if (this.wantReal) cx.notify(); }); }
+        if (onWindows()) { this.wheelAt = Date.now(); if (!this.realSoon) { this.realSoon = true; cx.timer.after(REST_MS, (cx) => this.rested(cx)); } }
         if (this.follow && up) { this.follow = false; cx.notify(); }
         if (up && this.topSeen && olderFrom(f) !== null) this.wantOlder = true;
       })
@@ -804,7 +825,7 @@ export class ChatView {
         const t0 = now();
         if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
-        this.range = [range.start, range.end]; if (onWindows() && !this.wantReal) this.wantReal = items.slice(range.start, range.end).some((it) => it.row.text && this.real.get(it.row)?.key !== this.realKey(it.row) && this.unsure(it.row));
+        this.range = [range.start, range.end]; if (onWindows()) this.wantReal = items.slice(range.start, range.end).some((it) => this.unsure(it.row));
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !this.olderBusy && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
@@ -909,7 +930,7 @@ export class ChatView {
       .when(Boolean(top), (el) => el.child(top))
       .when(Boolean(note), (el) => el.child(div().w_full().px(16).py(6).flex_none().child(note)))
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
-      .child(v_flex().flex_1().min_h(0)
+      .child(v_flex().id("chat-view").flex_1().min_h(0).when(onWindows(), (el) => el.on_size_change((_size, cx) => { if (this.follow) { this.toNewest(); cx.notify(); } }))
         .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col())
         .when(Boolean(receipts), (el) => el.child(div().id("receipts-col").w_full().flex_none().pl(this.columnPad()).pr(this.columnPad())
           .child(receipts))))

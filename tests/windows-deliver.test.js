@@ -137,3 +137,15 @@ win("an answer is not dropped for its age while its thread is open", async () =>
   await r.tick(Date.now() + 72 * 3600_000);
   expect(unsentAnswers(r.file).length).toBe(1);
 });
+
+win("with nothing to hand over the watcher goes home; a queued answer or a running worker keeps it", async () => {
+  const quiet = await rig(), watch = (r, more = {}) => watchDeliveries({ file: r.file, env: {}, exec: r.exec, owner: process.pid, sleep: () => Bun.sleep(5), lingerMs: 60, seat: () => true, ...more });
+  await ask(quiet); quiet.sent.length = 0;
+  expect(await watch(quiet)).toBe("idle");
+  const busy = await rig({ leads: { t1: "working" } }); await ask(busy); await answer(busy);
+  expect(await watch(busy, { stayMs: 400 })).toBe("done");
+  const works = await rig({ workers: { w1: "working" } });
+  await works.lead("post", "--repo", "app", "--title", "x", "--thread", "T", "--role", "lead");
+  await works.lead("dispatch", "T", "--worker", "w", "--terminal", "w1", "--runtime", "hc", "--accept", "go");
+  expect(await watch(works, { stayMs: 400 })).toBe("done");
+});

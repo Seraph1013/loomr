@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyKeeper, chordsOf, AGAIN_MS, BEAT_MS, LOOK_MS } from "../../core/keys.js";
+import { keyKeeper, chordsOf, AGAIN_MS, BEAT_MS, LOOK_MS, CALM_MS } from "../../core/keys.js";
 import { fakeCx } from "./fake-cx.mjs";
 
 function rig(file = { text: "a" }) {
@@ -29,8 +29,8 @@ test("a changed keys.json, and one written again with the same text, both bring 
   await r.run(30_000);
   let n = r.bound.length;
   r.file.text = "b";
-  await r.run(LOOK_MS + 1000);
-  assert.ok(r.bound.length > n, "seen by its text");
+  await r.run(CALM_MS + 1000);
+  assert.ok(r.bound.length > n, "seen by its text, though the folder said nothing");
   await r.run(30_000);
   n = r.bound.length;
   await r.touch(["E:\\home\\app\\keys.json"]);

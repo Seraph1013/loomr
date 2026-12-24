@@ -23,7 +23,7 @@ export const fonts = () => fake.fonts ?? [];
 export const window = () => fake.window;
 export const settings = () => fake.settings;
 export const nextCommand = () => new Promise(() => {});
-export const watchFolder = () => new Promise(() => {});
+export const watchFolder = (p) => (fake.watch ? fake.watch(p) : new Promise(() => {}));
 export const exec = async (cmd, args = [], opts) => {
   log.exec.push([cmd, args, opts]);
   return fake.exec ? fake.exec(cmd, args, opts) : { code: 127, stdout: "", stderr: "no exec in tests" };

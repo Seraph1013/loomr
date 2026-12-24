@@ -23,8 +23,9 @@ export async function postOutboxes({ file, env, exec, state }) {
   return out;
 }
 
-export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000;
+export const LOOK_MS = 1000, WORK_MS = 3000, EXIT_MS = 5000, STAY_MS = 570_000, LINGER_MS = 15_000;
 
+const seatOf = (t) => bare(t.terminal) + "@" + t.dispatched_at;
 const waitsForWorker = (t) => Boolean(t.terminal && t.dispatched_at && !t.retired && !t.verified && !t.blocked_kind && !t.delivered_at);
 export async function tickWorkerExits({ file, exec, state = {} }) {
   const open = readThreads(file).filter(waitsForWorker), missed = (state.missed ??= new Map());
@@ -35,7 +36,7 @@ export async function tickWorkerExits({ file, exec, state = {} }) {
   if (!Array.isArray(list)) return [];
   const live = new Set(list.filter((t) => t.state === "live").flatMap((t) => [bare(t.address), t.name].filter(Boolean))), out = [], keys = new Set();
   for (const t of open) {
-    const key = bare(t.terminal) + "@" + t.dispatched_at;
+    const key = seatOf(t);
     if (live.has(bare(t.terminal)) || live.has(t.terminal)) continue;
     keys.add(key);
     if (!missed.has(key)) { missed.set(key, 1); continue; }
@@ -69,18 +70,20 @@ function stamp(file) {
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, owner = windowOf(), sleep = Bun.sleep, once = deliverOnce, seat = claimName }) {
+export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, lingerMs = LINGER_MS, owner = windowOf(), sleep = Bun.sleep, once = deliverOnce, seat = claimName }) {
   if (!owner) return "no window to work for";
   if (!seat("loomr-deliver-window-" + owner + "-" + seatName(file))) return "this window already has one";
-  const state = {}, until = Date.now() + stayMs;
-  let was = null, at = 0, busy = false;
+  const state = {}, until = Date.now() + stayMs, waits = (t) => waitsForWorker(t) && kvGet(file, "worker_exit", t.thread) !== seatOf(t);
+  let was = null, at = 0, busy = false, last = Date.now();
   while (Date.now() < until && alive(owner)) {
     const now = Date.now(), seen = stamp(file);
+    if (seen !== was || busy) last = now;
+    if (now - last >= lingerMs) return "idle";
     if (seen !== was || (busy && now - at >= WORK_MS)) {
       at = now;
       try { await once({ file, env, exec, state, now, seat }); } catch {}
       was = stamp(file);
-      try { busy = !state.mine || unsentCount(file) > 0 || readArms(file).length > 0 || readThreads(file).some(waitsForWorker); } catch { busy = false; }
+      try { busy = unsentCount(file) > 0 || readArms(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
     }
     await sleep(LOOK_MS);
   }

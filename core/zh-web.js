@@ -225,7 +225,7 @@ export const WEB = Object.freeze({
   "Lead ": "Lead ",
   "quiet tool call": "次后台工具调用",
   " (read, edit, shell…) done without a reply": "（读取、编辑、命令…），没有单独回复",
-  "collaboration note": "条协作消息",
+  "collaboration note": "条协作消息", "note": "条消息",
   " from <loomr> / <hc> (worker evidence, idle nudges)": "，来自 <loomr> / <hc>（worker 证据、空闲提醒）",
   "folded row": "条已折叠",
   "No echo in the agent's chat after ": "agent 的对话里 ",

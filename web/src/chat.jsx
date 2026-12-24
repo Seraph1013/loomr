@@ -1,4 +1,4 @@
-import { tr } from "../../core/i18n.js";
+import { sayRow, tr } from "../../core/i18n.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, ImagePlus, MessagesSquare, Quote, RotateCw, SquarePen, X } from "./icons.jsx";
 import { Button, Dialog, Modal, ScrollArea, Select, cn } from "./ui.jsx";
@@ -541,7 +541,7 @@ function OrchRow(props) {
         <div data-row="assistant"><Assistant qid={r().id} onQuote={() => props.onQuote(messageQuote(r().text, r().ts, imageCount(r())))}><Markdown text={r().text} /><RowPics row={r()} onOpen={props.onOpen} class="mt-2.5 min-w-0" /></Assistant></div>
       </Match>
       <Match when={r().k === "quiet"}><Quiet q={r()} onOpen={props.onOpen} /></Match>
-      <Match when={r().k === "footer"}><div data-row="footer" class="-mt-5 text-[12px] tabular-nums text-ink-3">{r().text}</div></Match>
+      <Match when={r().k === "footer"}><div data-row="footer" class="-mt-5 text-[12px] tabular-nums text-ink-3">{sayRow(r().text)}</div></Match>
       <Match when={r().k === "tools" || r().k === "tool" || r().k === "tool_group"}><RowPics row={r()} onOpen={props.onOpen} small class="min-w-0" /></Match>
       <Match when={isCardRow(r())}><CardRow r={r()} orch={props.orch} card={props.card} /></Match>
     </Switch>
