@@ -528,6 +528,7 @@ export class ChatView {
     const zoom = appZoom(), size = { width: raw.width / zoom, height: raw.height / zoom };
     this.raw = { ...raw, zoom };
     noteWindowHeight(size, BAR_H); fit(size.width, size.height);
+    this.cards.room = { w: size.width, h: size.height };
     if (Math.abs(size.width - this.width) < 1) return false;
     this.width = size.width;
     if (this.shownRows().length > DRAW_ROWS) this.owed = true;

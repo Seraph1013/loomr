@@ -78,14 +78,20 @@ function dialog(all, arrow) {
 
 const body = (lines) => lines.every((l) => blank(l) || GUTTER.test(l)) ? lines.map((l) => l.replace(GUTTER, "")) : lines;
 const samePath = (shown, real) => { const s = slashed(shown), r = slashed(real); return s !== "" && (s === r || (!/^(?:[a-z]:)?\//i.test(s) && !s.startsWith("..") && r.endsWith("/" + s))); };
-const marked = (sign, text) => String(text ?? "").split("\n").map((l) => sign + " " + l).join("\n"), edit = (e) => marked("-", e?.old_string) + "\n" + marked("+", e?.new_string);
+const SHOWN = { claude: ["command", "description", "file_path", "content", "old_string", "new_string", "edits", "url", "prompt"], codex: ["cmd", "command", "patch", "justification", "yield_time_ms", "max_output_tokens"] };
+const OFF = ["run_in_background", "dangerouslyDisableSandbox", "replace_all", "allow_large", "tty"], PARAM_MOST = 300, PARAMS_MOST = 12;
+const paramsOf = (kind, input) => Object.entries(input).filter(([k, v]) => !SHOWN[kind].includes(k) && v !== null && v !== undefined && !(v === false && OFF.includes(k)) && !(k === "sandbox_permissions" && v === "use_default"))
+  .map(([k, v]) => [k, typeof v === "string" && !/[\n\r\t]| {3}/.test(v) ? v : JSON.stringify(v)]);
+const unsaid = (params) => params.length > PARAMS_MOST || params.some(([k, v]) => k.length > 60 || v.length > PARAM_MOST || HIDDEN.test(k + v));
+const PARTIAL = /doesn.?tshowall|notshown|notshowing|truncated|hidden|omitted|placesnot/i;
+const marked = (sign, text) => String(text ?? "").split("\n").map((l) => sign + " " + l).join("\n"), edit = (e, one) => (one !== true && e?.replace_all === true ? "[replace_all]\n" : "") + marked("-", e?.old_string) + "\n" + marked("+", e?.new_string);
 const SHELL = (c) => ({ says: c.command, block: [c.command] }), FILE = (path, says) => ({ says: path + "\n\n" + says, path });
 const CLAUDE = {
   Bash: SHELL, PowerShell: SHELL,
   Read: (c) => ({ says: c.file_path, block: ["Read(" + c.file_path + ")"] }),
   WebFetch: (c) => ({ says: c.url + "\n\n" + (c.prompt ?? ""), block: ["url: " + c.url + "prompt: " + (c.prompt ?? "")] }),
-  Write: (c) => FILE(c.file_path, c.content ?? ""), Edit: (c) => FILE(c.file_path, edit(c)),
-  MultiEdit: (c) => FILE(c.file_path, (Array.isArray(c.edits) ? c.edits : []).map(edit).join("\n\n")),
+  Write: (c) => FILE(c.file_path, c.content ?? ""), Edit: (c) => FILE(c.file_path, edit(c, true)),
+  MultiEdit: (c) => FILE(c.file_path, (Array.isArray(c.edits) ? c.edits : []).map((e) => edit(e)).join("\n\n")),
 };
 function showsEdit(block, call) {
   const rows = [], olds = new Set(), news = new Set(), put = (set, t) => String(t ?? "").split("\n").forEach((l) => { if (!blank(l)) set.add(squash(l)); });
@@ -120,6 +126,8 @@ function claudePermit(all, calls) {
   const close = d.above.findLastIndex((l) => DASH.test(l) || RULE.test(l)), asks = squash(d.above.slice(close + 1).join(""));
   if (!/Doyouwant.*\?$/.test(asks)) return null;
   const cut = d.cut || !d.above.some((l) => RULE.test(l));
+  const told = squash(d.above.slice(close + 1).join("")) + squash(all.slice(-2).join("")), places = /changes:(\d+)places?/i.exec(told)?.[1];
+  if (!cut && PARTIAL.test(told.replace(/Doyouwant[^]*?\?(?=[^?]*$)/, ""))) return { labels: d.labels, seen: d.seen, cut: true, fits: [], params: places ? [["places", places]] : [] };
   return { labels: d.labels, seen: d.seen, cut, fits: cut ? [] : calls.map((c) => ({ call: c, ...claudeShows(all, d, c) })).filter((x) => x.says !== undefined) };
 }
 
@@ -160,13 +168,14 @@ export function permitOn(kind, screen, calls) {
   const all = linesOf(screen), p = PERMITS[kind]?.(all, calls);
   if (!p) return unknownAsk(kind, all);
   const told = p.fits.length > 1 && p.fits.every((x) => x.edits !== undefined) && p.fits.some((x) => x.edits) ? p.fits.filter((x) => x.edits) : p.fits;
-  const fit = told.at(-1), same = told.every((x) => x.says === fit.says), says = fit?.says.replace(/\r\n/g, "\n") ?? "";
-  const locked = p.cut ? "cut" : !fit || !same || (calls.length > 1 && calls.some(mayPose)) || HIDDEN.test(says) || HIDDEN.test(fit.why ?? "") ? "unsure" : says.length > COMMAND_MOST ? "cut" : null;
-  const id = "permit-" + fnv(JSON.stringify([kind, p.labels, locked, locked ? [p.seen, calls.map((c) => c.id)] : [fit.call.id, says]]));
-  if (locked) return { id, kind, locked, deny: true, title: PERMIT[locked], tool: "", command: "" };
-  if (kind === "claude") return { id, kind, locked, deny: true, title: fit.title, tool: fit.call.tool, command: says };
-  const text = fit.asks + "\n" + fit.shown.replace(/\r\n/g, "\n") + (fit.why ? "\nReason: " + fit.why : "");
-  return { id, kind, locked, deny: true, title: fit.asks, tool: fit.call.tool, command: says, question: { toolUseId: id, agent: "codex", delivery: "picker", state: "pending", questions: [{ id: fit.asks, header: "", text, multi: false, own: false, options: p.labels.map((label) => ({ label, detail: "", recommended: false })) }] } };
+  for (const x of told) x.params = paramsOf(kind, x.call.input);
+  const fit = told.at(-1), key = (x) => JSON.stringify([x.says, [...x.params].sort()]), same = told.every((x) => key(x) === key(fit)), says = fit?.says.replace(/\r\n/g, "\n") ?? "";
+  const locked = p.cut ? "cut" : !fit || !same || (calls.length > 1 && calls.some(mayPose)) || HIDDEN.test(says) || HIDDEN.test(fit.why ?? "") || unsaid(fit.params) ? "unsure" : says.length > COMMAND_MOST ? "cut" : null;
+  const id = "permit-" + fnv(JSON.stringify([kind, p.labels, locked, locked ? [p.seen, calls.map((c) => c.id)] : [fit.call.id, says, fit.params]]));
+  if (locked) return { id, kind, locked, deny: true, title: PERMIT[locked], tool: "", command: "", ...(p.params?.length ? { params: p.params } : {}) };
+  if (kind === "claude") return { id, kind, locked, deny: true, title: fit.title, tool: fit.call.tool, command: says, params: fit.params };
+  const params = [...fit.params, ...(fit.why ? [["justification", fit.why.length > PARAM_MOST ? fit.why.slice(0, PARAM_MOST) + "\u2026" : fit.why]] : [])];
+  return { id, kind, locked, deny: true, title: fit.asks, tool: fit.call.tool, command: says, params, question: { toolUseId: id, agent: "codex", delivery: "picker", state: "pending", questions: [{ id: fit.asks, header: "", text: fit.asks, command: fit.shown.replace(/\r\n/g, "\n"), params, multi: false, own: false, options: p.labels.map((label) => ({ label, detail: "", recommended: false })) }] } };
 }
 const BELOW_BOX = 8;
 const boxed = (all, mark) => {

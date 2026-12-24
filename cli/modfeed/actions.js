@@ -919,6 +919,7 @@ async function cardAction(ctx) {
       const card = {
         type: "card", kind: "approval", request: approval.id,
         title: approval.title, command: approval.command, tool: approval.tool,
+        ...(approval.params?.length ? { params: approval.params } : {}),
         ...(approval.locked ? { locked: approval.locked, deny: approval.deny } : {}),
       };
       if (claim) card.answered = true;

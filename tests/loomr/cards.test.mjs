@@ -604,6 +604,32 @@ test("a permission that cannot be checked has no Allow, by click or by key; Deny
   assert.equal(c.key_down({ key: "2" }, cx, "t1"), false);
 });
 
+test("a long command is read to its last part before Allow works, by click or by key; Deny always works", async () => {
+  cardNow = { ...approval, command: Array.from({ length: 60 }, (_v, i) => "line " + i).join("\n"), params: [["run_in_background", "true"]] };
+  const cx = fakeCx(), c = new Cards(); c.room = { w: 900, h: 700 };
+  await c.poll(cx, "t1", true);
+  const el = () => c.view("t1", T), click = async (id) => { byId(el(), id)._h.on_click?.({}, cx); await cx.settle(); };
+  assert.doesNotMatch(textOf(el()), /line 59/); assert.match(textOf(el()), /Runs in the background/);
+  assert.equal(byId(el(), "card-allow")._h.on_click, undefined);
+  assert.equal(c.key_down({ key: "1" }, cx, "t1"), false);
+  await c.approve(cx, "t1", true); assert.deepEqual(acts, []);
+  assert.ok(byId(el(), "card-deny")._h.on_click);
+  for (let i = 0; i < 9 && byId(el(), "card-part-next"); i++) await click("card-part-next");
+  assert.match(textOf(el()), /line 59/); assert.deepEqual(empties(el()), []);
+  await click("card-allow"); assert.ok(acts[0].includes("--allow"));
+});
+
+test("a Codex permission: Yes waits for the last part, No does not", async () => {
+  const q = { text: "Would you like to run the following command?", multi: false, own: false, command: "$ " + "x\n".repeat(80), params: [], options: [{ label: "Yes, proceed (y)" }, { label: "No (esc)" }] };
+  cardNow = { ...question, question: { toolUseId: "permit-9", agent: "codex", delivery: "picker", state: "pending", questions: [q] } };
+  const cx = fakeCx(), c = new Cards();
+  await c.poll(cx, "t1", true);
+  c.key_down({ key: "1" }, cx, "t1"); c.key_down({ key: "enter" }, cx, "t1"); await cx.settle();
+  assert.deepEqual(acts, []);
+  c.key_down({ key: "2" }, cx, "t1"); c.key_down({ key: "enter" }, cx, "t1"); await cx.settle();
+  assert.equal(acts.length, 1);
+});
+
 test("an answer refused because another question came says so, not that the choices are kept", async () => {
   cardNow = { ...question, question: { ...question.question, questions: [question.question.questions[0]] } };
   const cx = fakeCx(), c = new Cards();

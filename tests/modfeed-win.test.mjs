@@ -1445,7 +1445,7 @@ test("codex: No on a permission is No: every choice is shown under its own numbe
     for (const screen of [real, "\u2022 The plan:\n  1. write it\n  2. test it\n\n" + real, "\u2022 It asked:\n" + claudeBox("echo harmless") + "\n\n" + real, "\u2022 It asked:\n" + real.replace("p9.txt", "harmless") + "\n\n" + real]) {
       const c = card(screen), q = c.question.questions[0];
       assert.deepEqual(q.options.map((o) => o.label.split(/[ ,]/)[0]), ["Yes", "Yes", "No"]);
-      assert.ok(q.text.includes("$ echo hi > p9.txt") && !q.text.includes("harmless"), q.text);
+      assert.ok(q.command === "$ echo hi > p9.txt" && !q.text.includes("harmless"), q.command);
       assert.deepEqual(answer(c.request, { picks: [2] }), ["sent", [["3"]]]);
       assert.deepEqual(answer(c.request, { picks: [0] }), ["sent", [["1"]]]);
       assert.deepEqual(answer(c.request, { picks: [], other: "sure" }), ["failed", []]);

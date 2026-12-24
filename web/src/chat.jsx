@@ -1,5 +1,6 @@
 import { sayRow, tr } from "../../core/i18n.js";
-import { COMMAND_LINES, commandLines, sayAsked } from "../../core/asked.js";
+import { sayAsked } from "../../core/asked.js";
+import { choiceText, commandPages, paramLines } from "../../core/command.js";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onSettled, untrack } from "solid-js";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, CircleAlert, ImagePlus, MessagesSquare, Quote, RotateCw, SquarePen, X } from "./icons.jsx";
 import { Button, Dialog, Modal, ScrollArea, Select, cn } from "./ui.jsx";
@@ -383,7 +384,30 @@ function LeadCard(props) {
   const live = () => c()?.kind === "question";
   const sent = () => Boolean(orch.cardSent[request()]) || c()?.answered === true;
   const off = () => !live() || orch.cardBusy || sent();
-  const ready = () => live() && !c().blocked && !(c().unread > 0) && Boolean(answersFor(q(), picks(), others()));
+  const asks = () => { const x = c(), one = x?.kind === "question" ? x.question?.questions?.[0] : null; return one ? { text: one.command, params: one.params } : { text: x?.locked ? "" : x?.command, params: x?.params }; };
+  const [part, setPart] = createSignal({ request: null, page: 0, saw: false });
+  const read = () => { const pages = asks().text ? commandPages(asks().text, { cols: 64, rows: 16 }, tr) : [], p = part().request === c()?.request ? part() : { page: 0, saw: false }; return { pages, page: p.page, all: pages.length < 2 || p.saw }; };
+  const turn = (by) => { const r = read(), page = r.page + by; setPart({ request: c()?.request, page, saw: r.all || page >= r.pages.length - 1 }); };
+  const mayAnswer = () => { const one = c()?.question?.questions?.[0]; return !one?.command || read().all || picks()[0]?.[0] === one.options.length - 1; };
+  const Command = () => (
+    <>
+      <Show when={read().pages.length}>
+        <div class="code-box mt-2.5">
+          <pre data-lead-command class="min-w-0 rounded-[10px] bg-fill py-2 pr-10 pl-3 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-ink">{read().pages[read().page]}</pre>
+          <CopyButton what="command" text={() => asks().text} />
+        </div>
+        <Show when={read().pages.length > 1}>
+          <div data-lead-parts class="mt-1.5 flex items-center gap-2 text-[12.5px] text-ink-3">
+            <span class="min-w-0 flex-1">{tr("Part {0} of {1}", read().page + 1, read().pages.length) + (read().all ? "" : " \u00b7 " + tr("Read to the end before you allow it"))}</span>
+            <Show when={read().page > 0}><button type="button" class="btn-soft h-8! px-3!" onClick={() => turn(-1)}>{tr("Previous part")}</button></Show>
+            <Show when={read().page < read().pages.length - 1}><button type="button" data-lead-next class="btn-soft h-8! px-3!" onClick={() => turn(1)}>{tr("Next part")}</button></Show>
+          </div>
+        </Show>
+      </Show>
+      <Show when={asks().params?.length}><div data-lead-params class="mt-1.5 text-[12.5px] leading-[1.55] break-words text-ink-2"><For each={paramLines(asks().params, tr)}>{(l) => <div>{l}</div>}</For></div></Show>
+    </>
+  );
+  const ready = () => live() && !c().blocked && !(c().unread > 0) && Boolean(answersFor(q(), picks(), others())) && mayAnswer();
   const last = () => at() >= count() - 1;
   createEffect(() => [live() ? request() : "", live() ? draftFor(q(), picks(), others()) : null], ([req, d]) => { if (req) orch.setDraft(req, d); });
   const pick = (qi, oi) => {
@@ -413,18 +437,12 @@ function LeadCard(props) {
         <article data-lead-card="approval" data-request={request()} class="card animate-in fade-in-0 duration-200">
           {kick(tr("Approval"), c().tool && c().title !== c().tool ? c().tool : null)}
           <h3 class="card-title">{c().locked ? tr(c().title) : c().title || (c().tool ? c().tool + tr(" wants to run") : tr("Approval needed"))}</h3>
-          <Show when={c().command}>
-            <div class="code-box mt-2.5">
-              <pre data-lead-command class="max-h-56 min-w-0 overflow-auto rounded-[10px] bg-fill py-2 pr-10 pl-3 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-all text-ink">{c().command}</pre>
-              <CopyButton what="command" text={() => c().command} />
-            </div>
-            <Show when={commandLines(c().command) > COMMAND_LINES}><div data-lead-long class="mt-1.5 text-[12.5px] text-ink-3">{tr("{0} lines. Scroll to the end before you allow it.", c().command.split("\n").length)}</div></Show>
-          </Show>
+          <Command />
           <div class="mt-3 mb-1 flex min-w-0 flex-wrap items-center gap-2">
             <Show when={sent()}><span data-lead-sent class="min-w-0 text-[12.5px] text-ink-3">{tr("Answer sent. Waiting for the agent.")}</span></Show>
             <div class="ml-auto flex shrink-0 items-center gap-2">
               <Show when={!c().locked || c().deny}><button type="button" data-lead-deny class="btn-soft h-8! px-3.5! disabled:pointer-events-none disabled:opacity-45" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(false)}>{tr("Deny")}</button></Show>
-              <Show when={!c().locked}><button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent()} onClick={() => orch.approveCard(true)}>{orch.cardBusy ? tr("Sending…") : tr("Allow once")}</button></Show>
+              <Show when={!c().locked}><button type="button" data-lead-allow class="confirm ml-0!" disabled={orch.cardBusy || sent() || !read().all} onClick={() => read().all && orch.approveCard(true)}>{orch.cardBusy ? tr("Sending…") : tr("Allow once")}</button></Show>
             </div>
           </div>
           <Note />
@@ -445,6 +463,7 @@ function LeadCard(props) {
             <>
               <Show when={qq().header}><div class="mt-0.5 text-[12px] font-[560] text-ink-3">{qq().header}</div></Show>
               <h3 data-lead-question class="card-title">{qq().text || tr("(no question text)")}</h3>
+              <Show when={live() && qq().command}><Command /></Show>
               <div data-lead-options role={qq().multi ? "group" : "radiogroup"} aria-label={tr("Options")} class="opts mt-2!">
                 <For each={qq().options ?? []}>{(o, oi) => {
                   const on = () => (picks()[at()] ?? []).includes(oi()) && (Boolean(qq().multi) || q().agent !== "claude" || !String(others()[at()] ?? "").trim());
@@ -453,7 +472,7 @@ function LeadCard(props) {
                       onClick={() => pick(at(), oi())} class="opt">
                       <span class={qq().multi ? MULTI_BOX : "radio"} aria-hidden="true" />
                       <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span class="opt-text"><span class="opt-lbl">{o.label || tr("Option ") + (oi() + 1)}</span><Show when={o.recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
+                        <span class="opt-text"><span class="opt-lbl">{choiceText(o.label, qq().command) || tr("Option ") + (oi() + 1)}</span><Show when={o.recommended}><span class="opt-tag">{tr("Recommended")}</span></Show></span>
                         <Show when={o.detail}><span class="text-[12px] leading-[1.5] text-ink-3">{o.detail}</span></Show>
                       </span>
                     </button>

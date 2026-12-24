@@ -7,7 +7,8 @@ import * as sidecar from "./sidecar.js";
 import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
-import { COMMAND_LINES, commandLines, sayAsked } from "./core/asked.js";
+import { sayAsked } from "./core/asked.js";
+import { choiceText, commandPages, paramLines, roomFor } from "./core/command.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -60,6 +61,7 @@ export class Cards {
     this.focus = cx?.focus_handle?.() ?? null;
     this.canFocus = () => true;
     this.byAgent = new Map();
+    this.room = { w: 800, h: 700 };
     this.address = null;
     this.others = Array.from({ length: MAX_QUESTIONS }, (_v, qi) => {
       const input = TextareaState.new({ placeholder: tr("Or type your own answer"), rows: 1 });
@@ -134,6 +136,7 @@ export class Cards {
     if (c.kind === "approval") {
       if (c.answered) return false;
       if (c.locked && (n === 1 || c.deny !== true)) return false;
+      if (n === 1 && !this.reading(en).all) return false;
       if (n === 1 || n === 2) { cx.spawn((cx) => this.approve(cx, address, n === 1)); return true; }
       return false;
     }
@@ -190,13 +193,28 @@ export class Cards {
     cx.notify();
   }
 
-  approve(cx, address, allow) { return this.act(cx, address, (c) => sidecar.approve(address, c.request, allow)); }
+  approve(cx, address, allow) { if (allow && !this.reading(this.entry(address)).all) return; return this.act(cx, address, (c) => sidecar.approve(address, c.request, allow)); }
 
   answer(cx, address) {
     const e = this.entry(address);
     const answers = answersFor(e.card?.question, e.picks, e.others);
-    if (!answers) return;
+    if (!answers || !this.mayAnswer(e)) return;
     return this.act(cx, address, (c) => sidecar.answer(address, c.request, answers));
+  }
+
+  reading(e) {
+    const c = e?.card, q = c?.kind === "question" ? c.question?.questions?.[0] : null, text = q ? q.command : c?.locked ? "" : c?.command;
+    if (!text) return { pages: [], page: 0, all: true };
+    const room = roomFor(this.room, q ? 540 : 400), shape = `${c.request} ${room.cols}x${room.rows}`;
+    if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
+    const pages = commandPages(text, room, tr);
+    if (e.page >= pages.length - 1) e.saw = true;
+    return { pages, page: Math.min(e.page, pages.length - 1), all: e.saw };
+  }
+
+  mayAnswer(e) {
+    const q = e?.card?.question?.questions?.[0];
+    return !q?.command || this.reading(e).all || [...(e.picks.get(0) ?? [])][0] === q.options.length - 1;
   }
 
   view(address, t, id = "card") {
@@ -229,10 +247,22 @@ export class Cards {
           .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     }
 
+    const read = this.reading(e), params = paramLines(c.kind === "approval" ? c.params : c.question?.questions?.[0]?.params, tr);
+    const command = () => {
+      const more = read.pages.length > 1, turn = (by) => async (cx) => { e.page = read.page + by; this.reading(e); cx.notify(); };
+      return v_flex().gap(8)
+        .child(div().id(`${id}-command`).px(10).py(8).rounded(8).bg(t.background).text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(read.pages[read.page]))
+        .when(more, (el) => el.child(h_flex().id(`${id}-pages`).gap(8).items_center()
+          .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).child(tr("Part {0} of {1}", read.page + 1, read.pages.length) + (read.all ? "" : " \u00b7 " + tr("Read to the end before you allow it"))))
+          .when(read.page > 0, (row) => row.child(button("part-back", tr("Previous part"), false, turn(-1))))
+          .when(read.page < read.pages.length - 1, (row) => row.child(button("part-next", tr("Next part"), !read.all, turn(1))))));
+    };
+    const settings = () => v_flex().id(`${id}-params`).gap(2).children(params.map((l) => div().text_size(12.5).text_color(t.foreground).child(l)));
     if (c.kind === "approval" && c.locked) {
       const said = tail();
       return box.child(head(tr("The agent waits in the terminal")))
         .child(div().id(`${id}-locked`).text_size(12.5).text_color(t.foreground).child(tr(c.title)))
+        .when(params.length > 0, (el) => el.child(settings()))
         .child(h_flex().gap(8).items_center()
           .child(button("terminal", tr("Answer in terminal"), true, toTerminal))
           .when(c.deny === true, (el) => el.child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), held(e.sending, Date.now()) || c.answered === true)))
@@ -242,12 +272,11 @@ export class Cards {
 
     if (c.kind === "approval") {
       box.child(head(c.title || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
-      if (c.command) box.child(div().id(`${id}-command`).max_h(220).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
-        .text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(c.command));
-      if (commandLines(c.command) > COMMAND_LINES) box.child(div().id(`${id}-long`).text_size(12).text_color(t.muted).child(tr("{0} lines. Scroll to the end before you allow it.", c.command.split("\n").length)));
+      if (c.command) box.child(command());
+      if (params.length) box.child(settings());
       const off = held(e.sending, Date.now()) || c.answered === true;
       box.child(h_flex().gap(8).items_center()
-        .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), true, (cx) => this.approve(cx, address, true), off))
+        .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), read.all, (cx) => this.approve(cx, address, true), off || !read.all))
         .child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), off))
         .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))));
       const n = tail(); if (n) box.child(n);
@@ -269,6 +298,7 @@ export class Cards {
       const sec = v_flex().gap(6);
       if (qq.header) sec.child(div().text_size(11.5).text_color(t.muted).child(qq.header));
       sec.child(div().text_size(13.5).text_color(t.foreground).child(qq.text || ""));
+      if (qq.command) { sec.child(command()); if (params.length) sec.child(settings()); }
       (qq.options ?? []).forEach((o, oi) => {
         const on = picks.has(oi) && (Boolean(qq.multi) || !claude || !own);
         sec.child(h_flex().id(`${id}-q${qi}-o${oi}`).px(10).py(7).gap(10).items_center().rounded(8)
@@ -276,7 +306,7 @@ export class Cards {
           .on_click((_e, cx) => { this.pick(e, q.questions, qi, oi); cx.notify(); })
           .child(div().size(14).flex_none().rounded(qq.multi ? 3 : 7).border(1).border_color(on ? t.accent : t.muted).bg(on ? t.accent : t.background))
           .child(v_flex().flex_1().min_w(0)
-            .child(h_flex().gap(6).child(div().text_size(13).text_color(t.foreground).child(o.label || ""))
+            .child(h_flex().w_full().min_w(0).gap(6).child(div().min_w(0).text_size(13).text_color(t.foreground).child(choiceText(o.label, qq.command)))
               .when(Boolean(o.recommended), (el) => el.child(div().text_size(11).text_color(t.accent).child(tr("Recommended")))))
             .when(Boolean(o.detail), (el) => el.child(div().text_size(12).text_color(t.muted).child(o.detail))))
           .when(oi < 9, (el) => el.child(hint(oi + 1))));
@@ -302,7 +332,7 @@ export class Cards {
         .child(div().text_size(12.5).text_color(t.muted)
           .child(trn(c.unread, "{0} more question follows. Answer them all here, then send.", "{0} more questions follow. Answer them all here, then send."))));
     } else {
-      const ready = !c.blocked && Boolean(answersFor(q, e.picks, e.others));
+      const ready = !c.blocked && this.mayAnswer(e) && Boolean(answersFor(q, e.picks, e.others));
       const last = step >= count - 1;
       box.child(h_flex().gap(10).items_center()
         .child(div().text_size(12).text_color(t.dim).child(count ? tr(last ? "1-9 picks · Enter sends" : "1-9 picks · Enter goes on") : ""))

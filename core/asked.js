@@ -10,8 +10,6 @@ export const PERMIT = Object.freeze({
   unsure: "What the terminal asks for could not be checked against the agent's record, so it cannot be allowed from here. Open the terminal, read it, and answer there.",
   changed: "Not sent: the terminal no longer asks what this card showed, so no key was pressed. Read what it asks now before you answer.",
 });
-export const COMMAND_LINES = 9;
-export const commandLines = (text) => String(text ?? "").split("\n").reduce((n, l) => n + 1 + Math.floor(l.length / 90), 0);
 const FILLED = [
   'Option "{0}" contains a comma that the terminal\'s question screen cannot show.', 'Option "{0}" contains a mark that the terminal\'s question screen cannot show.',
   'Option "{0}" contains an arrow that the terminal\'s question screen cannot show.', 'Two options are both named "{0}"; the terminal\'s question screen cannot tell them apart.',

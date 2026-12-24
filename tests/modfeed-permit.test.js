@@ -96,3 +96,20 @@ test("a call that may have been pushed out of the part of the log that is read c
   expect(callsIn("claude", { lines: [cl("m1", "toolu_a")], start: 9 }).length).toBe(2);
   expect(callsIn("claude", { lines: [JSON.stringify({ type: "assistant", message: { id: "m0", content: [] } }), cl("m1", "toolu_a")], start: 9 }).length).toBe(1);
 });
+
+test("what changes the run is on the card: settings by name, two calls that differ only in them are not told apart, and one that cannot be listed locks", () => {
+  const bash = (more, id = "a") => ({ id, tool: "Bash", input: { command: "ls", description: "d", ...more } }), screen = claudeScreen("ls", "d", 90), on = (...calls) => permitOn("claude", screen, calls);
+  expect(on(bash({ run_in_background: true, dangerouslyDisableSandbox: false, timeout: 9000 })).params).toEqual([["run_in_background", "true"], ["timeout", "9000"]]);
+  expect(on(bash({ later: { a: 1 } })).params).toEqual([["later", "{\"a\":1}"]]);
+  expect(on(bash({ later: "x".repeat(400) })).locked).toBe("unsure");
+  expect(on(bash({}), bash({ dangerouslyDisableSandbox: true }, "b")).locked).toBe("unsure");
+  const x = permitOn("codex", codexScreen("ls", "why", 90), [{ id: "a", tool: "exec_command", input: { cmd: "ls", justification: "why", workdir: "C:/x", shell: "evil.exe", login: false, sandbox_permissions: "require_escalated", prefix_rule: ["ls"], yield_time_ms: 5 } }]).question.questions[0];
+  expect(x.params).toEqual([["workdir", "C:/x"], ["shell", "evil.exe"], ["login", "false"], ["sandbox_permissions", "require_escalated"], ["prefix_rule", "[\"ls\"]"], ["justification", "why"]]);
+  expect(x.command).toBe("$ ls");
+});
+test("an edit in every place: said when the screen shows it all, locked with the count when the terminal says it does not", () => {
+  const s = screens.find((x) => x.name === "claude-3-100x40 edit"), all = call(s, { replace_all: true });
+  expect(permitOn("claude", s.screen, [all]).params).toEqual([["replace_all", "true"]]);
+  const said = s.screen.replace(/\n Do you want to make this edit/, "\n The diff doesn't show all of what this edit changes: 4 places in the file.$&").replace("tab to amend", "One-time Yes only: places not shown \u00b7 tab to amend");
+  expect(permitOn("claude", said, [all])).toMatchObject({ locked: "cut", params: [["places", "4"]], command: "" });
+});
