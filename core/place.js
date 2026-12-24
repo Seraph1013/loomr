@@ -1,1 +1,1 @@
-export const LOOMR = null;
+export const LOOMR = null, LOCALE = null;

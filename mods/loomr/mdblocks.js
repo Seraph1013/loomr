@@ -169,7 +169,7 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     .children(b.rows.map((r, i) => row(r, i, false)));
 }
 
-export function markdownView(id, text, t, width, k = 1, links = null, marks = null) {
+export function markdownView(id, text, t, width, k = 1, links = null, marks = null, zoom = 1) {
   const whole = String(text ?? "");
   const blocks = splitBlocks(whole);
   const prose = (key, b) => {
@@ -177,8 +177,8 @@ export function markdownView(id, text, t, width, k = 1, links = null, marks = nu
     const md = lineBreaks(linkedMarkdown(b.text, links, b.start ?? 0, src), src);
     const view = marked(TextView.markdown(key, md).selectable(true), src, marks);
     const line = custom().style.line;
-    if (line !== 1) view.line_height(`${lineHeight(16 * k)}px`);
-    return k === 1 ? view : view.text_size(16 * k);
+    if (line !== 1) view.line_height(`${lineHeight(16 * k, zoom)}px`);
+    return k === 1 && zoom === 1 ? view : view.text_size(16 * k);
   };
   if (blocks.length === 1 && blocks[0].k === "md") return prose(`md-${id}-0`, blocks[0]);
   return v_flex().w_full().children(blocks.map((b, i) =>

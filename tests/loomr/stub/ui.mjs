@@ -40,13 +40,14 @@ export const Scrollbar = { vertical: () => mk("sb") };
 export const Textarea = { new: () => mk("ta") };
 export const Input = { new: (state) => { const e = mk("input"); e._a.state = state; return e; } };
 export const InputState = {
-  new: (o = {}) => { let v = ""; const h = {}; return { placeholder: o.placeholder, value: () => v, set_value: (x) => { v = x; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, release() {}, _h: h }; },
+  new: (o = {}) => { let v = "", gone = false; const h = {}, up = () => { if (gone) throw new Error("this input state has been released"); };
+    return { placeholder: o.placeholder, value: () => { up(); return v; }, set_value: (x) => { up(); v = x; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, blur() {}, selected_range: () => ({ start: 0, end: 0 }), set_selected_range() {}, release() { gone = true; }, _h: h }; },
 };
 export const made = { textarea: 0 };
 export const TextareaState = {
   new: () => {
-    made.textarea++; let v = "", r = { start: 0, end: 0 }; const h = {}, end = (n) => { r = { start: n, end: n }; };
-    return { value: () => v, set_value: (x) => { v = x; end(v.length); }, replace: (x) => { v = v.slice(0, r.start) + x + v.slice(r.end); end(r.start + x.length); },
+    made.textarea++; let gone = false, v = "", r = { start: 0, end: 0 }; const h = {}, end = (n) => { r = { start: n, end: n }; };
+    return { value: () => { if (gone) throw new Error("this input state has been released"); return v; }, release() { gone = true; }, set_value: (x) => { v = x; end(v.length); }, replace: (x) => { v = v.slice(0, r.start) + x + v.slice(r.end); end(r.start + x.length); },
       selected_range: () => ({ ...r }), set_selected_range: (x) => { r = { ...x }; }, on: (e, f) => { h[e] = f; return true; }, focus() {}, _h: h };
   },
 };

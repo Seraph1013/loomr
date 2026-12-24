@@ -116,7 +116,7 @@ export function check(value, { fonts = null } = {}) {
   const errors = [], bad = (where, got, allow) => { errors.push({ where: where.join(" → ") || tr("The whole file"), got, allow }); };
   if (!isObject(value)) { bad([], tr("The outermost value is not { }"), tr("The outermost value is one pair of { } holding what you change")); return errors; }
   const mine = isObject(value["我的按钮"]) ? Object.keys(value["我的按钮"]) : [];
-  const buttonNames = (place) => [...PLACES[place].list, ...(PLACES[place].closed ? [] : [...Object.keys(ACTIONS), ...mine])];
+  const buttonNames = (place) => [...new Set([...PLACES[place].list, ...(PLACES[place].closed ? [] : [...Object.keys(ACTIONS), ...mine])])];
   const special = {
     order(v, at) {
       if (!Array.isArray(v) || v.length !== 3 || COLUMNS.some((c) => !v.includes(c))) bad(at, say(v), tr("Write all three, from left to right, like {0}", "[\"侧栏\", \"对话\", \"右栏\"]"));

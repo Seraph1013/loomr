@@ -141,3 +141,30 @@ test("a narrow window folds the panel, then the sidebar, and each layout gets it
     assert.deepEqual(settle(1280), [false, false], `round ${i}`);
   }
 });
+
+test("a custom file that is not UTF-8 says so and keeps the last good settings; one that is briefly unreadable changes nothing", async () => {
+  reset(); disk({ [FILE]: '{ "外观": { "强调色": "#2f6f5e" } }' });
+  await loadCustom();
+  const good = fake.shared[KEY_CUSTOM].good, plain = fake.readText;
+  assert.equal(good["外观"]["强调色"], "#2f6f5e");
+  fake.readText = (p) => { if (p.endsWith(FILE)) throw new Error("custom.json: stream did not contain valid UTF-8"); return plain(p); };
+  await loadCustom();
+  let s = fake.shared[KEY_CUSTOM];
+  assert.deepEqual([s.good, s.errors.length], [good, 1]);
+  assert.match(s.errors[0].allow, /UTF-8/);
+  const { rev } = s; await loadCustom();
+  assert.equal(fake.shared[KEY_CUSTOM].rev, rev, "said once");
+  fake.readText = (p) => { if (p.endsWith(FILE)) throw new Error("sharing violation"); return plain(p); };
+  await loadCustom();
+  assert.equal(fake.shared[KEY_CUSTOM].rev, rev);
+  fake.readText = plain; await loadCustom();
+  s = fake.shared[KEY_CUSTOM];
+  assert.deepEqual([s.good, s.errors], [good, []]);
+});
+
+test("the list of buttons one can write names each once", () => {
+  for (const place of Object.keys(C.PLACES)) {
+    const e = C.check({ "按钮": { [place]: ["没有这个按钮"] } }).find((x) => x.where.endsWith(place)), names = e.allow.replace(/^[^:：]*[:：]\s*/, "").split(/, |、/);
+    assert.deepEqual(names, [...new Set(names)], place);
+  }
+});

@@ -4,7 +4,7 @@ import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { run, shared, setShared, appHome, notify, machines, watchFolder } from "herdr";
 import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
-import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom } from "./state.js";
+import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -32,7 +32,7 @@ import { custom } from "./custom.js";
 import { gateAt, startAt, onWindows } from "./desk.js";
 import { gateCard, failCard, engineName } from "./gatecard.js";
 import { pendingCount, pollPending } from "./pending.js";
-import { tr, trn, sayRow } from "./core/i18n.js";
+import { tr, trn, sayRow, forget } from "./core/i18n.js";
 const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
@@ -47,6 +47,7 @@ export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
 const HEIGHT_MS = 40;
+const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536;
 
 function chip(t) {
   return h_flex().h(CHIP_H).px(10).gap(6).items_center().rounded(14).bg(t.raised)
@@ -81,7 +82,7 @@ export function noteSender(from) {
 }
 
 function noteInputHeight(size) {
-  const h = Math.round(size?.height ?? 0);
+  const h = layoutPx(size?.height);
   if (h > 0 && shared(KEY_INPUT_H) !== h) setShared(KEY_INPUT_H, h);
 }
 
@@ -96,6 +97,7 @@ export class ChatView {
     this.heights = new WeakMap();
     this.heightMs = HEIGHT_MS;
     this.heightsBy = 0;
+    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false;
     this.rough = 0;
     this.counted = 0;
     this.settling = false;
@@ -130,6 +132,8 @@ export class ChatView {
     cx.timer.every(onWindows() ? 250 : FIND_KEY_MS, (cx) => this.findBar.keys(cx));
     cx.spawn(async () => { if (await loadTiming()) cx.timer.every(1000, () => flush()); });
   }
+
+  close(_cx) { this.findBar.drop(); this.watching = null; forget(this.composer, this.findBar); }
 
   shownRows(f = this.feed()) {
     if (!f || !f.rows.length) return [];
@@ -248,7 +252,7 @@ export class ChatView {
       cx.notify();
     }
     this.screen = screen; this.up = up;
-    if (this.helper.changed()) cx.notify();
+    if (this.helper.changed() || this.wantReal) cx.notify();
     if (!awake) return;
     if (panelAway()) cx.spawn((cx) => pollPending(cx));
     const j = shared(KEY_JUMP);
@@ -392,6 +396,16 @@ export class ChatView {
     if (n) this.scroll.scroll_to_item(this.itemAt(n - 1), "top");
   }
 
+  sized(raw) {
+    const zoom = appZoom(), size = { width: raw.width / zoom, height: raw.height / zoom };
+    this.raw = { ...raw, zoom };
+    noteWindowHeight(size, BAR_H); fit(size.width, size.height);
+    if (Math.abs(size.width - this.width) < 1) return false;
+    this.width = size.width;
+    if (this.follow) this.toNewest();
+    return true;
+  }
+
   colWidth() { return columnWidth(this.width); }
   columnPad() { return Math.max(GUTTER, Math.floor((this.width - this.colWidth()) / 2)); }
 
@@ -406,8 +420,38 @@ export class ChatView {
     return h;
   }
 
+  realKey(row) { return [this.colWidth(), this.open.has(row.id), textScale(), appZoom()].join("|"); }
+  unsure(row) {
+    if ((row.k !== "user" && row.k !== "assistant") || !row.text || row.text.length > REAL_CHARS) return false;
+    const r = this.real.get(row);
+    return !r || r.key !== this.realKey(row) || Date.now() - r.at < REAL_MS;
+  }
+  measured(row, key, px, cx) {
+    const seen = this.real.get(row);
+    if (seen?.key !== key || key !== this.realKey(row)) return;
+    seen.at = Date.now();
+    const h = Math.ceil(px / appZoom()), had = this.height(row);
+    if (h <= had) return;
+    this.heights.set(row, { w: this.colWidth(), open: this.open.has(row.id), k: textScale(), zoom: appZoom(), h });
+    if (this.follow) this.toNewest();
+    cx?.notify?.();
+  }
+  realHeights(t) {
+    if (!onWindows()) return null;
+    const { items } = this.drawn, n = items.length, [from, to] = this.range ?? [n - REAL_ROWS, n];
+    const rows = [...new Set(items.slice(Math.max(0, from), Math.max(0, to)).map((it) => it.row))].filter((r) => this.unsure(r));
+    this.wantReal = false;
+    if (!rows.length) return null;
+    const w = this.colWidth();
+    return div().absolute().left(0).top(0).w(w).h(1).overflow_hidden().opacity(0).child(v_flex().w(w).children(rows.map((row) => {
+      const key = this.realKey(row);
+      if (this.real.get(row)?.key !== key) this.real.set(row, { key, at: Date.now() });
+      return div().id(`real-${row.id}`).w_full().flex_none().on_size_change((size, cx) => this.measured(row, key, size.height, cx)).child(this.body(row, t, `real-${row.id}`));
+    })));
+  }
+
   body(row, t, vid = row.id) {
-    const md = (text, w = this.colWidth()) => markdownView(vid, text || "", t, w, textScale(), row.k === "assistant" ? row.links : null, this.findBar.marks(row.id));
+    const md = (text, w = this.colWidth()) => markdownView(`${vid}-${this.realKey(row)}`, text || "", t, w, textScale(), row.k === "assistant" ? row.links : null, this.findBar.marks(row.id), appZoom());
     switch (row.k) {
       case "user":
         if (row.from != null) return this.agentNote(row, t, md);
@@ -706,6 +750,7 @@ export class ChatView {
         const up = e?.delta?.y > 0;
         this.touched = true;
         this.clearHover(cx);
+        if (onWindows() && !this.realSoon) { this.realSoon = true; cx.timer.after(60, (cx) => { this.realSoon = false; if (this.wantReal) cx.notify(); }); }
         if (this.follow && up) { this.follow = false; cx.notify(); }
         if (up && this.topSeen && olderFrom(f) !== null) this.wantOlder = true;
       })
@@ -713,6 +758,7 @@ export class ChatView {
         const t0 = now();
         if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
+        this.range = [range.start, range.end]; if (onWindows() && !this.wantReal) this.wantReal = items.slice(range.start, range.end).some((it) => it.row.text && this.real.get(it.row)?.key !== this.realKey(it.row) && this.unsure(it.row));
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
         if (this.topSeen && fits && !this.wantOlder && !this.olderBusy && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
@@ -724,6 +770,8 @@ export class ChatView {
       }).track_scroll(this.scroll).on_item_click((key, cx) => this.click(key, cx))
         .on_item_secondary_click((key, e) => this.rowMenu(key, e)))
       .child(Scrollbar.vertical("chat").absolute().inset_0());
+    const real = this.realHeights(t);
+    if (real) box.child(real);
     const quote = this.quoteButton(t);
     if (quote) box.child(quote);
     const copy = this.copyButton(t);
@@ -778,8 +826,10 @@ export class ChatView {
   }
 
   draw(cx) {
-    const t = theme();
-    if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.heights = new WeakMap(); this.boxes = new WeakMap(); }
+    const t = theme(), raw = this.raw;
+    if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(raw); cx.notify(); }); }
+    rhythm.whole = onWindows();
+    if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.real = new WeakMap(); this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
     const tab = activeTab(), at = this.address ?? tabTerminal(tab), gate = gateAt(at), started = startAt(at);
     let main;
@@ -801,7 +851,7 @@ export class ChatView {
     const top = this.topBar(t), note = errorNote(t, "custom-bad");
     const receipts = f ? this.composer.receiptsView(f.address, t, this.colWidth()) : null;
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
-      .on_size_change((size, cx) => { noteWindowHeight(size, BAR_H); fit(size.width, size.height); if (Math.abs(size.width - this.width) >= 1) { this.width = size.width; if (this.follow) this.toNewest(); cx.notify(); } })
+      .on_size_change((size, cx) => { if (this.sized(size)) cx.notify(); })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       .when(Boolean(top), (el) => el.child(top))

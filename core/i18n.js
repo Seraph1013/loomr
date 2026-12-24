@@ -23,6 +23,7 @@ export function keyHint(chord, platform) {
 }
 
 const lives = new Set();
+export const forget = (...owners) => { for (const l of lives) if (owners.includes(l.owner)) lives.delete(l); };
 export function live(owner, key, make, wire = () => {}) {
   owner[key] = make(); wire(owner[key]);
   lives.add({ owner, key, make, wire, at: lang });
@@ -31,11 +32,13 @@ export function relabel() {
   let n = 0;
   for (const l of lives) {
     if (l.at === lang) continue;
-    l.at = lang; n++;
-    const old = l.owner[l.key], was = old.value(), next = l.owner[l.key] = l.make();
-    l.wire(next);
-    if (was) next.set_value(was);
-    old.release?.();
+    l.at = lang;
+    try {
+      const old = l.owner[l.key], was = old.value(), next = l.owner[l.key] = l.make();
+      n++; l.wire(next);
+      if (was) next.set_value(was);
+      old.release?.();
+    } catch { lives.delete(l); }
   }
   return n > 0;
 }

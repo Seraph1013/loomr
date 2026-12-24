@@ -30,10 +30,17 @@ async function put(path, text) {
   return true;
 }
 
+const NOT_UTF8 = "\0not utf-8";
+async function readUser(was) {
+  try { return await readTextFile(userFile()); }
+  catch (e) { return /utf-?8/i.test(String(e?.message ?? e)) ? NOT_UTF8 : was?.source ?? null; }
+}
+const wrongEncoding = () => ({ value: null, errors: [{ where: tr("The whole file"), got: tr("it is not saved as UTF-8"), allow: tr("Save it again as UTF-8: in Notepad, Save as, then Encoding: UTF-8") }] });
+
 export async function loadCustom() {
-  const source = await read(userFile()), was = shared(KEY_CUSTOM);
+  const was = shared(KEY_CUSTOM), source = await readUser(was);
   if (!was || was.source !== source || (was.errors?.length && was.lang !== langNow())) {
-    const r = source === null ? { value: null, errors: [] } : readCustom(source, { fonts: fontNames() });
+    const r = source === null ? { value: null, errors: [] } : source === NOT_UTF8 ? wrongEncoding() : readCustom(source, { fonts: fontNames() });
     const good = r.errors.length ? was?.good ?? null : r.value;
     setShared(KEY_CUSTOM, { source, good, errors: r.errors, lang: langNow(), rev: `${Date.now()}-${source?.length ?? 0}` });
     if (r.errors.length) notify({ title: tr("Custom file has an error; using {0} for now", usingNow()), body: errorShort(r.errors[0]), level: "warning", timeout: 6000 });

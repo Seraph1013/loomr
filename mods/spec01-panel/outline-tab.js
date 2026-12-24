@@ -100,6 +100,8 @@ export class OutlineTab {
     return true;
   }
 
+  async close() { await Promise.allSettled([this.sheet, ...this.sheets.values()].filter((s, i, all) => s.repo && s.dirty && all.indexOf(s) === i).map((s) => this.flush(s))); }
+
   refresh(cx) {
     const sh = this.sheet;
     if (checking() || !sh.repo) return;

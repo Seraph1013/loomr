@@ -4,7 +4,7 @@ import { sameFolder } from "./core/gate.js";
 import { tr } from "./core/i18n.js";
 import { KEY_STARTS, isMarked, loomrBin, starts } from "./desk.js";
 
-const FIND_MS = 20_000, MARK_MS = 25_000, GONE_MS = 2500, KEEP_MS = 12 * 3600_000, SAID_LINES = 14;
+const FIND_MS = 20_000, CHECK_MS = 15_000, MARK_MS = 25_000, GONE_MS = 2500, KEEP_MS = 12 * 3600_000, SAID_LINES = 14;
 const put = (list) => setShared(KEY_STARTS, list);
 const change = (id, more) => put(starts().map((s) => (s.id === id ? { ...s, ...more } : s)));
 export const dropStart = (id) => put(starts().filter((s) => s.id !== id));
@@ -29,7 +29,7 @@ async function fail(s, code) {
   if (!s.up) notify({ title: tr("The Lead did not start"), body: said.split("\n").at(-1) || s.agent, level: "error", timeout: 8000 });
 }
 
-const busy = new Set();
+const busy = new Map(), checked = (id) => Date.now() - (busy.get(id) ?? 0) < CHECK_MS;
 export function watchStarts(cx) {
   for (const s of starts()) {
     if (s.failed) { if (!(terminals() ?? []).some((t) => bare(t.address) === s.address)) dropStart(s.id); continue; }
@@ -46,13 +46,13 @@ export function watchStarts(cx) {
       const marked = isMarked(s.address);
       if (marked) { if (!s.seen || s.gone) change(s.id, { seen: true, gone: null }); continue; }
       if (s.seen && !s.gone) { change(s.id, { gone: now }); continue; }
-      if (busy.has(s.id) || (s.seen ? now - s.gone < GONE_MS : now - s.at < MARK_MS)) continue;
-      busy.add(s.id);
+      if (checked(s.id) || (s.seen ? now - s.gone < GONE_MS : now - s.at < MARK_MS)) continue;
+      busy.set(s.id, Date.now());
       cx.spawn(async (cx) => { await fail(s, null); busy.delete(s.id); cx.notify(); });
       continue;
     }
-    if (busy.has(s.id)) continue;
-    busy.add(s.id);
+    if (checked(s.id)) continue;
+    busy.set(s.id, Date.now());
     cx.spawn(async (cx) => {
       let code = t?.exit_code ?? null;
       if (!t || code === null) try { code = JSON.parse((await hc(["get", s.address, "--json"])).stdout).exit_code ?? null; } catch { }

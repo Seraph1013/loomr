@@ -1,6 +1,6 @@
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, skin, custom, passOn, winHost, agentStates } from "./ui.js";
+import { div, v_flex, h_flex, skin, custom, passOn, winHost, agentStates, legible } from "./ui.js";
 import { buttonOf } from "./core/custom.js";
 import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, shared, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { INK, MONO, alpha, hwKey, hwLed, hwReadout, hwSegment, hwSegments, hwGroove, txt, flexCenter, softFill } from "./kit/tokens.js";
@@ -15,7 +15,7 @@ import {
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
 import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
-import { tr, trn, live, langNow, relabel } from "./core/i18n.js";
+import { tr, trn, live, forget, langNow, relabel } from "./core/i18n.js";
 
 const starts = () => shared("loomr.lead.starts");
 const isPendingNow = (t) => String(t.status).startsWith("BLOCKED");
@@ -67,6 +67,8 @@ export default class Spec01Panel extends View {
     });
     this.watchOutlines(cx);
   }
+
+  async close(_cx) { forget(this, this.outliner); await this.outliner.close(); }
 
   watchOutlines(cx) {
     if (this.outlinesWatched) return;
@@ -455,7 +457,7 @@ export default class Spec01Panel extends View {
       const tip = terminal ? terminalAlert(t) : label;
       if (!INK.clean) return div().id("tb-" + t.thread).flex_none().h(16).px(5).flex().items_center().rounded(3).bg(hot).text_color("#ffffff").text_size(10.5).font_bold().font_family(MONO).tooltip(tip).child(label);
       return h_flex().id("tb-" + t.thread).flex_none().h(20).px(7).gap(5).rounded(10).items_center().bg(alpha(hot, "24")).border(1).border_color(alpha(hot, "66")).tooltip(tip)
-        .child(div().size(6).flex_none().rounded_full().bg(hot)).child(div().text_size(11).font_semibold().text_color(hot).child(label));
+        .child(div().size(6).flex_none().rounded_full().bg(hot)).child(div().text_size(11).font_semibold().text_color(legible(hot, INK.surface, INK.foreground)).child(label));
     }
     if (!INK.clean) return this.meta(label, tone === "blocked" ? INK.blocked : tone === "working" ? INK.working : tone === "unverified" ? INK.unverified : INK.dim);
     if (tone === "working" || tone === "unverified") {

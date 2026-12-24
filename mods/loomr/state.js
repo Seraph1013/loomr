@@ -62,6 +62,8 @@ export const PEEK_W = 260, PEEK_GAP = 8;
 export const KEY_WIN_H = "loomr.window.height";
 export const KEY_WIN_W = "loomr.window.width";
 
+export const layoutPx = (n, zoom = appZoom()) => Math.round((n ?? 0) / zoom);
+
 export function noteWindowHeight(size, above = 0) {
   const h = Math.round(size?.height ?? 0) + (size?.height > 0 ? above : 0);
   if (h > 0 && shared(KEY_WIN_H) !== h) setShared(KEY_WIN_H, h);

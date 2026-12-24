@@ -1,10 +1,11 @@
 import { exec, window, checking } from "herdr";
 import { shared, setShared } from "./snap.js";
 import { setLang, pickLang } from "./core/i18n.js";
+import { LOCALE } from "./core/place.js";
 import { setting } from "./config.js";
 
 export const KEY_LOCALE = "loomr.locale";
-export const useLang = () => setLang(pickLang(setting("language"), shared(KEY_LOCALE)));
+export const useLang = () => setLang(pickLang(setting("language"), shared(KEY_LOCALE) ?? LOCALE));
 
 const LOOKS = {
   windows: [["reg.exe", ["query", "HKCU\\Control Panel\\Desktop", "/v", "PreferredUILanguages"]], ["reg.exe", ["query", "HKCU\\Control Panel\\International", "/v", "LocaleName"]]],

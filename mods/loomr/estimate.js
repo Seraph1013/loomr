@@ -159,7 +159,22 @@ export function cellLines(text, width, fs = 13.5, k = 1) {
 const CELL_PX = new Float64Array(94);
 let cellFs = -1, cellOther = 0;
 
+const inWord = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c > 0x7f && WIDE[c] !== 1) || "-_.'$%@#^~,=:?&/".includes(String.fromCharCode(c));
+function wordScan(text, width, fs) {
+  let w = 0, n = 1, since = 0, can = false, was = 32, fb = -1, lb = -1, nb = 0;
+  scanned += text.length;
+  const narrow = fs * 0.6;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i), cw = WIDE[c] === 1 ? fs : narrow;
+    if (w > 0 && c !== 32 && (was === 32 || !inWord(c))) { can = true; since = 0; }
+    if (w + cw > width) { n++; w = can ? since : 0; can = false; if (fb < 0) fb = i; lb = i; nb++; }
+    w += cw; since += cw; was = c;
+  }
+  firstBreak = fb; lastBreak = lb; breaks = nb;
+  return n;
+}
 function wrapScan(text, width, fs) {
+  if (rhythm.whole) return wordScan(text, width, fs);
   let w = 0, n = 1;
   scanned += text.length;
   let fb = -1, lb = -1, nb = 0;
@@ -177,7 +192,7 @@ export function wrapLines(text, width, fs = 14) {
   return wrapScan(text, width, fs);
 }
 
-export const rhythm = { line: 1 };
+export const rhythm = { line: 1, whole: false };
 export function lineHeight(size, zoom = 1) {
   const v = size * zoom * 1.618 * rhythm.line;
   return Math.max(Math.round(v), Math.round(v * 2) / 2) / zoom;
@@ -337,10 +352,11 @@ export function textWidth(text, fs = 13.5) {
   return Math.ceil(w);
 }
 
-const MIN_COL = 64;
+const MIN_COL = 64, CELL_LEAST = 24 + 18;
 export function colWidths(width, rows, n, k = 1) {
-  const inner = Math.max(n * MIN_COL, width - 2);
-  const want = Array.from({ length: n }, (_v, c) => Math.max(MIN_COL, ...rows.map((r) => textWidth(r[c] ?? "", 13.5 * k) + 24 + 4)));
+  const least = rhythm.whole ? Math.min(MIN_COL, Math.max(CELL_LEAST, Math.floor((width - 2) / n))) : MIN_COL;
+  const inner = Math.max(n * least, width - 2);
+  const want = Array.from({ length: n }, (_v, c) => Math.max(least, ...rows.map((r) => textWidth(r[c] ?? "", 13.5 * k) + 24 + 4)));
   const total = want.reduce((a, b) => a + b, 0);
   let ws;
   if (total <= inner) ws = want.map((w) => w + (inner - total) * w / total);
@@ -352,7 +368,9 @@ export function colWidths(width, rows, n, k = 1) {
       const wantOpen = open.reduce((a, c) => a + want[c], 0);
       const fits = open.filter((c) => want[c] <= room / open.length);
       if (!fits.length) {
-        ws = want.map((w, c) => fixed.has(c) ? w : Math.max(MIN_COL, room * w / wantOpen));
+        const low = rhythm.whole ? open.filter((c) => room * want[c] / wantOpen < least) : [];
+        if (low.length && low.length < open.length) { for (const c of low) { want[c] = least; fixed.add(c); } continue; }
+        ws = want.map((w, c) => fixed.has(c) ? w : Math.max(least, room * w / wantOpen));
         break;
       }
       fits.forEach((c) => fixed.add(c));

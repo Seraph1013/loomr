@@ -6,7 +6,7 @@ import { theme } from "./paper.js";
 import { custom } from "./custom.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { openMenu, spaceItems } from "./menu.js";
-import { shownScreen, hint, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING } from "./state.js";
+import { shownScreen, hint, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING, layoutPx } from "./state.js";
 import { round, press, spec, extras, iconPath, errorNote } from "./buttons.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
@@ -117,7 +117,7 @@ export class SideView {
       .child(div().flex_1()).child(sideTools(t));
     const root = v_flex().id("side-root").size_full().px(8).pb(8).gap(2).bg(t.chrome)
       .on_hover((h) => { if (!h) this.leave(); });
-    if (!this.floating) root.on_size_change((size) => { const w = Math.round(size?.width ?? 0); if (w > 0 && shared(KEY_SIDE_W) !== w) setShared(KEY_SIDE_W, w); });
+    if (!this.floating) root.on_size_change((size) => { const w = layoutPx(size?.width); if (w > 0 && shared(KEY_SIDE_W) !== w) setShared(KEY_SIDE_W, w); });
     if (this.floating) root.on_mouse_down("left", stop).rounded(14).border(1).border_color(t.border).shadow_lg()
       .relative().left(this.slid ? 0 : -PEEK_W).when(this.slid, (el) => el.spring("left", SPRING));
     return root
