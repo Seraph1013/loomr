@@ -1,4 +1,5 @@
 import { PIC_H, PIC_W, PIC_FOLDED_H, PIC_GAP, PIC_MAX, MORE_W, MORE_MIN_H } from "./metrics.js";
+import { HOLD_MS } from "./core/hold.js";
 
 export const drawable = (pics) => (Array.isArray(pics) ? pics : []).filter((p) => p && p.width > 0 && p.height > 0);
 export const showsPictures = (row) => drawable(row?.pics).length > 0;
@@ -48,7 +49,6 @@ export class PictureLoader {
   constructor(ask, home = () => null, clock = () => Date.now()) {
     this.ask = ask; this.home = home; this.clock = clock;
     this.state = new Map();
-    this.busy = 0;
   }
 
   want(log, pic, box) {
@@ -73,14 +73,16 @@ export class PictureLoader {
     for (const [k, s] of waiting) if (now - s.at > STALE_MS) this.state.delete(k);
     const next = waiting.filter(([, s]) => now - s.at <= STALE_MS).sort((a, b) => b[1].at - a[1].at);
     const started = [];
-    while (this.busy < BUSY && next.length) {
+    const working = () => [...this.state.values()].filter((s) => s.state === "busy" && now - s.asked < HOLD_MS).length;
+    for (const s of this.state.values()) if (s.state === "busy" && now - s.asked >= HOLD_MS) s.state = "fail";
+    while (working() < BUSY && next.length) {
       const [, s] = next.shift();
-      s.state = "busy"; this.busy++;
+      s.state = "busy"; s.asked = now;
       started.push((async () => {
         let line = null;
         try { line = await this.ask(s.log, s.pic, s.box); } catch { line = null; }
         const src = line?.ok === true ? imageSource(line.path, this.home?.()) : null;
-        s.state = src ? "ok" : "fail"; s.src = src; this.busy--;
+        s.state = src ? "ok" : "fail"; s.src = src;
         done?.();
         this.tick(done);
       })());

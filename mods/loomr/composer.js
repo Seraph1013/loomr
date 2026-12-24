@@ -14,6 +14,7 @@ import { watchComposerQuote, skillList } from "./loomr.js";
 import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
 import { tr, live } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 
 export const STATUS_MS = 5000;
 const STATUS_QUIET_MS = 30_000;
@@ -147,7 +148,7 @@ export class Composer {
     this.typed = ["", ""];
     live(this, "input", () => TextareaState.new({ placeholder: tr("Reply to the agent"), rows: 1 }), (input) => this.wire(input));
     this.cmds = new Map();
-    this.cmdsBusy = false;
+    this.cmdsBusy = 0;
     this.agent = null;
     this.pick = 0;
     this.top = 0;
@@ -164,7 +165,7 @@ export class Composer {
     this.note = null;
     this.status = new Map();
     this.statusAt = 0;
-    this.statusBusy = false;
+    this.statusBusy = 0;
     this.receipts = new Map();
     this.receiptSeq = 0;
     this.lanes = new Map();
@@ -222,10 +223,10 @@ export class Composer {
 
   async loadCommands(cx) {
     const a = this.address;
-    if (!a || !this.agent || this.cmdsBusy) return;
+    if (!a || !this.agent || held(this.cmdsBusy)) return;
     const had = this.cmds.get(a);
     if (had && Date.now() - had.at < CMDS_MS) return;
-    this.cmdsBusy = true;
+    const mine = this.cmdsBusy = Date.now();
     try {
       if (!(await sidecar.hasCommand("commands"))) return;
       const r = await sidecar.commands(a);
@@ -234,7 +235,7 @@ export class Composer {
       const screens = r.error ? had?.screens ?? [] : (line?.screens ?? []);
       this.cmds.set(a, { at: Date.now(), list, screens });
       cx.notify();
-    } finally { this.cmdsBusy = false; }
+    } finally { if (this.cmdsBusy === mine) this.cmdsBusy = 0; }
   }
 
   cursor() {
@@ -305,15 +306,15 @@ export class Composer {
 
   async pollStatus(cx) {
     const a = this.address;
-    if (!a || this.statusBusy || Date.now() - this.statusAt < (onWindows() && this.status.get(a) && this.agent?.status !== "working" ? STATUS_QUIET_MS : STATUS_MS)) return;
-    this.statusBusy = true; this.statusAt = Date.now();
+    if (!a || held(this.statusBusy) || Date.now() - this.statusAt < (onWindows() && this.status.get(a) && this.agent?.status !== "working" ? STATUS_QUIET_MS : STATUS_MS)) return;
+    const mine = this.statusBusy = this.statusAt = Date.now();
     try {
       const r = await sidecar.status(a);
       const line = r.error ? null : r.lines.find((l) => l.type === "status") ?? null;
       const before = JSON.stringify(this.status.get(a) ?? null);
       this.status.set(a, line);
       if (JSON.stringify(line) !== before) cx.notify();
-    } finally { this.statusBusy = false; }
+    } finally { if (this.statusBusy === mine) this.statusBusy = 0; }
   }
 
   addFiles(paths, cx) {

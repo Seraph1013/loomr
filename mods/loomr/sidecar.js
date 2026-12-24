@@ -2,6 +2,7 @@ import { exec, hc, home, appHome, window, shared, setShared, readTextFile, write
 import { agyLost, findAgyLog, recoverAgyLog } from "./core/agylog.js";
 import { bare } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 import { onWindows } from "./desk.js";
 
 export const PROTOCOL = 1;
@@ -39,7 +40,7 @@ export async function call(cmd, args = []) {
 }
 
 const KEY_COMMANDS = "loomr.helper.commands";
-let known = null, asking = null;
+let known = null, asking = null, askedAt = 0;
 async function askCommands() {
   const r = await call("version");
   if (r.error) return;
@@ -49,7 +50,7 @@ async function askCommands() {
 export async function hasCommand(name) {
   if (!known) {
     const kept = window()?.platform === "windows" ? shared(KEY_COMMANDS) : null;
-    asking ??= askCommands().finally(() => { asking = null; });
+    if (!asking || !held(askedAt)) { askedAt = Date.now(); const mine = asking = askCommands().finally(() => { if (asking === mine) asking = null; }); }
     if (Array.isArray(kept) && kept.length) return kept.includes(name);
     await asking;
   }

@@ -4,6 +4,7 @@ import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { run, shared, setShared, appHome, notify, machines, watchFolder } from "herdr";
 import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
+import { held } from "./core/hold.js";
 import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
@@ -99,8 +100,7 @@ export class ChatView {
     this.open = new Set();
     this.heights = new WeakMap();
     this.heightMs = HEIGHT_MS;
-    this.heightsBy = 0;
-    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false; this.frameKey = null;
+    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false;
     this.rough = 0;
     this.counted = 0;
     this.settling = false;
@@ -185,8 +185,9 @@ export class ChatView {
 
   items(rows) {
     const s = this.split, out = [], hs = new Array(rows.length);
-    this.heightsBy = Date.now() + this.heightMs; this.rough = 0; this.counted = 0;
-    try { for (let i = rows.length - 1; i >= 0; i--) hs[i] = this.height(rows[i]); } finally { this.heightsBy = 0; }
+    const by = Date.now() + this.heightMs;
+    this.rough = 0; this.counted = 0;
+    for (let i = rows.length - 1; i >= 0; i--) hs[i] = this.height(rows[i], by);
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i], h = hs[i];
       if (s && row.id === s.id && s.cut > 0 && s.cut < h) {
@@ -284,7 +285,7 @@ export class ChatView {
       notify({ title: tr("Could not show the message"), body: tr("The chat could not read this agent's conversation."), level: "info", timeout: 4000 });
       return;
     }
-    if (this.olderBusy) return;
+    if (held(this.olderBusy)) return;
     if (f.win) closeWindow(f);
     if (p.path !== null && p.path !== f.path) { this.pendingJump = null; return; }
     if (this.shownIndex(p.row) >= 0) { this.pendingJump = null; this.jumpTo(p.row, cx); return; }
@@ -310,8 +311,8 @@ export class ChatView {
   async loadOlder(cx) {
     const f = this.feed();
     const before = f ? olderFrom(f) : null;
-    if (before === null || this.olderBusy) return;
-    this.olderBusy = true; cx.notify();
+    if (before === null || held(this.olderBusy)) return;
+    const mine = this.olderBusy = Date.now(); cx.notify();
     try {
       const t0 = now();
       const gen = f.gen;
@@ -321,20 +322,20 @@ export class ChatView {
       if (added && f === this.feed()) { if (this.follow) this.toNewest(); else this.scroll.scroll_to_item(this.itemAt(Math.max(0, this.shownIndex(f.rows[added]?.id, false))), "top"); }
       const back = olderFrom(f);
       if (!added && f === this.feed() && back !== null && back < before && this.autoOlder < AUTO_OLDER) { this.autoOlder++; this.wantOlder = true; }
-    } finally { this.olderBusy = false; cx.notify(); }
+    } finally { if (this.olderBusy === mine) this.olderBusy = 0; cx.notify(); }
   }
 
   async loadNewer(cx) {
     const f = this.feed();
     const from = f ? newerFrom(f) : null;
-    if (!from || this.newerBusy || f.win.stuck) return;
-    this.newerBusy = true;
+    if (!from || held(this.newerBusy) || f.win.stuck) return;
+    const mine = this.newerBusy = Date.now();
     try {
       const gen = f.gen;
       const answer = await sidecar.newer(f.address, from.after, from.until, f.path, await this.picturesOn(f));
       const added = applyNewer(f, answer, from.after, gen);
       if (!added && !answer.error && f.win && f.win.end === from.after) f.win.stuck = true;
-    } finally { this.newerBusy = false; cx.notify(); }
+    } finally { if (this.newerBusy === mine) this.newerBusy = 0; cx.notify(); }
   }
 
   atEnd() {
@@ -414,13 +415,13 @@ export class ChatView {
   colWidth() { return columnWidth(this.width); }
   columnPad() { return Math.max(GUTTER, Math.floor((this.width - this.colWidth()) / 2)); }
 
-  height(row) {
+  height(row, by = 0) {
     const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
     const c = this.heights.get(row);
     if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.h;
     const seen = this.real.get(row);
     if (seen?.done && seen.h > 0 && seen.key === this.realKey(row)) { this.heights.set(row, { w, open, k, zoom, h: seen.h }); return seen.h; }
-    if (this.heightsBy && this.counted > 0 && Date.now() >= this.heightsBy) { this.rough++; return stepped(roughHeight(row, w, open, k, zoom, c)); }
+    if (by && this.counted > 0 && Date.now() >= by) { this.rough++; return stepped(roughHeight(row, w, open, k, zoom, c)); }
     this.counted++;
     const h = stepped(rowHeight(row, w, open, k, zoom));
     this.heights.set(row, { w, open, k, zoom, h });
@@ -428,7 +429,7 @@ export class ChatView {
   }
 
   sizeKey() { return `${this.colWidth()}|${textScale()}|${appZoom()}`; }
-  realKey(row) { return `${this.open.has(row.id)}|${this.frameKey ?? this.sizeKey()}`; }
+  realKey(row) { return `${this.open.has(row.id)}|${this.listing && Date.now() - this.listing.at < 100 ? this.listing.key : this.sizeKey()}`; }
   unsure(row) {
     if ((row.k !== "user" && row.k !== "assistant") || !row.text || row.text.length > REAL_CHARS) return false;
     const r = this.real.get(row);
@@ -826,16 +827,17 @@ export class ChatView {
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !this.newerBusy) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
+        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy)) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         this.range = [range.start, range.end]; if (onWindows()) this.wantReal = Date.now() - this.wheelAt < REST_MS || items.slice(range.start, range.end).some((it) => this.unsure(it.row));
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
-        if (this.topSeen && fits && !this.wantOlder && !this.olderBusy && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
+        if (this.topSeen && fits && !this.wantOlder && !held(this.olderBusy) && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
         }
         const out = [];
-        this.frameKey = this.sizeKey();
-        try { for (let i = range.start; i < range.end; i++) out.push(this.item(items[i], t)); } finally { this.frameKey = null; }
+        this.listing = { key: this.sizeKey(), at: Date.now() };
+        for (let i = range.start; i < range.end; i++) out.push(this.item(items[i], t));
+        this.listing = null;
         record("chat.rows", now() - t0, range.end - range.start);
         return out;
       }).track_scroll(this.scroll).on_item_click((key, cx) => this.click(key, cx))
@@ -861,7 +863,7 @@ export class ChatView {
         .text_size(12).text_color(t.muted)
         .child(tr("Showing an older part of the conversation ·"))
         .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child(tr("Back to newest")))));
-    if (this.olderBusy) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
+    if (held(this.olderBusy)) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
       .child(h_flex().id("older").h(26).px(12).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
         .text_size(12).text_color(t.muted)
         .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child(tr("Loading earlier messages"))));

@@ -10,6 +10,7 @@ import { findColumn, KEY_FIND_ON, FIND_PILL_H } from "./resources.js";
 import { BAR_H } from "./top.js";
 import { keepKeys } from "./keys.js";
 import { tr, live } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 
 export const FIND_CONTEXT = "FlockbookFind";
 export const FIND_CLOSE = "flockbook_find_close";
@@ -134,8 +135,8 @@ export class FindBar {
     };
     if (seek()) return;
     if (f.win && liveRows(f).some((r) => r.id === m.row)) { closeWindow(f); if (seek()) return; }
-    if (this.reading === s || f.path === null || f.path !== s.path || !Number.isInteger(m.hit?.upto)) return;
-    this.reading = s;
+    if ((this.reading === s && held(this.readingAt)) || f.path === null || f.path !== s.path || !Number.isInteger(m.hit?.upto)) return;
+    this.reading = s; this.readingAt = Date.now();
     cx.spawn(async (cx) => {
       let ok = false;
       try {

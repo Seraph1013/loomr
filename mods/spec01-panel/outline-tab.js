@@ -6,6 +6,7 @@ import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
 import * as C from "./core/outline.js";
 import { tr, live } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 import { keyKeeper } from "./core/keys.js";
 
 const EDIT = "Spec01OutlineEdit", EMPTY = "Spec01OutlineEmpty";
@@ -32,15 +33,18 @@ const rangeOf = (caret, len) => {
 const stop = (fn) => (_e, cx) => { cx.stop_propagation?.(); fn(cx); };
 const stopOnly = (_e, cx) => cx.stop_propagation?.();
 
+const sendBusy = (s) => (s?.busy && held(s.busyAt) ? s.busy : null);
+
 class Sheet {
   constructor(repo) {
     this.repo = repo;
     this.nodes = null; this.via = null; this.error = null; this.saveError = null; this.root = null;
-    this.dirty = false; this.seq = 0; this.saves = 0; this.inflight = null; this.retrying = false;
+    this.dirty = false; this.seq = 0; this.saves = 0; this.inflight = null; this.sentAt = 0; this.retrying = false;
     this.busy = 0; this.again = false; this.lastRead = 0;
     this.history = C.createHistory(); this.typing = 0;
   }
-  pending() { return this.dirty || Boolean(this.inflight); }
+  sending() { return Boolean(this.inflight) && held(this.sentAt); }
+  pending() { return this.dirty || this.sending(); }
   mark() { return this.seq + ":" + this.saves; }
 }
 
@@ -102,6 +106,7 @@ export class OutlineTab {
     const sh = this.sheet;
     if (checking() || !sh.repo) return;
     const now = Date.now();
+    if (sh.dirty && sh.inflight && !sh.sending()) this.save(cx, sh);
     if (sh.busy && now - sh.busy < O.OUTLINE_READ_MS) { sh.again = true; return; }
     const mine = now, before = sh.pending() ? null : sh.mark(), fresh = sh.nodes === null;
     sh.busy = mine; sh.lastRead = mine;
@@ -122,13 +127,13 @@ export class OutlineTab {
   }
 
   async flush(sh = this.sheet) {
-    while (sh.inflight) await sh.inflight;
+    while (sh.sending()) { const last = sh.inflight; await last; if (sh.inflight === last) sh.inflight = null; }
     if (!sh.dirty) return { ok: true };
     sh.dirty = false; sh.saves++;
     const p = O.saveOutlineVia(exec, sh.repo, sh.nodes ?? []).catch((e) => ({ ok: false, error: String(e?.message ?? e) }));
-    sh.inflight = p;
+    sh.inflight = p; sh.sentAt = Date.now();
     const r = await p;
-    sh.inflight = null;
+    if (sh.inflight === p) sh.inflight = null;
     if (r.ok) this.adopt(r.nodes, sh); else sh.dirty = true;
     return r;
   }
@@ -150,7 +155,7 @@ export class OutlineTab {
     sh.root = O.liveRoot(sh.nodes ?? [], sh.root);
     if (sh !== this.sheet) return;
     if (this.editing && !O.editable(this.find(this.editing))) { this.editing = null; this.editInput.blur(); }
-    if (this.send && !O.editable(this.find(this.send.id)) && !this.send.busy) this.send = null;
+    if (this.send && !O.editable(this.find(this.send.id)) && !sendBusy(this.send)) this.send = null;
   }
 
   apply(r, cx, { key = null, soon = false } = {}) {
@@ -278,21 +283,21 @@ export class OutlineTab {
   repos() { return [...new Set([...threadRepos(this.host.threads), ...(this.repo ? [this.repo] : [])])].sort(); }
   openSend(id, cx) {
     const n = this.find(id);
-    if (this.send?.id === id) { if (!this.send.busy) this.send = null; cx.notify(); return; }
+    if (this.send?.id === id) { if (!sendBusy(this.send)) this.send = null; cx.notify(); return; }
     if (!O.editable(n) || this.readOnly() || !this.repo) return;
     this.send = { id, repo: this.repo, withParents: n.depth > 0, busy: null, error: null };
     cx.notify();
   }
-  pickRepo(repo, cx) { if (this.send && !this.send.busy) { this.send.repo = repo; this.send.error = null; cx.notify(); } }
-  toggleParents(cx) { if (this.send && !this.send.busy) { this.send.withParents = !this.send.withParents; cx.notify(); } }
+  pickRepo(repo, cx) { if (this.send && !sendBusy(this.send)) { this.send.repo = repo; this.send.error = null; cx.notify(); } }
+  toggleParents(cx) { if (this.send && !sendBusy(this.send)) { this.send.withParents = !this.send.withParents; cx.notify(); } }
 
   promote(id, mode, cx) {
     const n = this.find(id), s = this.send?.id === id ? this.send : null, sh = this.sheet;
     const unmark = mode === "unpromote";
-    if (!n || Boolean(n.promoted) !== unmark || this.readOnly() || s?.busy || !sh.repo) return;
+    if (!n || Boolean(n.promoted) !== unmark || this.readOnly() || sendBusy(s) || !sh.repo) return;
     const repo = unmark ? sh.repo : mode === "cancel_queue" ? n.queued?.repo ?? sh.repo : s?.repo;
     if ((mode === "now" || mode === "queue") && (!repo || !n.text.trim())) return;
-    if (s) { s.busy = mode; s.error = null; }
+    if (s) { s.busy = mode; s.busyAt = Date.now(); s.error = null; }
     cx.notify();
     cx.spawn(async (cx) => {
       const saved = await this.flush(sh);
@@ -365,7 +370,7 @@ export class OutlineTab {
   }
 
   sendDrawer(n, nodes, pad) {
-    const s = this.send, clean = INK.clean, repos = this.repos(), ready = Boolean(s.repo) && Boolean(n.text.trim()) && !s.busy;
+    const s = this.send, clean = INK.clean, repos = this.repos(), ready = Boolean(s.repo) && Boolean(n.text.trim()) && !sendBusy(s);
     const button = (id, label, solid, on, fn) => flexCenter().id(id).h(clean ? 28 : 24).px(clean ? 12 : 10).rounded(clean ? 14 : 4).text_size(12).font_medium()
       .when(on, (el) => el.cursor_pointer().on_click(stop(fn)).hover((x) => x.opacity(0.88)))
       .bg(solid && on ? (clean ? INK.foreground : INK.solid) : clean ? INK.well : INK.surface)
@@ -396,9 +401,9 @@ export class OutlineTab {
         .child(div().size(5).mt(6).flex_none().rounded_full().bg(INK.blocked))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(11.5).line_height("17px").text_color(INK.blocked).child(s.error))))
       .child(h_flex().items_center().justify_end().gap(6)
-        .child(button("osend-cancel", tr("Cancel"), false, !s.busy, (cx) => { this.send = null; cx.notify(); }))
-        .child(button("osend-queue", s.busy === "queue" ? tr("Queuing…") : tr("Queue for idle"), false, ready, (cx) => this.promote(n.id, "queue", cx)))
-        .child(button("osend-now", s.busy === "now" ? tr("Sending…") : tr("Send now"), true, ready, (cx) => this.promote(n.id, "now", cx))));
+        .child(button("osend-cancel", tr("Cancel"), false, !sendBusy(s), (cx) => { this.send = null; cx.notify(); }))
+        .child(button("osend-queue", sendBusy(s) === "queue" ? tr("Queuing…") : tr("Queue for idle"), false, ready, (cx) => this.promote(n.id, "queue", cx)))
+        .child(button("osend-now", sendBusy(s) === "now" ? tr("Sending…") : tr("Send now"), true, ready, (cx) => this.promote(n.id, "now", cx))));
   }
 
   row(r, nodes, threads, floor) {

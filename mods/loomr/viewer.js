@@ -6,6 +6,7 @@ import { icon, appZoom } from "./state.js";
 import { drawable, fitSize, imageSource } from "./pictures.js";
 import * as sidecar from "./sidecar.js";
 import { tr } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 
 export const KEY_VIEWER = "flockbook.viewer";
 export const VIEW_SIDE = 2048;
@@ -49,11 +50,11 @@ export class ViewerState {
     return null;
   }
   async load(done) {
-    if (this.busy) return;
-    this.busy = true;
+    if (held(this.busy)) return;
+    let mine = 0;
     try {
-      for (let j = this.wanted(); j != null; j = this.wanted()) await this.one(j, done);
-    } finally { this.busy = false; }
+      for (let j = this.wanted(); j != null; j = this.wanted()) { if (mine && this.busy !== mine) return; mine = this.busy = Date.now(); await this.one(j, done); }
+    } finally { if (this.busy === mine) this.busy = 0; }
   }
   async one(j, done) {
     const f = { state: "busy", src: null, why: null };

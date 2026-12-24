@@ -16,6 +16,7 @@ import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
 import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
 import { tr, trn, live, forget, langNow, relabel } from "./core/i18n.js";
+import { held } from "./core/hold.js";
 
 const starts = () => shared("loomr.lead.starts");
 const isPendingNow = (t) => String(t.status).startsWith("BLOCKED");
@@ -37,10 +38,10 @@ export default class Spec01Panel extends View {
   init(_props, cx) {
     this.tab = custom().tab; this.repo = null; this.scopeOpen = false; this.spaceKey = undefined;
     this.threads = []; this.events = new Map(); this.dataRev = 0; this.viewCache = null; this.streamCache = null; this.streamLimit = 25; this.streamKey = ""; this.showDormant = false;
-    this.historyLimits = new Map(); this.loadingThreads = new Set();
+    this.historyLimits = new Map(); this.loadingThreads = new Map();
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
-    this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Set();
-    this.loaded = false; this.loading = false; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
+    this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Map();
+    this.loaded = false; this.loading = 0; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
     this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map(); this.sentPicks = new Map();
     live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
@@ -62,7 +63,7 @@ export default class Spec01Panel extends View {
         const touched = stateChange(ch);
         if (touched.snooze) this.loadSnooze(cx);
         if (touched.outline) { this.outliner.refresh(cx); this.watchOutlines(cx); }
-        if (touched.feed && !(winHost() && (this.loading || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
+        if (touched.feed && !(winHost() && (held(this.loading) || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
       }
     });
     this.watchOutlines(cx);
@@ -158,10 +159,10 @@ export default class Spec01Panel extends View {
   }
 
   withdrawThread(t, cx) {
-    if (this.withdrawing.has(t.thread)) return;
+    if (held(this.withdrawing.get(t.thread))) return;
     if (this.confirmWithdraw !== t.thread) { this.confirmWithdraw = t.thread; cx.notify(); return; }
     this.confirmWithdraw = null;
-    this.withdrawing.add(t.thread);
+    this.withdrawing.set(t.thread, Date.now());
     this.receipt = receiptNow(true, tr("Withdrawing → {0}", clip(t.title ?? t.thread, 24)));
     cx.notify();
     cx.spawn(async (cx) => {
@@ -200,12 +201,13 @@ export default class Spec01Panel extends View {
     const states = winHost() ? agentStates() : null, moved = states !== this.states;
     this.states = states;
     if ((winHost() && moved) || now - this.lastLoad > (winHost() && !this.hurry(now) ? QUIET_MS : REFRESH_MS)) this.dirty = true;
-    if (!this.dirty || this.loading || window()?.visible === false) return;
-    this.dirty = false; this.loading = true;
+    if (!this.dirty || held(this.loading) || window()?.visible === false) return;
+    const mine = this.loading = Date.now();
+    this.dirty = false;
     cx.spawn(async (cx) => {
       try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); }
       catch (err) { this.error = String(err?.message ?? err); }
-      this.loaded = true; this.loading = false; this.lastLoad = Date.now(); cx.notify();
+      this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); cx.notify();
     });
   }
 
@@ -232,7 +234,7 @@ export default class Spec01Panel extends View {
   toggleExpand(threadId, cx) {
     if (this.expanded.has(threadId)) { this.expanded.delete(threadId); this.historyLimits.delete(threadId); cx.notify(); return; }
     this.expanded.add(threadId);
-    if (!this.events.has(threadId) && !this.loadingThreads.has(threadId)) this.loadThread(threadId, cx);
+    if (!this.events.has(threadId) && !held(this.loadingThreads.get(threadId))) this.loadThread(threadId, cx);
     cx.notify();
   }
   toggleUnfold(threadId, cx) {
@@ -243,7 +245,7 @@ export default class Spec01Panel extends View {
   historyLimitOf(threadId) { return this.historyLimits.get(threadId) ?? HISTORY_PAGE; }
   moreHistory(threadId, cx) { this.historyLimits.set(threadId, this.historyLimitOf(threadId) + HISTORY_STEP); cx.notify(); }
   loadThread(threadId, cx) {
-    this.loadingThreads.add(threadId);
+    this.loadingThreads.set(threadId, Date.now());
     cx.spawn(async (cx) => {
       try {
         const r = await this.feed(["show", threadId, "--json"]);
@@ -482,7 +484,7 @@ export default class Spec01Panel extends View {
 
   timeline(t, events, now) {
     const clean = INK.clean;
-    if (!events.length && this.loadingThreads.has(t.thread)) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
+    if (!events.length && held(this.loadingThreads.get(t.thread))) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
     const { items, rest } = historySlice(events, this.historyLimitOf(t.thread));
     const needs = t.needs.length ? tr("needs {0}", t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",")) : null, header = [t.status, needs].filter(Boolean).join(" · ");
     return v_flex().gap(clean ? 10 : 8).w_full().mt(clean ? 8 : 4).pl(12).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
@@ -546,7 +548,7 @@ export default class Spec01Panel extends View {
     const fold = e && this.fullBodies.has(bodyKey) ? foldHint(e) : null;
     const evUrl = e?.evidence ? evidenceUrl(e.evidence) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
-    const confirming = this.confirmWithdraw === t.thread, busyWithdraw = this.withdrawing.has(t.thread);
+    const confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread));
     const rightActions = h_flex().flex_none().items_center().gap(2).mr(-7)
       .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true)))
       .when(withdrawable, (el) => el
