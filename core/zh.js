@@ -20,6 +20,12 @@ export const NOT_YOURS = (line) => `没有启动。关掉写入隔离（--no-san
 - 换一个能隔离运行的引擎重派：claude（要指定模型）或 agy，不带 --no-sandbox。环境变量是用户自己设的话，加 --sandbox 就按隔离启动。
 - 确实需要不隔离的引擎，就把原因和下面这行告诉用户，由用户在自己的终端里执行（不是 Lead 或 worker 的终端）：
   ${line}`;
+export const NOT_YOUR_APPROVAL = `没有批准：批准只能由用户本人做，请用户在收件箱的卡片里点批准。这次什么都没有写，提问还开着。
+Lead 和 worker 都不能替用户批准，换写法、经脚本、直接请求接口也一样。
+可以怎么做：
+- 告诉用户这件事在等批准，请用户在 Loomr 右栏的收件箱、或网页里点批准。
+- 用户也可以在自己的终端里执行这条命令（不是 Lead 或 worker 的终端）。
+- 要转达的不是批准，就照原话写清楚，不带 --approve。`;
 export const ZH = Object.freeze({
   ...WEB,
   "Bring back tab {0}": "找回标签 {0}",

@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
+import { approvesNow } from "../core/approval.js";
 
 const LITERAL = "\u0001", DOC = /^\u0002(\d+)$/;
 const plain = (w) => w.replaceAll(LITERAL, "$");
@@ -319,4 +320,38 @@ export function windowsWrite(command, { dialect, cwd, home, env, isCode, inRepo,
   }
   run(command, dialect, cwd, 0);
   return hit;
+}
+
+const OURS = /(?:^|[\\/])(?:(?:loomr|loom|feed)(?:\.exe)?|main\.js|feed\.js)$/i, RUNS = /(?:^|[\\/])(?:(?:ba|z|da)?sh|pwsh|powershell|cmd|wsl|python[\d.]*|py|node|bun|perl|ruby|eval|iex|invoke-expression|start-process|saps|start|hc|xargs)(?:\.exe)?$/i;
+const TAKES = new Set(["--kind", "--role", "--for-event", "--for-head", "--idempotency-key", "--rethink", "--blocked-kind", "--head", "--option", "--recommend", "--cmd", "--exit", "--summary", "--dead-end", "--url"]);
+const NAMES = /\$(?:\{(?:env:)?(\w+)\}|(?:env:|script:|global:)?(\w+))/gi;
+const answersYes = (args) => {
+  let role = null, approve = false;
+  const said = [];
+  for (let i = 0, rest = false; i < args.length; i++) {
+    const a = args[i], cut = a.indexOf("=");
+    if (rest || !a.startsWith("--")) said.push(a);
+    else if (a === "--") rest = true;
+    else if (/^--approve$/i.test(a)) approve = true;
+    else if (/^--role=/.test(a)) role = a.slice(cut + 1);
+    else if (TAKES.has(a)) { i++; if (a === "--role") role = args[i] ?? null; }
+  }
+  const unknown = (v) => v !== null && v.includes("$");
+  return (role?.toLowerCase() === "human" || unknown(role)) && (approve || args.some((a) => /^\$|^@/.test(a) && a !== role) && /approve|\u6279\u51c6/i.test(args.join(" ")) || approvesNow({ body: said.slice(1).join(" ") }));
+};
+export function approvesForUser(command, dialect = "sh", depth = 0) {
+  if (depth > 4) return false;
+  const vars = new Map(), cmds = commandsIn(command, dialect);
+  const put = (w) => plain(w.replace(NAMES, (all, a, b) => vars.get((a ?? b).toLowerCase()) ?? all));
+  for (const { words, docs, piped } of cmds) {
+    const w = words.map(put), set = /^\$?(?:env:)?(\w+)=(.*)$/is.exec(w.join(" ").replace(/^(\$(?:env:)?\w+)\s*=\s*/, "$1=").replace(/'?\s*\+\s*'?/g, ""));
+    if (set && (words[0].startsWith("$") || words.length === 1)) { vars.set(set[1].toLowerCase(), set[2]); continue; }
+    const starts = w.some((x) => /^(?:start-process|saps|start)$/i.test(x)), flat = starts ? w.filter((x) => !/^-[a-z]+$/i.test(x)).flatMap((x) => x.split(/[\s,]+/)) : w.flatMap((x, i) => (/^\$/.test(words[i]) && /\s/.test(x) ? x.split(/\s+/) : [x]));
+    for (let i = 0; i < flat.length - 1; i++) if (flat[i + 1].toLowerCase() === "reply" && (OURS.test(flat[i]) || flat[i].startsWith("$")) && answersYes(flat.slice(i + 2))) return true;
+    if (/\/api\/reply\b/.test(w.join(" ") + docs.join(" ")) && /\bapprove\b/i.test(w.join(" ") + docs.join(" "))) return true;
+    const runs = w.some((x) => RUNS.test(x));
+    if (runs && [...w.filter((x) => /\s/.test(x)), ...docs].some((x) => approvesForUser(x, /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$|^(?:iex|invoke-expression)$/i.test(w.find((y) => RUNS.test(y))) ? "ps" : dialect, depth + 1))) return true;
+    if (runs && piped && cmds.some((c) => [...c.words, ...c.docs].map(put).some((x) => /\s/.test(x) && approvesForUser(x, dialect, depth + 1)))) return true;
+  }
+  return false;
 }

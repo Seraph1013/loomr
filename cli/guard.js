@@ -1,4 +1,4 @@
-import { NOT_YOURS } from "../core/zh.js";
+import { NOT_YOURS, NOT_YOUR_APPROVAL } from "../core/zh.js";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { kvGet, kvPut } from "./store.js";
@@ -6,7 +6,7 @@ import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession,
 import { readFeed, repoOfCwd, ringDeliverer } from "./ledger.js";
 import { energyOf, foldAutoState, stopReason } from "../core/reconciler.js";
 import { decisionOf } from "./config.js";
-import { absolute, leadingWords, spellings, under, windowsWrite } from "./guard-win.js";
+import { absolute, approvesForUser, leadingWords, spellings, under, windowsWrite } from "./guard-win.js";
 import { processInfo, shortPath } from "./win32.js";
 
 const WIN = process.platform === "win32";
@@ -247,6 +247,7 @@ export function verdict(input, home, { observer = false, agent = null, env = {} 
   const shell = shellCall(input, agent);
   if (!observer && shell && leadObserveOk(shell.command, shell.dialect)) return LEAD_OBSERVE_OK_REASON;
   if (WIN && shell && UNBOXED.test(shell.command)) return NOT_YOURS("loomr dispatch <t> --launch --agent <engine> --no-sandbox --repo-dir <dir>");
+  if (WIN && shell && approvesForUser(shell.command, shell.dialect)) return NOT_YOUR_APPROVAL;
   const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
   const found = path ? { path } : WIN && shell ? windowsWrite(shell.command, { dialect: shell.dialect, cwd: shell.cwd || cwd, home, env, isCode: (p) => isRepoCode(p, home), inRepo: (p) => inRepo(p, home), inTree: (p, except) => spelled(p).some((s) => { const root = repoRoot(s, home); return root !== null && !except.test(s.slice(root.length)); }) }) : null;

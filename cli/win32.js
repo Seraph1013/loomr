@@ -1,3 +1,5 @@
+import { closeSync, openSync, readSync } from "node:fs";
+
 const KILL_ON_CLOSE = 0x2000, DIE_ON_EXCEPTION = 0x400, EXTENDED_LIMITS = 9, UI_LIMITS = 4, PROCESS_IDS = 3, QUERY = 0x1000, TERMINATE = 0x1, SYNC = 0x100000;
 let libs = null, job = null;
 
@@ -93,15 +95,25 @@ export function holdTree() {
   return { kill, release: () => job.limit(0) };
 }
 
+const imageOf = (pid) => opened(pid, QUERY, (h) => {
+  const { k, ptr } = api(), text = Buffer.alloc(65536), size = Buffer.alloc(4);
+  size.writeUInt32LE(32768, 0);
+  return k.QueryFullProcessImageNameW(h, 0, ptr(text), ptr(size)) ? text.toString("utf16le", 0, size.readUInt32LE(0) * 2) : null;
+});
+export function isConsoleApp(pid) {
+  let fd = null;
+  try {
+    const head = Buffer.alloc(4096);
+    fd = openSync(imageOf(pid), "r"); readSync(fd, head, 0, head.length, 0);
+    return head.readUInt16LE(head.readUInt32LE(60) + 92) === 3;
+  } catch { return false; } finally { if (fd !== null) closeSync(fd); }
+}
+
 export function runningImages() {
   const { k, ptr } = api(), list = Buffer.alloc(4 * 16384), used = Buffer.alloc(4), out = [];
   if (!k.K32EnumProcesses(ptr(list), list.length, ptr(used))) throw new Error("cannot list the running processes");
   for (let at = 0; at < used.readUInt32LE(0); at += 4) {
-    const pid = list.readUInt32LE(at), path = pid && opened(pid, QUERY, (h) => {
-      const text = Buffer.alloc(65536), size = Buffer.alloc(4);
-      size.writeUInt32LE(32768, 0);
-      return k.QueryFullProcessImageNameW(h, 0, ptr(text), ptr(size)) ? text.toString("utf16le", 0, size.readUInt32LE(0) * 2) : null;
-    });
+    const pid = list.readUInt32LE(at), path = pid && imageOf(pid);
     if (path) out.push({ pid, path });
   }
   return out;

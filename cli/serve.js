@@ -24,6 +24,7 @@ import { firstLine, isPending, isSettled, byActivity, compactThread, streamCards
 import PAGE from "../web/dist/index.html" with { type: "text" };
 import { homeOf } from "./db.js";
 import { peerTrust } from "./winbox.js";
+import { notPerson } from "./caller.js";
 
 const BUILD_ID = Bun.hash(PAGE).toString(36);
 export const LIVE_HEAD = typeof __LOOMR_HEAD__ === "string" && __LOOMR_HEAD__ ? __LOOMR_HEAD__ : null;
@@ -381,7 +382,7 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
   };
 
   const v1 = botHandler({ file, bots: () => readBots(env) });
-  const route = async (req, url, path) => {
+  const route = async (req, url, path, person) => {
     if (!hostOk(req.headers.get("host"))) return bad(403, "host not allowed");
     try {
       if (path === "/v1" || path.startsWith("/v1/")) return await v1(req);
@@ -665,17 +666,17 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
           return json({ ok: true, thread, dismissed: true, sent: null, ...(dup ? { duplicate: true } : {}) });
         }
         let sent = null, dup = false;
-        try { const r = await executeReply({ ...reply, kind: "reply", body: text, approve: input.approve === true, forEvent: pin.expected_event_id ?? null, forHead: pin.expected_head ?? null }); sent = r.delivered; dup = r.duplicate; }
-        catch (e) { return json({ ok: false, step: "reply", ...(e?.stale ? { stale: true } : {}), error: String(e?.message ?? e) }, e?.stale ? 409 : 500); }
+        try { const r = await executeReply({ ...reply, kind: "reply", body: text, approve: input.approve === true, person, forEvent: pin.expected_event_id ?? null, forHead: pin.expected_head ?? null }); sent = r.delivered; dup = r.duplicate; }
+        catch (e) { return json({ ok: false, step: "reply", ...(e?.stale ? { stale: true } : {}), error: String(e?.message ?? e) }, e?.stale ? 409 : e?.notPerson ? 403 : 500); }
         states.poke();
         return json({ ok: true, thread, sent, ...(dup ? { duplicate: true } : {}) });
       }
       return bad(404, "not found");
     } catch (e) { return bad(500, String(e?.message ?? e)); }
   };
-  const answer = async (req) => {
+  const answer = async (req, person = null) => {
     const url = new URL(req.url), path = url.pathname;
-    const res = await route(req, url, path);
+    const res = await route(req, url, path, person);
     if (res.status >= 500 && res.status < 600) {
       telemetry.errors_5xx++;
       let detail = "";
@@ -698,7 +699,7 @@ export const serve = ({ host = "127.0.0.1", port = 4200, env = process.env, exec
   openDb(file);
   chat ??= defaultChat(file, env, exec);
   const loops = startLoops({ ...loopOptions, file, env, exec, chat, liveHead });
-  const handle = handler({ env, exec, chat, stateTickMs, stateStampMs, buildId, liveHead, update: loops.update }), server = Bun.serve({ hostname: host, port, idleTimeout: 0, fetch: (req, from) => { const who = peerTrust(from.requestIP(req), from.port, env); return who.ok ? handle(req) : bad(403, "refused: " + who.why); } }), stop = server.stop.bind(server);
+  const handle = handler({ env, exec, chat, stateTickMs, stateStampMs, buildId, liveHead, update: loops.update }), server = Bun.serve({ hostname: host, port, idleTimeout: 0, fetch: (req, from) => { const who = peerTrust(from.requestIP(req), from.port, env); return who.ok ? handle(req, async () => (who.pid ? notPerson({ pid: who.pid, file, env, exec }) : null)) : bad(403, "refused: " + who.why); } }), stop = server.stop.bind(server);
   const quit = (_, number) => { try { server.stop(true); } finally { process.exit(128 + number); } }, signals = (act) => { for (const signal of ["SIGINT", "SIGTERM"]) process[act](signal, quit); };
   try { writeServePid(file); } catch {}
   signals("on");

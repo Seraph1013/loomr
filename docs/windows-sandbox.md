@@ -18,6 +18,16 @@ There is no silent fallback. Only `--no-sandbox` or `LOOMR_NO_SANDBOX=1` starts 
 
 `--role human` and every route of `loomr serve` look at the calling process on Windows. A sandboxed one is refused, one started with `--no-sandbox` is refused, and so is a local caller that cannot be identified or that comes through the local proxy. A request from another device on the tailnet is not affected.
 
+An **approval** is held to more, because it lets a change be merged. An answer that would approve (`--approve`, `approve: true`, or a whole approval word such as `yes` or `批准`) under a question that waits for approval is written only when a person sent it. `loomr`, and `loomr serve` for whoever connected to it, walk up the process chain and refuse an agent's session (`loomr lead`, or any claude, codex, agy, droid or pi), a worker, a terminal a Lead opened, and a chain whose starter is gone. Nothing is written then and the question stays open. The guard refuses the same command before it runs. A card in the desktop, a click in the browser, a phone on the tailnet and a terminal of your own all work. Other answers with `--role human` are not held to this. If an agent started your browser, Herdr or terminal and is still running above it, open that program yourself.
+
+This does not stop an agent of yours that sets out to get around it. It can:
+
+- write the ledger file directly;
+- have the task scheduler, WMI, Explorer or `hc run --no-parent` start the command;
+- type into a terminal of yours with `hc send`, or drive your browser or the Herdr window;
+- call `loomr serve` through `tailscale serve` or another program that passes connections on, or with a windowed program of its own;
+- change Loomr itself, or a mod that Herdr runs.
+
 An unconfined worker runs with your own rights. It is recognized by a job object it was started in, and it can leave that job by having WMI, Explorer or the task scheduler start a process for it. It can also write the ledger file directly. Treat the ledger of a repo with unconfined workers as unproven.
 
 ## Engines

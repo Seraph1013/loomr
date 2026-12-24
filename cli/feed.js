@@ -619,7 +619,7 @@ export async function run(argv, deps = {}) {
     const blocking = v.kind === "blocked", evidence = await evidenceFrom(blocking ? { ...v, head: undefined } : v), body = await textArg(positionals[1], stdin);
     const r = await executeReply({ file, caller, thread: positionals[0], kind: v.kind, role: v.role, body, blockedKind: v["blocked-kind"] ?? null, blockedHead: blocking ? v.head ?? null : null,
       options: v.option ?? null, recommend: v.recommend ?? null, deadEnds: v["dead-end"] ?? null, evidence, forEvent: v["for-event"] ?? null, forHead: v["for-head"] ?? null,
-      idempotencyKey: key, rethink, toBot: v["to-bot"] === true, takeOver: v.force === true, approve: v.approve === true, env, exec, now });
+      idempotencyKey: key, rethink, toBot: v["to-bot"] === true, takeOver: v.force === true, approve: v.approve === true, person: deps.person ?? null, env, exec, now });
     if (r.outbox) return signed(evidence, { code: 0, out: "outbox " + basename(r.outbox, ".json") + " " + r.thread + "\n" });
     const done = signed(evidence, { code: 0, out: writtenLine(r.event, r.duplicate) });
     const clock = !r.duplicate && r.thread && caller.thread === r.thread.thread ? workerClockLine(r.thread, now, r.prevUpdated) : null;

@@ -327,7 +327,7 @@ export async function outboxMeta(caller, thread) {
 }
 
 export async function executeReply({ file, caller, thread, kind, role, body, blockedKind = null, blockedHead = null, options = null, recommend = null, deadEnds = null, evidence = null,
-  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, takeOver = false, approve = false, noNotify = false, env, exec, now = Date.now() }) {
+  forEvent = null, forHead = null, idempotencyKey = null, rethink = null, toBot = false, takeOver = false, approve = false, person = null, noNotify = false, env, exec, now = Date.now() }) {
   if ((role === undefined || role === null) && caller.terminal && !caller.outbox && thread) {
     const t = readThread(file, thread);
     if (t && bareId(caller.terminal) !== bareId(t.terminal) && (bareId(caller.terminal) === bareId(t.dispatcher_terminal) || (await isGuardedLead(file, caller.terminal, t.repo)))) { role = "lead"; kind ??= "reply"; }
@@ -353,13 +353,24 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
   let target = null, prevUpdated = null, routine = false, unclear = false;
   const foreign = rework && !takeOver ? await foreignLead(file, { caller: caller.terminal, t: readThread(file, thread), env, exec }) : null;
   if (foreign) fail(foreign);
+  const says = kind === "reply" && role === "human" && approvesNow({ approve, body });
+  let asked = null;
+  if (says && !look(file, (feed) => Boolean(idempotencyKey && feed.keyed(idempotencyKey)))) {
+    const t = readThread(file, thread);
+    if (t?.blocked_kind === "awaiting_approval") {
+      const { notPerson, notYourApproval } = await import("./caller.js"), why = await (person ?? (() => notPerson({ file, env, exec })))();
+      if (why) throw Object.assign(new Exit(1, notYourApproval(why)), { notPerson: true });
+      asked = t.blocked_event_id;
+    }
+  }
   const written = appendAs({ file, caller, key: idempotencyKey, now }, (feed) => {
     target = threadIn(feed, thread); prevUpdated = target.updated;
     if (rework) reworkGate(feed.trail(target.thread), target.thread, rethink);
     routine = routineOf(feed, target.thread);
     const stale = pinned && staleApproval(target, forEvent, forHead);
     if (stale) throw new Stale(stale);
-    const approves = kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval" && approvesNow({ approve, body });
+    const approves = says && target.blocked_kind === "awaiting_approval";
+    if (approves && target.blocked_event_id !== asked) throw new Stale(target.thread + " asked again just now: read the new question and answer that");
     if (approve && !approves) throw new Stale("nothing in " + target.thread + " waits for an approval now");
     unclear = !approves && kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval";
     return { kind, role, thread: target.thread, repo: target.repo, blocked_kind: blockedKind ?? null, body, evidence, options: opts, dead_ends: dead, attempt: caller.thread === target.thread ? caller.attempt : null,

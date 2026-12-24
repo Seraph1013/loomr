@@ -222,7 +222,7 @@ export function peerTrust(peer, serverPort, env = process.env) {
   if (!peer) return no("cannot identify the calling process");
   const address = peer.address.replace(/^::ffff:/i, ""), v4 = address.includes("."), rows = tcpRows();
   const row = rows.find((r) => r.port === peer.port && r.remote === serverPort && r.pid && (r.local === null ? !v4 || r.pid !== process.pid : v4 && r.local === address));
-  if (row) return proxyPids(rows, env).has(row.pid) ? no("the call came through the local proxy (process " + row.pid + "), which hides who made it") : trustOf(row.pid);
+  if (row) return proxyPids(rows, env).has(row.pid) ? no("the call came through the local proxy (process " + row.pid + "), which hides who made it") : { ...trustOf(row.pid), pid: row.pid };
   const local = /^127\./.test(address) || address === "::1" || Object.values(networkInterfaces()).flat().some((n) => n.address === address.replace(/%.*$/, ""));
   return local ? no("cannot identify the calling process") : { ok: true, why: null };
 }
