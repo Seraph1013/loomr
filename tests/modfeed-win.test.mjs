@@ -1470,7 +1470,7 @@ test("send: a failed request does not stop the next words; a real question, a pe
   term(sb, "t1", { argv: ["claude"] });
   writeClaudeLog(sb, "e.jsonl", [claudeMeta(sb.work), claudeUser("hi")]);
   const say = (status, screen, more = {}) => {
-    sb.state.terminals.t1.status = status; sb.setState({ screen, readFail: false, ...more }); sb.clearHcLog();
+    sb.state.terminals.t1.status = { app: "claude-code", msg: null, state: status }; sb.setState({ screen, readFail: false, ...more }); sb.clearHcLog();
     const r = runCli(sb, ["send", "--terminal", "t1", "--text", "go on", "--cache", sb.cache]);
     return [r.find("done").result, sb.hcLogEntries().filter((e) => e.cmd === "send").length];
   };
@@ -1482,7 +1482,7 @@ test("send: a failed request does not stop the next words; a real question, a pe
   assert.deepEqual(say("error", box, { readFail: true }), ["agent_asks", 0]);
   assert.deepEqual(say("blocked", box), ["agent_asks", 0]);
   assert.deepEqual(say("idle", box), ["sent", 1]);
-  sb.state.terminals.t1.status = "error"; sb.setState({ screen: box, readFail: false });
+  sb.state.terminals.t1.status = { app: "claude-code", msg: "API Error: 400", state: "error" }; sb.setState({ screen: box, readFail: false });
   assert.deepEqual(runCli(sb, ["card", "--terminal", "t1", "--cache", sb.cache]).find("card"), { type: "card", failed: true });
 });
 

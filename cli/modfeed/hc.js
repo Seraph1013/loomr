@@ -78,6 +78,7 @@ export async function hcGet(terminal, env = process.env) {
   return info;
 }
 
+export const hcState = (info) => { const s = info?.status; return (s && typeof s === "object" ? s.state : s) ?? null; };
 export async function hcReadScreen(terminal, env = process.env) {
   const said = await overPipe("terminal.read", { terminal }, env);
   if (typeof said?.result?.text === "string") return { ok: true, text: said.result.text };

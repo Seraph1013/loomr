@@ -10,7 +10,7 @@ import {
 } from "./win.js";
 import { AGENT_ASKS, AGENT_CHANGED } from "../../core/herd.js";
 import { MfError } from "./error.js";
-import { hcAnswer, hcGet, hcKeys, hcReadScreen, hcSend, spawnHc } from "./hc.js";
+import { hcAnswer, hcGet, hcKeys, hcState, hcReadScreen, hcSend, spawnHc } from "./hc.js";
 import { askOnScreen, cutShort, giveAnswers, listOnScreen, readAsk, shownIndex } from "./ask.js";
 import { codexCut, codexIndex, giveCodexAnswers, readCodexAsk } from "./ask-codex.js";
 import { permitNow, takesText } from "./permit.js";
@@ -950,7 +950,7 @@ async function cardAction(ctx) {
       return null;
     }
   }
-  ctx.emit({ type: "card", ...(found.info.status === "error" ? { failed: true } : {}) });
+  ctx.emit({ type: "card", ...(hcState(found.info) === "error" ? { failed: true } : {}) });
   return null;
 }
 
@@ -1303,9 +1303,9 @@ async function sendAction(ctx) {
     const note = TABLES[kind] ? opensScreen(kind, text, home) : null;
     if (note) return done("opens_screen", note);
   }
-  if (found.info.status === "blocked") return done(AGENT_ASKS);
+  if (hcState(found.info) === "blocked") return done(AGENT_ASKS);
   const screen = await hcReadScreen(terminal.terminal, ctx.env);
-  if (found.info.status === "error" && !(screen.ok && takesText(kind, screen.text))) return done(AGENT_ASKS);
+  if (hcState(found.info) === "error" && !(screen.ok && takesText(kind, screen.text))) return done(AGENT_ASKS);
   if (screen.ok) {
     const home = homeDir(ctx.env);
     if (boxHasText(kind, screen.text, home)) return done("box_not_empty", BOX_NOT_EMPTY);
@@ -1313,7 +1313,7 @@ async function sendAction(ctx) {
   const ok = hcSend(terminal.terminal, text, ctx.env);
   if (!ok) {
     const now = await hcGet(terminal.terminal, ctx.env).catch(() => null);
-    return now?.status === "blocked" ? done(AGENT_ASKS) : done("failed", "herdr-core did not take the text");
+    return hcState(now) === "blocked" ? done(AGENT_ASKS) : done("failed", "herdr-core did not take the text");
   }
   return done("sent");
 }
