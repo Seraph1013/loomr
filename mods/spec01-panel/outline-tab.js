@@ -1,6 +1,6 @@
 import { InputState, Input } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
-import { exec, checking } from "herdr";
+import { exec, checking, home, spaces } from "herdr";
 import { INK, alpha, txt, flexCenter, softFill } from "./kit/tokens.js";
 import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
@@ -87,7 +87,7 @@ export class OutlineTab {
   pending() { return this.sheet.pending(); }
   stale(now = Date.now()) { return Boolean(this.repo) && now - this.sheet.lastRead > O.OUTLINE_REFRESH_MS; }
 
-  want() { return O.outlineRepo({ scope: this.host.repo, workspace: this.host.workspaceRepo(), repos: threadRepos(this.host.threads) }); }
+  want() { return O.outlineRepo({ scope: this.host.repo, workspace: this.host.workspaceRepo(), folder: spaces().find((s) => s.active)?.folder ?? null, home: home(), repos: threadRepos(this.host.threads) }); }
   follow(cx) {
     const repo = this.want() ?? null, was = this.sheet;
     if (repo === was.repo) return false;

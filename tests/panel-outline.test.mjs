@@ -174,6 +174,9 @@ test("the server's marks win on a read; local text and structure stay; a save se
   expect(O.outlineRepo({ scope: null, workspace: "w", repos: ["r"] })).toBe("w");
   expect(O.outlineRepo({ repos: ["r"] })).toBe("r");
   expect(O.outlineRepo({ scope: "", workspace: null, repos: [] })).toBeNull();
+  expect(O.outlineRepo({ folder: "E:\\repos\\long-chat\\", home: "C:/Users/me", repos: ["preview-shop"] })).toBe("long-chat");
+  expect(O.outlineRepo({ folder: "C:\\Users\\me", home: "C:/Users/me", repos: ["preview-shop"] })).toBeNull();
+  expect(O.outlineRepo({ folder: "/w/\u7b14\u8bb0", home: "/me", repos: ["preview-shop"] })).toBeNull();
   expect(C.promoteError("no live lead for repo x", "x")).toBe("No live Lead for x");
 });
 

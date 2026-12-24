@@ -107,7 +107,12 @@ export function contextCount(nodes, id) {
   return tr("1 node") + (sub ? " + " + trn(sub, "{0} sub-item", "{0} sub-items") : "");
 }
 
-export const outlineRepo = ({ scope = null, workspace = null, repos = [] } = {}) => scope || workspace || repos[0] || null;
+const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export function outlineRepo({ scope = null, workspace = null, folder = null, home = null, repos = [] } = {}) {
+  if (scope || workspace || !folder) return scope || workspace || repos[0] || null;
+  const at = (p) => String(p ?? "").replace(/[\\/]+/g, "/").replace(/\/$/, ""), name = at(folder).split("/").pop();
+  return at(folder) !== at(home) && REPO_NAME.test(name) ? name : null;
+}
 export const fromServer = (nodes) => (nodes ?? []).map((n) => ({ ...blank(n.id, n.depth), ...n, collapsed: Boolean(n.collapsed), queued: n.queued ?? null, promoted: n.promoted ?? null }));
 export function curlArgs(path, body = null, { base = OUTLINE_BASE, seconds = Math.floor(OUTLINE_READ_MS / 1000) - 1 } = {}) {
   return ["-sS", "--max-time", String(seconds), "-w", "\n%{http_code}",
