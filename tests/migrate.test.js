@@ -117,7 +117,7 @@ test("--from and --to name another directory, and the report says what stays beh
 });
 
 const REFUSED = {
-  "while a server runs on the store": [({ put }) => put("serve.pid", String(process.pid)), /^loomr serve is running on .*: stop it, then run loomr migrate again$/],
+  "while a server runs on the store": [({ put }) => put("serve.pid", String(process.pid), Date.now()), /^loomr serve is running on .*: stop it, then run loomr migrate again$/],
   "while a live process delivers the queue": [({ put }) => put("notify-queue.jsonl." + process.pid + ".x1.flushing", "{}\n"), /^a live process is still delivering .*\.flushing/],
   "over a database that exists": [({ put }) => put("loomr.db", ""), /loomr\.db already exists: loomr migrate never writes over a store$/],
   "over a database's write-ahead log": [({ put }) => put("loomr.db-wal", ""), /loomr\.db-wal already exists/],
@@ -288,7 +288,7 @@ test("a rollback while a process still reads an older view of the database keeps
 });
 
 const STUCK = {
-  "while a server runs": [({ put }) => put("serve.pid", String(process.pid)), /^loomr serve is running on .*: stop it, then roll back$/],
+  "while a server runs": [({ put }) => put("serve.pid", String(process.pid), Date.now()), /^loomr serve is running on .*: stop it, then roll back$/],
   "when an old file exists again": [({ feed }) => writeFileSync(feed, "{}\n"), /feed-v2\.jsonl exists again, and the rollback would write over it: move it away first$/],
   "when a backed-up file changed": [(_, backup) => appendFileSync(join(backup, "feed-v2.jsonl"), "x"), /feed-v2\.jsonl changed since the migration/],
   "when a backed-up file is gone": [(_, backup) => rmSync(join(backup, "prompts.json")), /^prompts\.json is in neither /],
