@@ -80,7 +80,7 @@ export function hearCommands(cx) {
 
 export function followScreen(cx, owner) {
   owner.seen = undefined;
-  cx?.timer?.every?.(SYNC_MS * 3, () => { if (onWindows()) syncScreen(owner); });
+  cx?.timer?.every?.(SYNC_MS * 9, () => { if (onWindows()) syncScreen(owner); });
 }
 
 export function startTop(cx, owner, view) {

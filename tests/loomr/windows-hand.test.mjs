@@ -101,7 +101,7 @@ test("a window reopened on the terminal with its sidebar folded goes back to the
   const cx = fakeCx(), tab = { id: "b1", active: true }; fake.window = { ...fake.window, platform: "windows" };
   fake.spaces = [{ id: "s1", active: true, tabs: [tab] }]; fake.panes = [{ tab: "b1", terminal: "t1" }]; fake.agents = [];
   fake.shared["loomr.screen"] = "tab"; new WinBar(cx);
-  const every = () => cx.timers.filter((t) => t.ms === 900).forEach((t) => t.f(cx));
+  const every = () => cx.timers.filter((t) => t.ms === 2700).forEach((t) => t.f(cx));
   every(); assert.equal(fake.shared["loomr.screen"], "tab");
   fake.agents = [{ address: "t1", agent: "pi", status: "idle", tab: "b1", space: "s1" }];
   every(); assert.equal(fake.shared["loomr.screen"], "chat");
