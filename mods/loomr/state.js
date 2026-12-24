@@ -43,6 +43,10 @@ export const hint = (chord) => keyHint(chord, window()?.platform);
 const MOD = "mods/loomr";
 export const icon = (name) => `${MOD}/icons/${name}.svg`;
 
+const windows = () => window()?.platform === "windows";
+export const sideHint = () => hint(shownScreen() === "tab" && windows() ? "ctrl+shift+b" : "mod+b");
+export const terminalHint = () => (windows() ? `${hint("ctrl+`")} / ${hint("ctrl+alt+t")}` : hint("ctrl+`"));
+
 export const SPIN_MS = 900;
 export const FADE = { duration: 180, easing: "ease-out" };
 export const SPRING = { response: 320, damping: 0.82 };

@@ -10,6 +10,7 @@ import { toggleResources, pollResources, KEY_ON } from "./resources.js";
 import { hasCommand } from "./sidecar.js";
 import { watchStarts } from "./starts.js";
 import { onWindows } from "./desk.js";
+import { terminalTakes, watchKeys } from "./keys.js";
 import { tr } from "./core/i18n.js";
 
 export const BAR_H = 0;
@@ -62,20 +63,26 @@ export async function addOwnKeys() {
   if (paths?.keys === "pending" && typeof paths.loomr === "string") await exec(paths.loomr, ["setup", "keys"]);
 }
 
-export function startTop(cx, owner, view) {
-  owner.seen = undefined;
-  startCustom(cx);
-  cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { syncScreen(owner); if (view === "chat") watchStarts(cx); });
+export function hearCommands(cx) {
+  watchKeys(cx);
   cx?.spawn?.(async (cx) => {
     for (;;) {
       const c = await nextCommand();
       const last = shared(KEY_CMD), at = Date.now();
       if (last && last.c === c && at - last.at < 150) continue;
       setShared(KEY_CMD, { c, at });
-      command(c); cx.notify();
+      if (!(await terminalTakes(c))) command(c);
+      cx.notify();
     }
   });
   cx?.spawn?.(async (cx) => { await loadSidebar(); cx.notify(); });
+}
+
+export function startTop(cx, owner, view) {
+  owner.seen = undefined;
+  startCustom(cx);
+  cx?.timer?.every(onWindows() ? SYNC_MS * 3 : SYNC_MS, (cx) => { syncScreen(owner); if (view === "chat") watchStarts(cx); });
+  hearCommands(cx);
   const refreshConfig = async (cx) => { await loadConfig(); cx.notify(); };
   cx?.spawn?.(refreshConfig);
   cx?.timer?.every(60_000, (cx) => cx.spawn(refreshConfig));

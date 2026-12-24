@@ -22,6 +22,7 @@ export const NOT_YOURS = (line) => `没有启动。关掉写入隔离（--no-san
   ${line}`;
 export const ZH = Object.freeze({
   ...WEB,
+  "Bring back tab {0}": "找回标签 {0}",
   "Small": "小", "Default": "默认", "Large": "大", "Chat text: {0}": "对话字号：{0}",
   "Default ({0})": "默认（{0}）", "Lead name not saved": "Lead 名称没有保存", "loomr did not answer": "loomr 没有回应",
   "Agent's terminal ({0})": "agent 的终端（{0}）", "Open terminal": "打开终端", "Show workers": "显示 worker", "Hide workers": "收起 worker", "No tabs in this space": "这个工作区没有标签页",

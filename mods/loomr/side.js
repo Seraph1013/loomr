@@ -6,11 +6,11 @@ import { theme } from "./paper.js";
 import { custom } from "./custom.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { openMenu, spaceItems } from "./menu.js";
-import { shownScreen, hint, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING, layoutPx } from "./state.js";
+import { shownScreen, sideHint, icon, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, SPRING, layoutPx } from "./state.js";
 import { round, press, spec, extras, iconPath, errorNote } from "./buttons.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
-import { sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
+import { cancelTabDrag, dropTab, sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
 import { buriedNeeds, SIDE_PL, SIDE_ICON } from "./core/herd.js";
 import { LeadNames } from "./leadname.js";
 import { tr, nameOf, langNow } from "./core/i18n.js";
@@ -68,12 +68,12 @@ export class SideView {
     const stop = (_e, cx) => cx.stop_propagation();
     const row = (id, iconName, label, action, extra = null, on = false) => h_flex().id(id).h(30).px(12).gap(9).items_center().rounded(15)
       .text_size(13).text_color(t.foreground).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
-      .on_mouse_down("left", stop).on_click(action)
+      .on_mouse_down("left", (e, cx) => { this.pressed = e?.position ? { x: e.position.x, y: e.position.y } : null; stop(e, cx); }).on_click(action)
       .child(h_flex().w(22).flex_none().justify_center().child(svg(iconPath(iconName)).size(15).text_color(t.muted)))
       .child(div().flex_1().min_w(0).truncate().child(label))
       .when(Boolean(extra), (el) => el.child(extra));
 
-    const rows2 = (place, ids) => extras(place).map((n) => row(ids[n]?.[0] ?? `side-${n}`, spec(n).icon, spec(n).label ?? ids[n]?.[1] ?? nameOf(n), (e, cx) => { const at = this.floating && e?.position ? { x: e.position.x, y: e.position.y } : null; cx.spawn(() => press(n, at)); this.leave(); }));
+    const rows2 = (place, ids) => extras(place).map((n) => row(ids[n]?.[0] ?? `side-${n}`, spec(n).icon, spec(n).label ?? ids[n]?.[1] ?? nameOf(n), (_e, cx) => { const at = this.floating ? this.pressed : null; cx.spawn(() => press(n, at)); this.leave(); }));
     const note = shownScreen() === "tab" ? errorNote(t, "side-custom-bad") : null;
     const squads = orchMode() ? orchSpaces() : null;
     const list = squads ? spaces().filter((s) => squads.has(s.id)) : spaces();
@@ -111,7 +111,7 @@ export class SideView {
     const inset = this.floating ? PEEK_GAP + 1 : 0;
     const indent = lightsRoom() - 8 - inset;
     const header = h_flex().h(SIDE_HEAD_H - inset * 2).flex_none().pl(Math.max(0, indent)).when(indent < 0, (el) => el.ml(indent)).items_center()
-      .child(div().id("side-toggle").tooltip(spec("收起侧栏").label ?? tr("Hide sidebar ({0})", hint("mod+b"))).size(28).flex_none().flex().items_center().justify_center().rounded(14)
+      .child(div().id("side-toggle").tooltip(spec("收起侧栏").label ?? tr("Hide sidebar ({0})", sideHint())).size(28).flex_none().flex().items_center().justify_center().rounded(14)
         .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click(() => toggleSidebar()).child(svg(iconPath(spec("收起侧栏").icon)).size(16)))
       .child(div().flex_1()).child(sideTools(t));
@@ -129,9 +129,10 @@ export class SideView {
           : n === "新工作区" ? round(t, n, { id: "space-new", size: 20, child: svg(icon("plus")).size(12) }) : round(t, n, { size: 20 })))))
       .child(v_flex().id("spaces").flex_1().min_h(0).gap(1).overflow_y_scrollbar()
         .when(Boolean(dragging), (el) => el.cursor_grabbing())
-        .on_hover((inside, cx) => { if (!inside) drag.cancel(cx); })
-        .on_mouse_down_out((_e, cx) => drag.cancel(cx))
+        .on_hover((inside, cx) => { if (!inside) { drag.cancel(cx); cancelTabDrag(cx); } })
+        .on_mouse_down_out((_e, cx) => { drag.cancel(cx); cancelTabDrag(cx); })
         .on_mouse_up("left", (_e, cx) => {
+          dropTab(cx);
           const d = drag.release(cx);
           const to = d ? dropPlace(list, d) : -1;
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });

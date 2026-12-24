@@ -9,6 +9,7 @@ import { setting, textScale } from "./config.js";
 import { round, spec, iconPath } from "./buttons.js";
 import { custom } from "./custom.js";
 import { gateAt, onWindows } from "./desk.js";
+import { keepKeys } from "./keys.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
 import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
@@ -65,29 +66,15 @@ const base = (p) => p.split(/[\\/]/).pop();
 export const PASTE_ACTION = "flockbook_paste";
 export const PASTE_CONTEXT = "FlockbookComposer";
 const SPACE_KEYS = { "ctrl-alt-up": ["loomr_space_prev", "space.prev"], "ctrl-alt-down": ["loomr_space_next", "space.next"] };
-let pasteBound = false;
-function bindPaste(cx) {
-  if (pasteBound || typeof cx?.bind_keys !== "function") return;
-  try {
-    cx.bind_keys([{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` },
-      ...(onWindows() ? Object.entries(SPACE_KEYS).map(([keystroke, [action]]) => ({ keystroke, action, context: `${PASTE_CONTEXT} > Input` })) : [])]);
-    pasteBound = true;
-  } catch { }
-}
+const PASTE_KEYS = [{ keystroke: "secondary-v", action: PASTE_ACTION, context: `${PASTE_CONTEXT} > Input` }];
+const MOVE_KEYS = () => (onWindows() ? Object.entries(SPACE_KEYS).map(([keystroke, [action]]) => ({ keystroke, action, context: `${PASTE_CONTEXT} > Input` })) : []);
 
 export const SLASH_CONTEXT = "FlockbookSlash";
 export const SLASH = { up: "flockbook_slash_up", down: "flockbook_slash_down", complete: "flockbook_slash_complete", close: "flockbook_slash_close" };
 export const SLASH_ROWS = 8;
 const CMDS_MS = 30000;
-let slashBound = false;
-function bindSlash(cx) {
-  if (slashBound || typeof cx?.bind_keys !== "function") return;
-  try {
-    cx.bind_keys([["up", SLASH.up], ["down", SLASH.down], ["tab", SLASH.complete], ["escape", SLASH.close]]
-      .map(([keystroke, action]) => ({ keystroke, action, context: `${SLASH_CONTEXT} > Input` })));
-    slashBound = true;
-  } catch { }
-}
+const SLASH_KEYS = [["up", SLASH.up], ["down", SLASH.down], ["tab", SLASH.complete], ["escape", SLASH.close]]
+  .map(([keystroke, action]) => ({ keystroke, action, context: `${SLASH_CONTEXT} > Input` }));
 
 export function slashToken(text, cursor) {
   const v = String(text ?? ""), end = cursor ?? /^\s*\/\S*/.exec(v)?.[0].length ?? -1;
@@ -155,8 +142,7 @@ export function withoutEnter(now, before) {
 
 export class Composer {
   constructor(_cx) {
-    bindPaste(_cx);
-    bindSlash(_cx);
+    for (const keys of [PASTE_KEYS, SLASH_KEYS, MOVE_KEYS]) keepKeys(_cx, keys);
     this.empty = true;
     this.typed = ["", ""];
     live(this, "input", () => TextareaState.new({ placeholder: tr("Reply to the agent"), rows: 1 }), (input) => this.wire(input));

@@ -5,16 +5,12 @@ import { LEAD } from "./core/herd.js";
 import { renameLead, leadById } from "./leads.js";
 import { takeLeadRename, KEY_LEAD_RENAME } from "./menu.js";
 import { onWindows } from "./desk.js";
+import { keepKeys } from "./keys.js";
 import { tr } from "./core/i18n.js";
 
 const CONTEXT = "LoomrLeadName", CLOSE = "loomr_lead_name_close";
 const SETTLE_MS = 500;
-let bound = false;
-function bindClose(cx) {
-  if (bound || typeof cx?.bind_keys !== "function") return;
-  try { cx.bind_keys([{ keystroke: "escape", action: CLOSE, context: `${CONTEXT} > Input` }]); bound = true; }
-  catch { }
-}
+const NAME_KEYS = [{ keystroke: "escape", action: CLOSE, context: `${CONTEXT} > Input` }];
 
 export class LeadNames {
   constructor(cx) {
@@ -24,7 +20,7 @@ export class LeadNames {
     this.error = null;
     this.at = 0;
     this.input = InputState.new({});
-    bindClose(cx);
+    keepKeys(cx, NAME_KEYS);
     this.input.on("change", (_e, cx) => cx?.notify?.());
     this.input.on("submit", (_e, cx) => this.end(true, cx));
     this.input.on("blur", (_e, cx) => { if (this.id && Date.now() - this.at < SETTLE_MS) this.input.focus(); else this.end(true, cx); });

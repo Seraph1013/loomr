@@ -2,6 +2,7 @@
   "layout:loomr": {
     "ctrl-b": "loomr.sidebar",
     "ctrl-`": "loomr.terminal",
+    "ctrl-alt-t": "loomr.terminal",
     "ctrl-shift-r": "loomr.resources",
     "ctrl-f": "loomr.find",
     "ctrl-g": "loomr.find-next",
@@ -20,6 +21,7 @@
   "layout:loomr-mine": {
     "ctrl-b": "loomr.sidebar",
     "ctrl-`": "loomr.terminal",
+    "ctrl-alt-t": "loomr.terminal",
     "ctrl-shift-r": "loomr.resources",
     "ctrl-f": "loomr.find",
     "ctrl-g": "loomr.find-next",

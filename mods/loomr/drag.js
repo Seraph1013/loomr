@@ -12,6 +12,7 @@ export function dragger(axis) {
   const size = axis === "x" ? "width" : "height";
   let d = null;
   return {
+    get held() { return d?.id ?? null; },
     get shown() { return d?.moved ? d : null; },
     press(id, e) { d = { id, at: e?.position?.[axis] ?? 0, moved: false, target: null }; },
     over(id, e) {
