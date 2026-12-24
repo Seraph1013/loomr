@@ -180,3 +180,16 @@ test("two views that find the same broken file at the same moment say it once; a
   disk({ [FILE]: "{ bad" }); await loadCustom();
   assert.equal(said() - before, 2, "broken again after it was right");
 });
+
+test("the guide's table of buttons says what the code does, place by place, and where the file picker is", async () => {
+  const { readFileSync } = await import("node:fs"), { PLACES: places } = await import("../../core/custom.js"), { canPick } = await import("../../mods/loomr/composer.js"), { fake: host } = await import("./stub/herdr.mjs");
+  const guide = readFileSync(new URL("../../docs/customize.zh-CN.md", import.meta.url), "utf8"), names = (cell) => [...cell.replace(/（[^）]*）/g, "").matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  for (const [place, p] of Object.entries(places)) {
+    const cells = guide.split(/\r?\n/).find((l) => l.startsWith("| `" + place + "`") && l.split("|").length === 5)?.split("|");
+    assert.ok(cells, place);
+    assert.deepEqual([names(cells[2]), names(cells[3])], [p.list, p.must ?? []], place);
+  }
+  const was = host.window;
+  try { for (const [platform, there] of [["macos", true], ["windows", true], ["linux", false]]) { host.window = { ...was, platform }; assert.equal(canPick(), there, platform); } } finally { host.window = was; }
+  assert.match(guide, /`附件`（Mac 和 Windows 有，Linux 上没有）/);
+});
