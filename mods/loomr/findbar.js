@@ -73,10 +73,21 @@ export class FindBar {
     chat.split = null;
     if (f) closeWindow(f);
     const i = o && !o.follow && f ? chat.shownIndex(o.row) : -1;
-    if (i >= 0) { chat.follow = false; if (o.cut > 8) { chat.split = { id: o.row, cut: o.cut }; const mark = chat.split; for (const ms of SPLIT_MS) cx.timer.after(ms, (cx) => { if (chat.split === mark && !this.on && !chat.touched) { chat.scroll.scroll_to_item(chat.splitIndex() + 1, "top"); cx.notify(); } }); chat.touched = false; } else chat.scroll.scroll_to_item(chat.itemAt(i), "top"); }
+    if (i >= 0) { chat.follow = false; chat.touched = false; if (chat.sameList(o)) this.goBack(o.y, cx); else chat.scroll.scroll_to_item(chat.itemAt(i), "top"); }
     else { chat.follow = true; chat.toNewest(); }
     this.input.blur?.();
     cx.notify();
+  }
+
+  goBack(y, cx) {
+    const chat = this.chat;
+    let want = y, mine = chat.aim(want);
+    for (const ms of SPLIT_MS) cx.timer.after(ms, (cx) => {
+      if (this.on || chat.touched || chat.split !== mine) return;
+      const off = y - chat.scrollY();
+      if (Math.abs(off) <= 1) return;
+      want += off; mine = chat.aim(want); cx.notify();
+    });
   }
 
   drop() { if (this.on) setOn(false); this.on = false; this.s = null; this.origin = null; this.dirty = false; this.reading = null; }

@@ -333,7 +333,20 @@ export class ChatView {
     const all = this.scroll.content_size?.()?.height, seen = this.scroll.viewport_size?.()?.height;
     return !(all > 0 && seen > 0) || all - seen - this.scrollY() < END_PX;
   }
-  place() { const it = this.itemUnder(0); return it ? { row: it.row.id, cut: Math.max(0, Math.round(this.scrollY() - it.top)) } : { row: this.firstRow(), cut: 0 }; }
+  place() { const it = this.itemUnder(0); return { row: it?.row.id ?? this.firstRow(), y: this.scrollY(), first: this.shownRows()[0]?.id ?? null, width: this.width }; }
+  sameList(o) { return Number.isFinite(o.y) && o.first === (this.shownRows()[0]?.id ?? null) && o.width === this.width; }
+  aim(y) {
+    const { items, tops } = this.drawn, n = items.length, seen = this.scroll.viewport_size?.()?.height, real = this.scroll.content_size?.()?.height, all = n ? tops[n - 1] + items[n - 1].h : 0;
+    if (!n || !(seen > 0) || !(real > 0)) return this.split;
+    const mid = Math.min(all - 1, Math.max(0, (y + seen / 2) * (real > seen ? all / real : 1)));
+    let j = n - 1;
+    while (j > 0 && tops[j] > mid) j--;
+    const row = items[j].row, h = this.height(row), into = mid - (tops[j] - items[j].top), late = 2 * into > h - 1;
+    const i = this.shownRows().findIndex((r) => r.id === row.id);
+    this.split = { id: row.id, cut: Math.min(h - 1, Math.max(1, Math.round(late ? 2 * into - h : 2 * into))) };
+    this.scroll.scroll_to_item(i + (late ? 1 : 0), "center");
+    return this.split;
+  }
   firstRow() { return this.shownRows()[this.rowAt(this.rangeStart ?? 0)]?.id ?? null; }
 
   async poll(cx) {

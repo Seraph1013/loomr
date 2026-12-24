@@ -309,3 +309,34 @@ test("the find bar sits at the top of the Resources column; Resources starts und
   v.findBar.close(cx);
   assert.equal(fake.shared[KEY_FIND_ON], false);
 });
+
+test("Esc goes back to the very place find was opened at, from above and from below, in a long chat", async () => {
+  const lines = Array.from({ length: 90 }, (_, i) => row("r" + i, i % 3 ? "assistant" : "user", "message " + i + "\n\n" + "words ".repeat(20 + (i * 37) % 90)));
+  fake.exec = (_cmd, args) => (args[0] === "version" ? jl("version", { type: "version", commands: ["version", "feed", "search"] })
+    : args[0] === "feed" ? jl("feed", { type: "log", agent: "claude", path: P, start: 0, size: 9000, cursor: "c1" }, { type: "splice", at: 0, count: lines.length }, ...lines) : { code: 1, stdout: "", stderr: "?" });
+  const cx = fakeCx(), v = new ChatView(cx), view = 660, list = { y: 0, ask: null };
+  await cx.settle();
+  const snapped = () => v.items(v.shownRows()).map((it) => Math.floor(it.h * 1.25) / 1.25 - 0.2);
+  const settle = () => {
+    v.render(cx);
+    const hs = snapped(), all = hs.reduce((a, b) => a + b, 0), ask = list.ask;
+    list.all = all; list.ask = null;
+    if (!ask) return;
+    const top = hs.slice(0, ask.i).reduce((a, b) => a + b, 0), h = hs[ask.i];
+    if (ask.how === "center") list.y = top + h / 2 - view / 2;
+    else if (top < list.y) list.y = top; else if (top + h > list.y + view) list.y = top + h - view;
+    list.y = Math.max(0, Math.min(all - view, list.y));
+  };
+  v.scroll = { offset: () => ({ x: 0, y: list.y }), viewport_size: () => ({ width: 600, height: view }), content_size: () => ({ width: 600, height: list.all }), scroll_to_item: (i, how) => { list.ask = { i, how }; }, scroll_to_bottom() {} };
+  settle(); settle();
+  assert.ok(list.all > 8 * view);
+  for (const [n, at] of [0, 0.03, 0.31, 0.5, 0.77, 0.96].entries()) for (const away of [0, 0.6, 1]) {
+    v.follow = false; v.split = null; list.y = Math.round(at * (list.all - view)) + 0.4; settle();
+    const was = list.y;
+    v.findBar.open(cx); list.y = away * (list.all - view); settle();
+    const before = cx.timers.length;
+    v.findBar.close(cx); settle();
+    for (const t of cx.timers.slice(before).sort((a, b) => a.ms - b.ms)) { t.f(cx); settle(); }
+    assert.ok(Math.abs(list.y - was) <= 1.5, `place ${n} from ${away}: ${was} became ${list.y}`);
+  }
+});
