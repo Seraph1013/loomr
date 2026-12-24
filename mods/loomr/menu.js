@@ -92,13 +92,15 @@ export function tabItems(tab, { lead = null, agent = null, spaceId = null, list 
   ]);
 }
 
+const BACK_MAX = 5;
 export function spaceItems(space) {
-  return menuItems("工作区菜单", [
+  const away = (space.tabs ?? []).filter((x) => x.settled).slice(0, BACK_MAX);
+  return [...menuItems("工作区菜单", [
     ["在此新建标签", { label: tr("New tab here"), cmd: "tab.new", args: { space: space.id } }],
     ["在此新建 Lead", space.machine ? null : { label: tr("New Lead here…"), act: "new-lead", args: { id: space.id } }],
     ["重命名", { label: tr("Rename…"), cmd: "space.rename", args: { id: space.id } }],
     ["关闭工作区", { label: tr("Close workspace…"), cmd: "space.close", args: { id: space.id }, danger: true, sep: true }],
-  ]);
+  ]), ...away.map((x, i) => ({ label: tr("Bring back tab {0}", x.name), cmd: "tab.unsettle", args: { id: x.id }, sep: i === 0 }))];
 }
 
 export class MenuView {

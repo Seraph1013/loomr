@@ -10,12 +10,12 @@ import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom, newerFrom, applyNewer, closeWindow, liveRows } from "./feedstate.js";
 import { FindBar } from "./findbar.js";
-import { GUTTER, columnWidth, rowHeight, roughHeight, textY, textBox, pictureBox, rhythm } from "./estimate.js";
+import { FS, GUTTER, columnWidth, rowHeight, roughHeight, textY, textBox, pictureBox, rhythm } from "./estimate.js";
 import { PictureLoader, showsPictures, stripLayout, stripHit, drawable } from "./pictures.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth, bubbleTextWidth, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT,
   CALL_H, SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, PIC_W, PIC_MAX } from "./metrics.js";
 import { Composer } from "./composer.js";
-import { markdownView, codeBlockAt, codeBoxes, copyPlace, COPY_W, COPY_H } from "./mdblocks.js";
+import { markdownView, codeBlockAt, codeBoxes, copyPlace, realCodeBoxes, underlay, COPY_W, COPY_H } from "./mdblocks.js";
 import { textScale } from "./config.js";
 import { openMenu, takeOpenPicture, takeChatQuote } from "./menu.js";
 import { Cards, wanted } from "./cards.js";
@@ -29,7 +29,7 @@ import { pureOn } from "./leads.js";
 import { KEY_FILL, round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
 import { fit, panelAway } from "./fit.js";
 import { custom } from "./custom.js";
-import { gateAt, startAt, onWindows } from "./desk.js";
+import { gateAt, startAt, onWindows, isMarked, KEY_GUARDED } from "./desk.js";
 import { gateCard, failCard, engineName } from "./gatecard.js";
 import { pendingCount, pollPending } from "./pending.js";
 import { tr, trn, sayRow, forget } from "./core/i18n.js";
@@ -47,7 +47,9 @@ export const COPIED_MS = 1500;
 const FIND_KEY_MS = 80;
 const JUMP_PAGES = 32;
 const HEIGHT_MS = 40;
-const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536;
+const REAL_MS = 3000, REAL_ROWS = 12, REAL_CHARS = 65536, SHRINK_MS = 150;
+export const ROW_STEP = 4;
+const stepped = (h) => (onWindows() ? Math.ceil(h / ROW_STEP) * ROW_STEP : h);
 
 function chip(t) {
   return h_flex().h(CHIP_H).px(10).gap(6).items_center().rounded(14).bg(t.raised)
@@ -116,6 +118,7 @@ export class ChatView {
     this.code = null;
     this.copied = null;
     this.boxes = new WeakMap();
+    this.scaleWas = null;
     this.appear = new Appear();
     this.cards = new Cards(cx);
     this.helper = new HelperUI();
@@ -413,9 +416,9 @@ export class ChatView {
     const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
     const c = this.heights.get(row);
     if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.h;
-    if (this.heightsBy && this.counted > 0 && Date.now() >= this.heightsBy) { this.rough++; return roughHeight(row, w, open, k, zoom, c); }
+    if (this.heightsBy && this.counted > 0 && Date.now() >= this.heightsBy) { this.rough++; return stepped(roughHeight(row, w, open, k, zoom, c)); }
     this.counted++;
-    const h = rowHeight(row, w, open, k, zoom);
+    const h = stepped(rowHeight(row, w, open, k, zoom));
     this.heights.set(row, { w, open, k, zoom, h });
     return h;
   }
@@ -430,8 +433,12 @@ export class ChatView {
     const seen = this.real.get(row);
     if (seen?.key !== key || key !== this.realKey(row)) return;
     seen.at = Date.now();
-    const h = Math.ceil(px / appZoom()), had = this.height(row);
-    if (h <= had) return;
+    const h = stepped(Math.ceil(px / appZoom()));
+    seen.h = h;
+    if (h > this.height(row)) return this.setHeight(row, h, cx);
+    if (h < this.height(row) && h > 2 * ROW_PAD_Y + FS) cx?.timer?.after?.(SHRINK_MS, (cx) => { if (this.real.get(row) === seen && seen.h === h && key === this.realKey(row) && h < this.height(row)) this.setHeight(row, h, cx); });
+  }
+  setHeight(row, h, cx) {
     this.heights.set(row, { w: this.colWidth(), open: this.open.has(row.id), k: textScale(), zoom: appZoom(), h });
     if (this.follow) this.toNewest();
     cx?.notify?.();
@@ -450,8 +457,14 @@ export class ChatView {
     })));
   }
 
+  sizer(row, vid) {
+    if (vid !== `real-${row.id}`) return null;
+    const key = this.realKey(row), seen = this.real.get(row);
+    return (i, px) => { if (seen?.key === key) { (seen.blocks ??= [])[i] = px / appZoom(); seen.rev = (seen.rev ?? 0) + 1; } };
+  }
+
   body(row, t, vid = row.id) {
-    const md = (text, w = this.colWidth()) => markdownView(`${vid}-${this.realKey(row)}`, text || "", t, w, textScale(), row.k === "assistant" ? row.links : null, this.findBar.marks(row.id), appZoom());
+    const md = (text, w = this.colWidth()) => markdownView(`${vid}-${this.realKey(row)}`, text || "", t, w, textScale(), row.k === "assistant" ? row.links : null, this.findBar.marks(row.id), appZoom(), this.sizer(row, vid));
     switch (row.k) {
       case "user":
         if (row.from != null) return this.agentNote(row, t, md);
@@ -547,15 +560,16 @@ export class ChatView {
   pressIn(i) {
     const p = this.press;
     if (!p || Date.now() - p.at > 2000) return null;
-    const rows = this.shownRows();
+    const rows = this.shownRows(), k = this.shrunk();
     let top = 0;
     for (let j = 0; j < i; j++) top += this.height(rows[j]);
-    return { x: p.x, y: p.y + (this.scroll.offset?.()?.y ?? 0) - top };
+    return { x: p.x, y: p.y + (this.scroll.offset?.()?.y ?? 0) - top * k };
   }
 
   item(it, t) {
     const pad = this.columnPad();
     const box = div().h(it.h).w_full().pl(pad).pr(pad).overflow_hidden();
+    if (onWindows()) box.relative().child(underlay(it.key));
     if (!it.top) return box.child(this.body(it.row, t));
     return box.relative().child(div().absolute().top(-it.top).left(pad).right(pad).h(this.height(it.row)).child(this.body(it.row, t, it.key)));
   }
@@ -575,7 +589,8 @@ export class ChatView {
     if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu(menuItems("消息菜单", [["打开图片", pic]])) : null;
     const items = pic ? [["打开图片", pic]] : [];
     const at = textBox(row, this.colWidth(), this.open.has(row.id));
-    const code = at && typeof y0 === "number" ? codeBlockAt(row.text || "", at.w, y0 - at.y, textScale(), appZoom()) : null;
+    const real = at && typeof y0 === "number" && onWindows() ? this.codeBoxesOf(row).find((b) => y0 / z >= b.top && y0 / z <= b.bottom)?.text ?? null : undefined;
+    const code = real !== undefined ? real : at && typeof y0 === "number" ? codeBlockAt(row.text || "", at.w, y0 - at.y, textScale(), appZoom()) : null;
     if (code !== null) items.push(["复制代码", { label: tr("Copy code"), act: "copy", args: { text: code } }]);
     items.push(["复制消息", { label: tr("Copy message"), act: "copy", args: { text: row.text || "" } }]);
     const q = rowQuote(row);
@@ -609,8 +624,14 @@ export class ChatView {
 
   clearHover(cx) { this.setOver(null, cx); this.setCode(null, cx); }
 
+  shrunk() {
+    const { items, tops } = this.drawn, n = items.length, real = this.scroll.content_size?.()?.height, seen = this.scroll.viewport_size?.()?.height;
+    const all = n ? tops[n - 1] + items[n - 1].h : 0;
+    return onWindows() && real > seen && all > 0 && Math.abs(real - all) < all * 0.02 ? real / all : 1;
+  }
+
   itemUnder(y) {
-    const { items, tops } = this.drawn, at = y + this.scrollY();
+    const { items, tops } = this.drawn, at = (y + this.scrollY()) / this.shrunk();
     let lo = 0, hi = items.length;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (tops[mid] <= at) lo = mid + 1; else hi = mid; }
     const it = items[lo - 1];
@@ -644,7 +665,7 @@ export class ChatView {
     const i = items.findLastIndex((it) => it.row.id === this.over.id);
     if (i < 0) return null;
     const seen = this.scroll.viewport_size?.()?.height, view = seen > 0 ? seen : Infinity;
-    const y = Math.min(tops[i] + items[i].h - off - QUOTE_UP, view - QUOTE - 2);
+    const y = Math.min((tops[i] + items[i].h) * this.shrunk() - off - QUOTE_UP, view - QUOTE - 2);
     return y < 0 ? null : { x: this.columnPad() + this.colWidth() - QUOTE, y };
   }
 
@@ -664,11 +685,12 @@ export class ChatView {
   codeBoxesOf(row) {
     const w = this.colWidth(), open = this.open.has(row.id), k = textScale(), zoom = appZoom();
     const c = this.boxes.get(row);
-    if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom) return c.list;
+    const real = this.real.get(row), rev = real?.key === this.realKey(row) ? real.rev ?? 0 : 0;
+    if (c && c.w === w && c.open === open && c.k === k && c.zoom === zoom && c.rev === rev) return c.list;
     const at = textBox(row, w, open);
-    const list = at ? codeBoxes(row.text, at.w, k, zoom)
+    const list = at ? ((rev ? realCodeBoxes(row.text, real.blocks) : null) ?? codeBoxes(row.text, at.w, k, zoom))
       .map((b) => ({ left: at.x, right: at.x + at.w, top: at.y + b.top, bottom: at.y + b.bottom, text: b.text })) : [];
-    this.boxes.set(row, { w, open, k, zoom, list });
+    this.boxes.set(row, { w, open, k, zoom, rev, list });
     return list;
   }
 
@@ -694,6 +716,16 @@ export class ChatView {
     cx.notify();
   }
 
+  copyChip(t, at, text) {
+    const done = this.copied?.id === at.id && this.copied.n === at.n;
+    return h_flex().id(`copy-code-${at.id}-${at.n}`).w(COPY_W).h(COPY_H).gap(5)
+      .items_center().justify_center().rounded(7).bg(t.background).border(1).border_color(t.border)
+      .text_size(11.5).text_color(done ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.copyCode(at, text, cx))
+      .child(svg(icon(done ? "check" : "copy")).size(12).flex_none())
+      .child(done ? tr("Copied") : tr("Copy"));
+  }
+
   copyButton(t) {
     const at = this.code, off = this.scrollY();
     if (!at || at.off !== off || !listed("消息悬停", "复制代码")) return null;
@@ -703,13 +735,7 @@ export class ChatView {
     const top = tops[i] - items[i].top, pad = this.columnPad(), seen = this.scroll.viewport_size?.()?.height;
     const p = copyPlace({ left: pad + box.left, right: pad + box.right, top: top + box.top, bottom: top + box.bottom }, off, seen > 0 ? seen : Infinity);
     if (!p) return null;
-    const done = this.copied?.id === at.id && this.copied.n === at.n;
-    return h_flex().id(`copy-code-${at.id}-${at.n}`).absolute().left(p.x).top(p.y).w(COPY_W).h(COPY_H).gap(5)
-      .items_center().justify_center().rounded(7).bg(t.background).border(1).border_color(t.border)
-      .text_size(11.5).text_color(done ? t.foreground : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.copyCode(at, box.text, cx))
-      .child(svg(icon(done ? "check" : "copy")).size(12).flex_none())
-      .child(done ? tr("Copied") : tr("Copy"));
+    return this.copyChip(t, at, box.text).absolute().left(p.x).top(p.y);
   }
 
   problem(t, err) {
@@ -829,6 +855,8 @@ export class ChatView {
     const t = theme(), raw = this.raw;
     if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(raw); cx.notify(); }); }
     rhythm.whole = onWindows();
+    const scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
+    this.scaleWas = scale;
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.real = new WeakMap(); this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
     const tab = activeTab(), at = this.address ?? tabTerminal(tab), gate = gateAt(at), started = startAt(at);
@@ -837,11 +865,15 @@ export class ChatView {
     else if (gate && !f?.rows.length) main = this.middle(gateCard(t, gate, at));
     else if (!f && started) main = this.center(t, tr("Starting {0}…", engineName(started.agent)));
     else if (!f && (machines?.() ?? []).some((m) => m.name === null && m.layout === "loading")) main = this.center(t, tr("Loading…"));
-    else if (!f) main = this.center(t, tr("No agent to show. Start one with +."));
+    else if (!f) main = this.center(t, (at && isMarked(at) ? tr("Starting {0}…", engineName(shared(KEY_GUARDED)?.agents?.[at.replace(/^hc:/, "")])) : tr("No agent to show. Start one with +.")));
     else if (f.error && !f.rows.length) main = this.problem(t, f.error);
     else if (!f.loaded) main = this.center(t, this.waitAt && Date.now() - this.waitAt > STUCK_MS ? tr("Still reading this conversation. Trying again.") : tr("Loading…"));
     else if (!f.rows.length) main = this.center(t, f.path ? tr("No messages yet.") : tr("Loomr has not found this agent's log yet. A new agent writes one after its first message."));
-    else main = this.list(t, f);
+    else {
+      const top = rescaled && !this.follow ? this.firstRow() : null;
+      main = this.list(t, f);
+      if (rescaled) cx.timer.after(0, (cx) => { if (this.follow) this.toNewest(); else { const i = this.shownIndex(top, false); if (i >= 0) this.scroll.scroll_to_item(this.itemAt(i), "top"); } cx.notify(); });
+    }
     if (this.rough && !this.settling) {
       this.settling = true;
       cx.timer.after(16, (cx2) => { this.settling = false; if (this.follow) this.toNewest(); cx2.notify(); });
@@ -866,7 +898,7 @@ export class ChatView {
       .when(Boolean(f) && f.error?.code !== "not-agent" && !isRemoteProblem(f.error), (el) => {
         const card = gate && f.rows.length && !(gate.kind === "permission" && this.cards.card(this.address)) ? gateCard(t, gate, this.address, "chat-gate") : this.cards.view(this.address, t, "chat-card");
         if (card) el.child(this.appear.wrap(h_flex().w_full().px(16).pt(8).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
-        return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change(noteInputHeight).child(this.composer.render(currentAgent(), t)));
+        return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change((size, cx) => { noteInputHeight(size); if (this.follow) { this.toNewest(); cx?.notify?.(); } }).child(this.composer.render(currentAgent(), t)));
       })
       .when(Boolean(this.findBar.floating()), (el) => el.child(this.findBar.view(t, stop)))
       .when(sideHidden(), (el) => el.child(sideButton(t)));

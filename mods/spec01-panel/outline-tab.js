@@ -1,11 +1,12 @@
 import { InputState, Input } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
-import { exec, checking, home, spaces } from "herdr";
+import { exec, checking, home, spaces, shared, appHome, readTextFile, watchFolder, window } from "herdr";
 import { INK, alpha, txt, flexCenter, softFill } from "./kit/tokens.js";
 import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
 import * as C from "./core/outline.js";
 import { tr, live } from "./core/i18n.js";
+import { keyKeeper } from "./core/keys.js";
 
 const EDIT = "Spec01OutlineEdit", EMPTY = "Spec01OutlineEmpty";
 export const OUTLINE_ACTIONS = {
@@ -19,12 +20,7 @@ export const OUTLINE_KEYS = [
   ...[EDIT, EMPTY].flatMap((ctx) => CHORDS.map(([keystroke, a]) => ({ keystroke, action: OUTLINE_ACTIONS[a], context: ctx + " > Input" }))),
   { keystroke: "backspace", action: OUTLINE_ACTIONS.drop, context: EMPTY + " > Input" },
 ];
-let bound = false;
-function bindKeys(cx) {
-  if (bound || typeof cx?.bind_keys !== "function") return;
-  try { cx.bind_keys(OUTLINE_KEYS); bound = true; }
-  catch { }
-}
+const keeper = keyKeeper({ watch: () => watchFolder(appHome()), look: async () => { try { return `${shared("layout")}\n${await readTextFile(`${appHome()}/keys.json`)}`; } catch { return null; } } });
 
 const INDENT = 18, EDIT_SETTLE_MS = 300, TYPE_SAVE_MS = 350;
 const rangeOf = (caret, len) => {
@@ -58,7 +54,7 @@ export class OutlineTab {
       input.on("submit", (_e, cx) => this.enter(cx));
       input.on("blur", (_e, cx) => this.blurred(cx));
     });
-    bindKeys(cx);
+    if (!checking()) { keeper.bind(cx, OUTLINE_KEYS); if (window()?.platform !== "linux") keeper.watch(cx); }
     this.keys = [
       [OUTLINE_ACTIONS.indent, (cx) => this.keyEdit((nodes, id) => C.indent(nodes, id), cx)],
       [OUTLINE_ACTIONS.outdent, (cx) => this.keyEdit((nodes, id) => C.outdent(nodes, id, { floor: this.floor() }), cx)],

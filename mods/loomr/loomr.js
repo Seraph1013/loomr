@@ -2,11 +2,12 @@ import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
 import { openOverlay, exec, checking, home, run } from "herdr";
 import { shared, setShared, spaces } from "./snap.js";
-import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, hint } from "./state.js";
+import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, barTop, hint, terminalHint } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem } from "./menu.js";
+import { dragger, dropPlace } from "./drag.js";
 import { openNewTab, round, spec, iconPath, extras, KEY_FILL } from "./buttons.js";
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { gateAt, isMarked, loomrName, onWindows, KEY_GUARDED } from "./desk.js";
@@ -15,7 +16,7 @@ import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTit
 import { tr } from "./core/i18n.js";
 
 export const SIDE_HEAD_H = 56;
-export const sideHidden = () => !sidebarShown();
+export const sideHidden = () => !sidebarShown() && !barTop();
 
 const stop = (_e, cx) => cx.stop_propagation();
 const button = (t, id, child, action, size = 26, tip = null) => div().id(id).when(Boolean(tip), (el) => el.tooltip(tip)).size(size).flex_none()
@@ -27,7 +28,7 @@ export function sideTools(t) {
   const cur = currentTerminal();
   const b = (id, child, action, _size, tip) => button(t, id, child, action, 28, tip);
   return h_flex().flex_none().gap(2).items_center().children(extras("侧栏顶部").filter((n) => n !== "收起侧栏").map((n) => {
-    if (n === "终端") return cur ? b("terminal", svg(iconPath(spec(n).icon)).size(15), () => openTerminal(cur), 28, spec(n).label ?? tr("Agent's terminal ({0})", hint("ctrl+`"))) : null;
+    if (n === "终端") return cur ? b("terminal", svg(iconPath(spec(n).icon)).size(15), () => openTerminal(cur), 28, spec(n).label ?? tr("Agent's terminal ({0})", terminalHint())) : null;
     if (n === "资源") return shared(KEY_ON) === true && cur ? resourcesButton(t, cur, b) : null;
     return round(t, n);
   }).filter(Boolean));
@@ -100,6 +101,14 @@ export const foldButton = (t, id, open, tip, toggle) => div().id(id).size(SIDE_F
   .on_mouse_down("left", stop).on_click((_e, cx) => { cx?.stop_propagation?.(); toggle(); cx?.notify?.(); })
   .child(svg(icon(foldIcon(open))).size(12));
 
+const tabDrag = dragger("y");
+export const cancelTabDrag = (cx) => tabDrag.cancel(cx);
+export function dropTab(cx) {
+  const d = tabDrag.release(cx), list = d ? spaces().map((s) => (s.tabs ?? []).filter((x) => !x.settled)).find((l) => l.some((x) => x.id === d.id)) ?? [] : [];
+  const to = d ? dropPlace(list, d) : -1;
+  if (to >= 0) run("tab.move", { id: d.id, index: list[to].index });
+}
+
 function openLinked(r) {
   if (r.agent) return showAgentAnywhere(r.agent);
   openTerminal({ address: r.term.address, name: agentTitle(null, r.term) });
@@ -112,6 +121,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
   const kidOn = Boolean(cur) && all.some((r) => !r.lead && !r.ext && r.agent.address === cur.address);
   const shown = foldTree(all, folded()), layout = sideLayout(shown), blocked = descendantCounts(all, rowBlocked);
   const under = new Map(all.map((r, i) => [r.key, blocked[i]]));
+  const held = tabDrag.shown, mark = held && dropPlace(tabs, held) >= 0 ? held.target : null;
   const slot = (id, l, k, h) => {
     const s = lineSlot(l, h);
     return div().id(`${id}-line-${k}`).relative().w(SIDE_LINE.w).h(h).mr(SIDE_LINE.mr).flex_none()
@@ -140,7 +150,12 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .when(g.gap > 0, (el) => el.mb(g.gap))
       .text_color(on ? t.foreground : g.kid ? t.dim : t.muted).when(on, (el) => el.bg(t.selected).font_weight(600))
       .hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click((e, cx) => { if (writing) return; if (orch && names && e?.click_count === 2) rename(cx); else open(); })
+      .when(held?.id === tab?.id && lead, (el) => el.opacity(0.45))
+      .when(lead && mark?.id === tab.id, (el) => el.child(div().id("tab-drop-line").absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
+        .when(mark.after, (l) => l.bottom(-1.5)).when(!mark.after, (l) => l.top(-1.5))))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); if (lead && !writing) tabDrag.press(tab.id, e); })
+      .on_mouse_move((e, cx) => { if (lead && tabs.some((x) => x.id === tabDrag.held) && tabDrag.over(tab.id, e)) cx.notify?.(); })
+      .on_click((e, cx) => { if (writing || tabDrag.shown) return; if (orch && names && e?.click_count === 2) rename(cx); else open(); })
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); openMenu(menu(), floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer"); })
       .child(markCol(id, g, statusMark(rowStatus(r), t)))
       .when(r.count > 0, (el) => el.child(div().absolute().left(SIDE_PL).top((g.h - SIDE_FOLD) / 2)

@@ -732,11 +732,12 @@ export default class Spec01Panel extends View {
     const head = clean
       ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).children(this.tabs(pending, queued)).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey()))
       : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", tr("Threads"), INK.working)).child(this.tabKey("outline", queued ? `Outline (${queued})` : tr("Outline"), INK.accent))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
-    return v_flex().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
+    const passing = clean && Boolean(notice) && !this.error;
+    return v_flex().relative().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
       .when(floating, (el) => el.rounded(14).border(1).border_color(INK.hair).shadow_lg().overflow_hidden())
       .child(head)
       .when(clean && this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))
-      .when(Boolean(notice), (el) => el.child(h_flex().id("notice").flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26).rounded(clean ? 10 : 4).bg(clean ? softFill() : INK.well).child(div().size(5).flex_none().rounded_full().bg(notice.ok ? (clean && !tinted() ? INK.muted : INK.working) : INK.blocked)).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(notice.ok ? INK.muted : INK.blocked).child(notice.text))))
+      .when(Boolean(notice), (el) => el.child(h_flex().id("notice").when(passing, (n) => n.absolute().left(0).right(0).bottom(12).shadow_md()).flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26).rounded(clean ? 10 : 4).bg(passing ? INK.chrome : clean ? softFill() : INK.well).when(passing, (n) => n.border(1).border_color(INK.hair)).child(div().size(5).flex_none().rounded_full().bg(notice.ok ? (clean && !tinted() ? INK.muted : INK.working) : INK.blocked)).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(notice.ok ? INK.muted : INK.blocked).child(notice.text))))
       .when(!clean, (el) => el.child(this.scopeDrawer(chips)))
       .child(this.body(now, threads));
   }

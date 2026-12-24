@@ -8,6 +8,7 @@ import { openWindow, closeWindow, liveRows } from "./feedstate.js";
 import { icon, shownScreen, KEY_FIND } from "./state.js";
 import { findColumn, KEY_FIND_ON, FIND_PILL_H } from "./resources.js";
 import { BAR_H } from "./top.js";
+import { keepKeys } from "./keys.js";
 import { tr, live } from "./core/i18n.js";
 
 export const FIND_CONTEXT = "FlockbookFind";
@@ -15,12 +16,7 @@ export const FIND_CLOSE = "flockbook_find_close";
 const TYPE_MS = 250, SPLIT_MS = [40, 140, 320];
 const setOn = (on) => { if (Boolean(shared(KEY_FIND_ON)) !== on) setShared(KEY_FIND_ON, on); };
 
-let bound = false;
-function bindClose(cx) {
-  if (bound || typeof cx?.bind_keys !== "function") return;
-  try { cx.bind_keys([{ keystroke: "escape", action: FIND_CLOSE, context: `${FIND_CONTEXT} > Input` }]); bound = true; }
-  catch { }
-}
+const FIND_KEYS = [{ keystroke: "escape", action: FIND_CLOSE, context: `${FIND_CONTEXT} > Input` }];
 
 export class FindBar {
   constructor(cx, chat) {
@@ -33,7 +29,7 @@ export class FindBar {
     this.can = null;
     this.reading = null;
     this.seenKey = shared(KEY_FIND)?.at ?? null;
-    bindClose(cx);
+    keepKeys(cx, FIND_KEYS);
     live(this, "input", () => InputState.new({ placeholder: tr("Find in chat") }), (input) => {
       input.on("change", (_e, cx) => { this.dirty = true; this.typedAt = Date.now(); this.s = null; cx.notify(); });
       input.on("submit", (e, cx) => this.go(e?.shift ? -1 : 1, cx));

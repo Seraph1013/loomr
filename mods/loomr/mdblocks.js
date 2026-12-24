@@ -128,6 +128,16 @@ function measuredBoxes(s, width, k, zoom) {
   return spans.map((b) => ({ top: b.top, bottom: b.bottom, text: b.lines.join("\n") }));
 }
 
+export const underlay = (key) => TextView.markdown(`under-${key}`, "\u200b").selectable(true).absolute().top(0).bottom(0).left(0).right(0);
+export const CODE_MARGIN = 6;
+export function realCodeBoxes(text, heights) {
+  const blocks = splitBlocks(String(text ?? "")), out = [];
+  if (heights?.length < blocks.length || blocks.some((_b, i) => !(heights?.[i] > 0))) return null;
+  let top = 0;
+  blocks.forEach((b, i) => { if (b.k === "code") out.push({ top: top + CODE_MARGIN, bottom: top + heights[i] - CODE_MARGIN, text: codeCopyText(b) }); top += heights[i]; });
+  return out;
+}
+
 export function codeBlockAt(text, width, y, k = 1, zoom = 1) {
   return measuredBoxes(String(text ?? ""), width, k, zoom).find((b) => y >= b.top && y <= b.bottom)?.text ?? null;
 }
@@ -169,7 +179,7 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     .children(b.rows.map((r, i) => row(r, i, false)));
 }
 
-export function markdownView(id, text, t, width, k = 1, links = null, marks = null, zoom = 1) {
+export function markdownView(id, text, t, width, k = 1, links = null, marks = null, zoom = 1, sized = null) {
   const whole = String(text ?? "");
   const blocks = splitBlocks(whole);
   const prose = (key, b) => {
@@ -181,8 +191,9 @@ export function markdownView(id, text, t, width, k = 1, links = null, marks = nu
     return k === 1 && zoom === 1 ? view : view.text_size(16 * k);
   };
   if (blocks.length === 1 && blocks[0].k === "md") return prose(`md-${id}-0`, blocks[0]);
-  return v_flex().w_full().children(blocks.map((b, i) =>
+  const drawn = blocks.map((b, i) =>
     b.k === "code" ? codeBox(`md-${id}-k${i}`, b, t, k, marks)
       : b.k === "table" ? table(`md-${id}-t${i}`, b, t, width, k, whole, marks)
-        : prose(`md-${id}-${i}`, b)));
+        : prose(`md-${id}-${i}`, b));
+  return v_flex().w_full().children(sized ? drawn.map((el, i) => v_flex().id(`md-${id}-size${i}`).w_full().flex_none().on_size_change((s) => sized(i, s.height)).child(el)) : drawn);
 }

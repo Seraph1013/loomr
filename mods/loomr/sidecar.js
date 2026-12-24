@@ -96,8 +96,17 @@ export async function picture(log, pic, box = null) {
   const a = await call("picture", ["--log", log, "--pic", JSON.stringify(pic), "--dir", picturesDir(), ...(box === "view" ? ["--view"] : box ? ["--box", `${box.w}x${box.h}`] : ["--full"])]);
   return a.error ? null : a.lines.find((l) => l.type === "picture") ?? null;
 }
+const PICTURE_FILE = /^[a-z]:[\\/][^"<>|?*\0-\x1f]*\.(?:png|jpe?g|gif|webp|bmp)$/i;
+export async function openPictureOnWindows(path, run = exec) {
+  if (!PICTURE_FILE.test(String(path ?? ""))) return { why: tr("The picture could not be opened.") };
+  const file = path.replace(/\//g, "\\");
+  let r = null;
+  try { r = await run("rundll32.exe", ["url.dll,FileProtocolHandler", file]); } catch { r = null; }
+  return r && r.code === 0 ? { path: file } : { why: tr("No app opened the picture.") };
+}
 export async function openPicture(log, pic, run = exec, platform = window()?.platform) {
   const l = await picture(log, pic, null);
+  if (platform === "windows" && l?.ok === true) return openPictureOnWindows(l.path, run);
   if (l?.ok !== true || typeof l.path !== "string" || !l.path.startsWith("/")) return { why: l?.why || tr("The picture could not be opened.") };
   let r = null;
   try { r = await run(platform === "macos" ? "open" : "xdg-open", [l.path]); } catch { r = null; }
