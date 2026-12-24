@@ -223,7 +223,7 @@ export class Composer {
 
   async loadCommands(cx) {
     const a = this.address;
-    if (!a || !this.agent || held(this.cmdsBusy)) return;
+    if (!a || !this.agent || held(this.cmdsBusy, Date.now())) return;
     const had = this.cmds.get(a);
     if (had && Date.now() - had.at < CMDS_MS) return;
     const mine = this.cmdsBusy = Date.now();
@@ -306,7 +306,7 @@ export class Composer {
 
   async pollStatus(cx) {
     const a = this.address;
-    if (!a || held(this.statusBusy) || Date.now() - this.statusAt < (onWindows() && this.status.get(a) && this.agent?.status !== "working" ? STATUS_QUIET_MS : STATUS_MS)) return;
+    if (!a || held(this.statusBusy, Date.now()) || Date.now() - this.statusAt < (onWindows() && this.status.get(a) && this.agent?.status !== "working" ? STATUS_QUIET_MS : STATUS_MS)) return;
     const mine = this.statusBusy = this.statusAt = Date.now();
     try {
       const r = await sidecar.status(a);

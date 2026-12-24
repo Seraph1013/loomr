@@ -63,7 +63,7 @@ export default class Spec01Panel extends View {
         const touched = stateChange(ch);
         if (touched.snooze) this.loadSnooze(cx);
         if (touched.outline) { this.outliner.refresh(cx); this.watchOutlines(cx); }
-        if (touched.feed && !(winHost() && (held(this.loading) || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
+        if (touched.feed && !(winHost() && (held(this.loading, Date.now()) || Date.now() - this.lastLoad < OWN_TOUCH_MS))) { this.dirty = true; this.tick(cx); }
       }
     });
     this.watchOutlines(cx);
@@ -159,7 +159,7 @@ export default class Spec01Panel extends View {
   }
 
   withdrawThread(t, cx) {
-    if (held(this.withdrawing.get(t.thread))) return;
+    if (held(this.withdrawing.get(t.thread), Date.now())) return;
     if (this.confirmWithdraw !== t.thread) { this.confirmWithdraw = t.thread; cx.notify(); return; }
     this.confirmWithdraw = null;
     this.withdrawing.set(t.thread, Date.now());
@@ -201,7 +201,7 @@ export default class Spec01Panel extends View {
     const states = winHost() ? agentStates() : null, moved = states !== this.states;
     this.states = states;
     if ((winHost() && moved) || now - this.lastLoad > (winHost() && !this.hurry(now) ? QUIET_MS : REFRESH_MS)) this.dirty = true;
-    if (!this.dirty || held(this.loading) || window()?.visible === false) return;
+    if (!this.dirty || held(this.loading, Date.now()) || window()?.visible === false) return;
     const mine = this.loading = Date.now();
     this.dirty = false;
     cx.spawn(async (cx) => {
@@ -234,7 +234,7 @@ export default class Spec01Panel extends View {
   toggleExpand(threadId, cx) {
     if (this.expanded.has(threadId)) { this.expanded.delete(threadId); this.historyLimits.delete(threadId); cx.notify(); return; }
     this.expanded.add(threadId);
-    if (!this.events.has(threadId) && !held(this.loadingThreads.get(threadId))) this.loadThread(threadId, cx);
+    if (!this.events.has(threadId) && !held(this.loadingThreads.get(threadId), Date.now())) this.loadThread(threadId, cx);
     cx.notify();
   }
   toggleUnfold(threadId, cx) {
@@ -484,7 +484,7 @@ export default class Spec01Panel extends View {
 
   timeline(t, events, now) {
     const clean = INK.clean;
-    if (!events.length && held(this.loadingThreads.get(t.thread))) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
+    if (!events.length && held(this.loadingThreads.get(t.thread), Date.now())) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
     const { items, rest } = historySlice(events, this.historyLimitOf(t.thread));
     const needs = t.needs.length ? tr("needs {0}", t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",")) : null, header = [t.status, needs].filter(Boolean).join(" · ");
     return v_flex().gap(clean ? 10 : 8).w_full().mt(clean ? 8 : 4).pl(12).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
@@ -548,7 +548,7 @@ export default class Spec01Panel extends View {
     const fold = e && this.fullBodies.has(bodyKey) ? foldHint(e) : null;
     const evUrl = e?.evidence ? evidenceUrl(e.evidence) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
-    const confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread));
+    const confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread), Date.now());
     const rightActions = h_flex().flex_none().items_center().gap(2).mr(-7)
       .when(this.on("引用"), (q) => q.child(this.action("cite-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true)))
       .when(withdrawable, (el) => el

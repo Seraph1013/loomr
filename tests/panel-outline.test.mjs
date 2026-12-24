@@ -267,6 +267,17 @@ test("the tab reads through loomr serve after the constructor's turn, never in i
   expect(tab.readOnly()).toBe(false);
 });
 
+test("a save whose answer never comes holds the next one back for a while, not for good", async () => {
+  reset(); Object.assign(INK, SKINS["linear-light"]);
+  const state = fakeServe(), { cx, tab } = await openTab(), sh = tab.sheet, real = Date.now;
+  sh.inflight = new Promise(() => {}); sh.sentAt = real(); sh.dirty = true;
+  tab.save(cx); await cx.settle();
+  expect([state.saves.length, sh.dirty]).toEqual([0, true]);
+  Date.now = () => real() + 46_000;
+  try { tab.refresh(cx); await cx.settle(); await cx.settle(); } finally { Date.now = real; }
+  expect([state.saves.length, sh.dirty, sh.pending()]).toEqual([1, false, false]);
+});
+
 test("with serve down the tab reads through the CLI and turns read-only: no capture, no row controls", async () => {
   reset(); Object.assign(INK, SKINS["linear-light"]);
   fakeServe({ up: false });

@@ -50,7 +50,7 @@ async function askCommands() {
 export async function hasCommand(name) {
   if (!known) {
     const kept = window()?.platform === "windows" ? shared(KEY_COMMANDS) : null;
-    if (!asking || !held(askedAt)) { askedAt = Date.now(); const mine = asking = askCommands().finally(() => { if (asking === mine) asking = null; }); }
+    if (!asking || !held(askedAt, Date.now())) { askedAt = Date.now(); const mine = asking = askCommands().finally(() => { if (asking === mine) asking = null; }); }
     if (Array.isArray(kept) && kept.length) return kept.includes(name);
     await asking;
   }

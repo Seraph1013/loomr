@@ -97,7 +97,7 @@ export class NewLead {
   }
 
   async start(cx) {
-    if (held(this.busy)) return;
+    if (held(this.busy, Date.now())) return;
     if (!this.folder) { this.why = [{ code: "no-folder" }]; cx.notify(); return; }
     if (!this.agent || this.warnings().some((w) => w.bad)) return;
     const model = this.model.value().trim(), name = this.name.value().trim(), asked = this.why.some((p) => p.code === "live");
@@ -134,7 +134,7 @@ export class NewLead {
     const notes = [...(this.failed ? [note("lead-failed", this.failed, true)] : []), ...this.warnings().map((w, i) => note(`lead-warn-${i}`, w.text, w.bad)),
       ...this.why.map((p, i) => note(`lead-why-${i}`, p.code === "no-folder" ? tr("Choose the project folder first.") : this.sayProblem(p), p.code !== "live")),
       ...(this.why.some((p) => p.code === "guard" && /not been told to trust/.test(p.why)) ? [h_flex().child(pill("lead-open-engine", tr("Open {0}", NAMES[a]), true, () => this.openEngine()))] : [])];
-    const again = this.why.length > 0 && this.why.every((p) => p.code === "live"), off = held(this.busy) || !a || this.warnings().some((w) => w.bad);
+    const again = this.why.length > 0 && this.why.every((p) => p.code === "live"), off = held(this.busy, Date.now()) || !a || this.warnings().some((w) => w.bad);
     return v_flex().id("new-lead").size_full()
       .child(h_flex().w_full().flex_none().pl(22).pr(14).pt(16).pb(8).items_center()
         .child(div().flex_1().min_w(0).text_size(16).font_semibold().text_color(t.foreground).child(tr("Start a Lead")))
@@ -156,6 +156,6 @@ export class NewLead {
         .child(div().id("new-lead-start").h(30).px(18).flex().items_center().rounded(15).text_size(13).font_semibold().bg(off ? t.raised : t.accent).text_color(off ? t.dim : t.background)
           .when(!off, (el) => el.tab_index(++stop).focus((x) => x.border(1).border_color(t.foreground)).hover((s) => s.opacity(0.9)).on_click((_e, cx) => cx.spawn((cx) => this.start(cx)))
             .on_key_down((e, cx) => { if (picks(e)) { cx.stop_propagation?.(); cx.spawn((cx) => this.start(cx)); } }))
-          .child(held(this.busy) ? tr("Checking…") : again ? tr("Start anyway") : tr("Start"))));
+          .child(held(this.busy, Date.now()) ? tr("Checking…") : again ? tr("Start anyway") : tr("Start"))));
   }
 }

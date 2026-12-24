@@ -89,7 +89,7 @@ export class Cards {
     if (!address) return;
     const e = this.entry(address);
     if (!want) { if (e.card || e.note) { e.card = null; e.note = null; cx.notify(); } return; }
-    if (held(e.busy) || held(e.sending) || (!force && Date.now() - e.at < CARD_MS)) return;
+    if (held(e.busy, Date.now()) || held(e.sending, Date.now()) || (!force && Date.now() - e.at < CARD_MS)) return;
     const mine = e.busy = e.at = Date.now();
     try {
       const full = shared(KEY_FULL);
@@ -113,7 +113,7 @@ export class Cards {
 
   async loadAll(cx, address) {
     const e = this.entry(address);
-    if (held(e.sending) || !e.card?.unread) return;
+    if (held(e.sending, Date.now()) || !e.card?.unread) return;
     const mine = e.sending = Date.now(); e.note = null; cx.notify();
     try {
       const r = await sidecar.card(address, true);
@@ -125,7 +125,7 @@ export class Cards {
 
   key_down(e, cx, address) {
     const en = this.byAgent.get(address), c = en?.card;
-    if (!c || held(en.sending)) return false;
+    if (!c || held(en.sending, Date.now())) return false;
     const n = digit(e);
     if (c.kind === "approval") {
       if (c.answered) return false;
@@ -164,7 +164,7 @@ export class Cards {
 
   async act(cx, address, run) {
     const e = this.entry(address);
-    if (held(e.sending) || !e.card) return;
+    if (held(e.sending, Date.now()) || !e.card) return;
     const mine = e.sending = Date.now(); e.note = null; cx.notify();
     let note = null, changedNoMsg = false;
     try {
@@ -225,9 +225,9 @@ export class Cards {
       box.child(head(c.title || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
       if (c.command) box.child(div().id(`${id}-command`).max_h(140).overflow_y_scrollbar().px(10).py(8).rounded(8).bg(t.background)
         .text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(c.command));
-      const off = held(e.sending) || c.answered === true;
+      const off = held(e.sending, Date.now()) || c.answered === true;
       box.child(h_flex().gap(8).items_center()
-        .child(button("allow", held(e.sending) ? tr("Sending…") : tr("1  Allow once"), true, (cx) => this.approve(cx, address, true), off))
+        .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), true, (cx) => this.approve(cx, address, true), off))
         .child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), off))
         .when(c.answered === true, (el) => el.child(div().text_size(12).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))));
       const n = tail(); if (n) box.child(n);
@@ -278,7 +278,7 @@ export class Cards {
     if (c.unread > 0) {
       const total = q.questions.length + c.unread;
       box.child(h_flex().gap(10).items_center()
-        .child(button("all", held(e.sending) ? tr("Reading…") : tr("Show all {0} questions", total), true, (cx) => this.loadAll(cx, address), held(e.sending)))
+        .child(button("all", held(e.sending, Date.now()) ? tr("Reading…") : tr("Show all {0} questions", total), true, (cx) => this.loadAll(cx, address), held(e.sending, Date.now())))
         .child(div().text_size(12.5).text_color(t.muted)
           .child(trn(c.unread, "{0} more question follows. Answer them all here, then send.", "{0} more questions follow. Answer them all here, then send."))));
     } else {
@@ -289,7 +289,7 @@ export class Cards {
         .child(div().flex_1())
         .when(step > 0, (el) => el.child(button("back", tr("Back"), false, async (cx) => { e.step = step - 1; cx.notify(); })))
         .child(last
-          ? button("answer", held(e.sending) ? tr("Sending…") : tr("Send answer"), true, (cx) => this.answer(cx, address), !ready || held(e.sending))
+          ? button("answer", held(e.sending, Date.now()) ? tr("Sending…") : tr("Send answer"), true, (cx) => this.answer(cx, address), !ready || held(e.sending, Date.now()))
           : button("next", tr("Next"), true, async (cx) => { e.step = step + 1; cx.notify(); }, !answered(e, step))));
     }
     const n = tail(); if (n) box.child(n);

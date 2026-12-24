@@ -33,7 +33,7 @@ const rangeOf = (caret, len) => {
 const stop = (fn) => (_e, cx) => { cx.stop_propagation?.(); fn(cx); };
 const stopOnly = (_e, cx) => cx.stop_propagation?.();
 
-const sendBusy = (s) => (s?.busy && held(s.busyAt) ? s.busy : null);
+const sendBusy = (s) => (s?.busy && held(s.busyAt, Date.now()) ? s.busy : null);
 
 class Sheet {
   constructor(repo) {
@@ -43,7 +43,7 @@ class Sheet {
     this.busy = 0; this.again = false; this.lastRead = 0;
     this.history = C.createHistory(); this.typing = 0;
   }
-  sending() { return Boolean(this.inflight) && held(this.sentAt); }
+  sending() { return Boolean(this.inflight) && held(this.sentAt, Date.now()); }
   pending() { return this.dirty || this.sending(); }
   mark() { return this.seq + ":" + this.saves; }
 }

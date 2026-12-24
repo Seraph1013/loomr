@@ -135,7 +135,7 @@ export class FindBar {
     };
     if (seek()) return;
     if (f.win && liveRows(f).some((r) => r.id === m.row)) { closeWindow(f); if (seek()) return; }
-    if ((this.reading === s && held(this.readingAt)) || f.path === null || f.path !== s.path || !Number.isInteger(m.hit?.upto)) return;
+    if ((this.reading === s && held(this.readingAt, Date.now())) || f.path === null || f.path !== s.path || !Number.isInteger(m.hit?.upto)) return;
     this.reading = s; this.readingAt = Date.now();
     cx.spawn(async (cx) => {
       let ok = false;

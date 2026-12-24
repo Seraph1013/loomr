@@ -285,7 +285,7 @@ export class ChatView {
       notify({ title: tr("Could not show the message"), body: tr("The chat could not read this agent's conversation."), level: "info", timeout: 4000 });
       return;
     }
-    if (held(this.olderBusy)) return;
+    if (held(this.olderBusy, Date.now())) return;
     if (f.win) closeWindow(f);
     if (p.path !== null && p.path !== f.path) { this.pendingJump = null; return; }
     if (this.shownIndex(p.row) >= 0) { this.pendingJump = null; this.jumpTo(p.row, cx); return; }
@@ -311,7 +311,7 @@ export class ChatView {
   async loadOlder(cx) {
     const f = this.feed();
     const before = f ? olderFrom(f) : null;
-    if (before === null || held(this.olderBusy)) return;
+    if (before === null || held(this.olderBusy, Date.now())) return;
     const mine = this.olderBusy = Date.now(); cx.notify();
     try {
       const t0 = now();
@@ -328,7 +328,7 @@ export class ChatView {
   async loadNewer(cx) {
     const f = this.feed();
     const from = f ? newerFrom(f) : null;
-    if (!from || held(this.newerBusy) || f.win.stuck) return;
+    if (!from || held(this.newerBusy, Date.now()) || f.win.stuck) return;
     const mine = this.newerBusy = Date.now();
     try {
       const gen = f.gen;
@@ -827,11 +827,11 @@ export class ChatView {
       })
       .child(v_virtual_list("chat", n, sizes, (i) => items[i].key, (range) => {
         const t0 = now();
-        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy)) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
+        if (range.end >= n) { if (f.win) { if (!f.win.stuck && !held(this.newerBusy, Date.now())) this.wantNewer = true; } else if (!this.hold && this.atEnd()) this.follow = true; }
         this.topSeen = range.start === 0; this.rangeStart = range.start;
         this.range = [range.start, range.end]; if (onWindows()) this.wantReal = Date.now() - this.wheelAt < REST_MS || items.slice(range.start, range.end).some((it) => this.unsure(it.row));
         const fits = range.end >= n || sizes.reduce((a, b) => a + b, 0) < (shared(KEY_WIN_H) ?? 800) + FILL_PX;
-        if (this.topSeen && fits && !this.wantOlder && !held(this.olderBusy) && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
+        if (this.topSeen && fits && !this.wantOlder && !held(this.olderBusy, Date.now()) && this.autoOlder < AUTO_OLDER && olderFrom(f) !== null) {
           this.autoOlder++; this.wantOlder = true;
         }
         const out = [];
@@ -863,7 +863,7 @@ export class ChatView {
         .text_size(12).text_color(t.muted)
         .child(tr("Showing an older part of the conversation ·"))
         .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child(tr("Back to newest")))));
-    if (held(this.olderBusy)) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
+    if (held(this.olderBusy, Date.now())) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
       .child(h_flex().id("older").h(26).px(12).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
         .text_size(12).text_color(t.muted)
         .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child(tr("Loading earlier messages"))));

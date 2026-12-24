@@ -50,7 +50,7 @@ export class ViewerState {
     return null;
   }
   async load(done) {
-    if (held(this.busy)) return;
+    if (held(this.busy, Date.now())) return;
     let mine = 0;
     try {
       for (let j = this.wanted(); j != null; j = this.wanted()) { if (mine && this.busy !== mine) return; mine = this.busy = Date.now(); await this.one(j, done); }
