@@ -100,7 +100,7 @@ export class ChatView {
     this.heights = new WeakMap();
     this.heightMs = HEIGHT_MS;
     this.heightsBy = 0;
-    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false;
+    this.real = new WeakMap(); this.range = null; this.wantReal = false; this.realSoon = false; this.wheelAt = 0; this.drawNo = 0; this.fixing = false; this.frameKey = null;
     this.rough = 0;
     this.counted = 0;
     this.settling = false;
@@ -425,7 +425,8 @@ export class ChatView {
     return h;
   }
 
-  realKey(row) { return [this.colWidth(), this.open.has(row.id), textScale(), appZoom()].join("|"); }
+  sizeKey() { return `${this.colWidth()}|${textScale()}|${appZoom()}`; }
+  realKey(row) { return `${this.open.has(row.id)}|${this.frameKey ?? this.sizeKey()}`; }
   unsure(row) {
     if ((row.k !== "user" && row.k !== "assistant") || !row.text || row.text.length > REAL_CHARS) return false;
     const r = this.real.get(row);
@@ -831,7 +832,8 @@ export class ChatView {
           this.autoOlder++; this.wantOlder = true;
         }
         const out = [];
-        for (let i = range.start; i < range.end; i++) out.push(this.item(items[i], t));
+        this.frameKey = this.sizeKey();
+        try { for (let i = range.start; i < range.end; i++) out.push(this.item(items[i], t)); } finally { this.frameKey = null; }
         record("chat.rows", now() - t0, range.end - range.start);
         return out;
       }).track_scroll(this.scroll).on_item_click((key, cx) => this.click(key, cx))
