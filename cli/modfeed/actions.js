@@ -41,8 +41,8 @@ function readTailLines(path, bytes = 512 * 1024) {
 function contextTag(o) {
   let cand = o.context ?? o.context_percent ?? o.contextPercent ?? o.contextUsage ?? o.context_usage ?? o.payload?.context ?? o.message?.context;
   if (cand == null && o.payload && typeof o.payload === "object") {
-    if (o.payload.info && typeof o.payload.info === "object" && typeof o.payload.info.last_token_usage === "object" && typeof o.payload.info.model_context_window === "number") {
-      const used = o.payload.info.total_token_usage?.total_tokens ?? o.payload.info.last_token_usage?.total_tokens;
+    if (o.payload.info && typeof o.payload.info === "object" && typeof o.payload.info.model_context_window === "number") {
+      const used = o.payload.info.last_token_usage?.total_tokens;
       if (typeof used === "number" && o.payload.info.model_context_window > 0) {
         const p = Math.round((used / o.payload.info.model_context_window) * 100);
         return { kind: "context", text: `ctx ${p}%`, percent: p, warn: p >= 80 };
@@ -76,10 +76,10 @@ function contextTag(o) {
 async function statusAction(ctx) {
   const terminal = parseTerminalArg(ctx.opt("--terminal"), ctx.home);
   const found = await locate(terminal.terminal, ctx.where);
-  let model = null, effort = null, context = null;
+  let model = null, effort = null, context = null, compacted = false;
   if (found.path) {
     const lines = readTailLines(found.path, 512 * 1024);
-    for (let i = lines.length - 1; i >= 0 && (!model || !effort || !context); i--) {
+    for (let i = lines.length - 1; i >= 0 && (!model || !effort || !(context || compacted)); i--) {
       const o = parseJsonLine(lines[i]);
       if (!o) continue;
       if (!model) {
@@ -93,7 +93,8 @@ async function statusAction(ctx) {
           if (typeof e === "number" && Number.isFinite(e)) { effort = String(e); break; }
         }
       }
-      if (!context) context = contextTag(o);
+      if (!context && !compacted) context = contextTag(o);
+      if (o.type === "compacted") compacted = true;
     }
     if (found.kind === "droid" && (!model || !effort)) {
       const dm = readDroidSessionMeta(found.path);

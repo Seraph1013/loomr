@@ -783,6 +783,24 @@ test("Codex feed: date tree discovery, session_meta cwd, rows, model and cursor 
   assert.deepEqual(texts, ["codex hello", "codex reply"]);
 });
 
+test("codex: the context share is the last request's, not the whole conversation's, and falls after a compaction", () => {
+  const sb = sandbox(), hex = T0.toString(16).padStart(12, "0"), id = hex.slice(0, 8) + "-" + hex.slice(8) + "-7000-8000-000000000001", day = join(sb.home, ".codex", "sessions", "2026", "12", "15");
+  mkdirSync(day, { recursive: true });
+  const log = join(day, "rollout-2026-12-15T10-00-00-" + id + ".jsonl"), locks = join(sb.home, ".codex", "thread-writer-locks");
+  mkdirSync(locks, { recursive: true });
+  const line = (type, payload) => JSON.stringify({ timestamp: iso(T0), type, payload }) + "\n";
+  const count = (total, last) => line("event_msg", { type: "token_count", info: { total_token_usage: { total_tokens: total }, last_token_usage: last === null ? null : { total_tokens: last }, model_context_window: 258400 } });
+  const says = (text) => { writeFileSync(log, line("session_meta", { id: "1111", cwd: sb.work }) + line("response_item", { type: "message", role: "user", content: [{ type: "input_text", text: "hello" }] }) + text); return runCli(sb, ["status", "--terminal", "tc", "--cache", sb.cache]).find("status").tags.find((t) => t.kind === "context")?.text ?? null; };
+  const release = lockFile(join(locks, id + ".lock"), 0);
+  term(sb, "tc", { argv: ["codex"] });
+  assert.equal(says(count(377264, 36176)), "ctx 14%");
+  assert.equal(says(count(5390853, 244883)), "ctx 95%");
+  assert.equal(says(count(5390853, 244883) + line("compacted", { message: "" }) + count(5390853, 22590)), "ctx 9%");
+  assert.equal(says(count(5390853, 244883) + line("compacted", { message: "" })), null);
+  assert.equal(says(count(377264, null)), null);
+  release();
+});
+
 test("AGY feed: the conversation its process locks, rows and step media pics", () => {
   const sb = sandbox();
   const id1 = "11111111-1111-4111-8111-111111111111";
