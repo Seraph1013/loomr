@@ -8,7 +8,11 @@ export const STREAM_LIMIT = 40, POST_LIMIT = 120, POST_CHARS = 240, SUMMARY_CHAR
 export const ACTOR = { orchestrator: "O", worker: "W", human: "Y", system: "S" };
 export const ROLE_NAME = { orchestrator: "Lead", worker: "worker", human: "You", system: "System" };
 export const ROLE_TAG = { orchestrator: "LEAD", worker: "WORKER", human: "YOU", system: "SYS" };
-export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved", observe_ok: "observed ok", observe_drift: "observed drift" };
+export const ACTION = { intent: "intent", dispatch: "dispatched", progress: "progress", evidence: "evidence", decision: "decided", blocked: "blocked", reply: "replied", verify: "verified", reparent: "moved", observe_ok: "observed ok", observe_drift: "observed drift",
+  withdraw: "withdrew", supersede: "replaced it", attempt_fail: "attempt failed", attempt_bounce: "sent back", attempt_cancel: "attempt dropped", proof: "passed the automatic check", auto_hold: "put on hold", auto_resume: "took off hold", auto_pause: "paused automatic work", auto_unpause: "resumed automatic work",
+  auto_delivered: "merged", auto_ship_fail: "did not ship", auto_ship_ok: "shipped", workspace_hold: "workspace waits", workspace_ready: "workspace is ready" };
+export const JUDGED = Object.freeze({ check: "Check failed", owns: "Changed files outside its task", policy: "Touches files only you may merge", goodhart: "Weakened the tests", manifold: "Repo health got worse", rebase: "Conflicts with main", proof: "The proof no longer fits", git: "Git could not go on", sandbox: "No sandbox to run the check in" });
+const DEFAULT_NOTE = "Post evidence for each acceptance criterion in the thread.";
 
 export const feedBin = (h) => LOOMR ?? `${h}/.local/bin/loomr`;
 export const stateDir = (h) => `${h}/loomr/.state`;
@@ -99,13 +103,14 @@ export const STATES = Object.freeze({
   observing: Object.freeze({ label: "Observing", tone: "unverified" }),
   verified: Object.freeze({ label: "Verified", tone: "done", mark: "✓" }),
 });
-const JUDGES = new Set(["evidence", "verify", "dispatch"]);
+const JUDGES = new Set(["evidence", "verify", "dispatch"]), REFUSED = new Set(["attempt_fail", "attempt_bounce"]);
 export function troubleOf(t, events = []) {
   if (!t || t.retired || isWorking(t) || isVerified(t) || t.observing || isPending(t)) return null;
   if (t.trouble) return t.trouble;
-  const last = events.findLast((e) => JUDGES.has(e.kind) && (e.kind === "dispatch" || (e.evidence && e.evidence.exit != null)));
+  const last = events.findLast((e) => REFUSED.has(e.kind) || JUDGES.has(e.kind) && (e.kind === "dispatch" || (e.evidence && e.evidence.exit != null)));
   const own = t.verify?.head && t.evidence_head && (!t.verify.thread || t.verify.thread === t.thread) && t.verify.head.slice(0, 7) === t.evidence_head.slice(0, 7) ? t.verify : null;
   if (own && own.exit !== 0 && !(last && last.ts > own.ts)) return { kind: "failed", exit: own.exit };
+  if (REFUSED.has(last?.kind)) return { kind: "failed", exit: last.evidence?.exit ?? null, gate: last.gate ?? null };
   if (last && last.kind !== "dispatch" && last.evidence.exit !== 0) return { kind: "failed", exit: last.evidence.exit };
   return t.status === "STALE" && t.terminal && !t.evidence_head ? { kind: "gone" } : null;
 }
@@ -174,6 +179,7 @@ export function viewedThreads(threads, extra = []) {
   return want;
 }
 const parsed = (r) => { if (r.code !== 0) throw new Error(firstLine(r.stderr || r.stdout) || "feed exit " + r.code); return JSON.parse(r.stdout); };
+const extrasOf = (view) => ({ ...(view.limits ? { limits: view.limits } : {}), ...(view.limit_asks ? { limitAsks: view.limit_asks } : {}) });
 export async function loadFeed(feed, cache = new Map(), extra = [], { desk = false } = {}) {
   const view = parsed(await feed(["view", "--json", ...(desk ? ["--desk"] : []), ...(extra.length ? ["--threads", extra.join(",")] : [])]));
   const byId = new Map(view.threads.map((t) => [t.thread, t]));
@@ -181,7 +187,7 @@ export async function loadFeed(feed, cache = new Map(), extra = [], { desk = fal
     const t = byId.get(id), stamp = t.updated + "|" + t.events, hit = cache.get(id);
     return [id, hit?.stamp === stamp ? hit : { stamp, events }];
   });
-  return { threads: view.threads, events: new Map(entries), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {}, unsent: view.unsent ?? [] } : {}) };
+  return { threads: view.threads, events: new Map(entries), ...extrasOf(view), ...(desk ? { leads: view.leads ?? {}, gates: view.gates ?? {}, unsent: view.unsent ?? [] } : {}) };
 }
 
 const MD_HINT = /[`~#>\-*+[_]/;
@@ -211,6 +217,22 @@ export function plain(text) {
   const out = oneLine(MD_HINT.test(raw) ? MARKDOWN.reduce((s, [re, to]) => s.replace(re, to), raw) : raw);
   PLAIN_CACHE.set(raw, out);
   return out;
+}
+
+const tidy = (s) => s.split("\n").map(oneLine).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+export function plainLines(text) {
+  const raw = String(text ?? "").replace(/\r\n?/g, "\n");
+  return tidy(MD_HINT.test(raw) ? MARKDOWN.reduce((s, [re, to]) => s.replace(re, to), raw) : raw) || tidy(raw);
+}
+export const BODY_LINES = 10, BODY_CHARS = 400;
+export function bodyOf(text) {
+  const full = plainLines(text);
+  if (!full.includes("\n")) return summaryOf(text, SUMMARY_CHARS);
+  const all = full.split("\n"), shown = [];
+  let room = BODY_CHARS;
+  for (const line of all) { if (shown.length === BODY_LINES || room < 1) break; const { done, cut } = cpCut(line, room); shown.push(done ? line : line.slice(0, cut) + "\u2026"); room -= line.length; }
+  const cut = shown.join("\n").trimEnd();
+  return { text: cut, full, clipped: cut !== full };
 }
 
 const PATH_NOISE = /([a-z][a-z0-9+.-]*:\/\/[^\s，。、；：！？）》】"']+)|((?:~\/|\/)[^\s/，。、；：！？（）()【】《》"']+(?:\/[^\s/，。、；：！？（）()【】《》"']+){2,}\/?)|([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+){2,}\.[A-Za-z0-9]{1,8})/g;
@@ -287,11 +309,15 @@ export function eventsFor(events, threadId) {
   const v = events[threadId];
   return Array.isArray(v) ? v : v?.events ?? [];
 }
+const plainOne = plain;
+export const eventLines = (e) => (e?.body?.includes("\n") && !REFUSED.has(e.kind) ? eventBodyText(e, plainLines) : null);
 const isObservation = (e) => e.kind === "observe_ok" || e.kind === "observe_drift";
-export function eventBodyText(e) {
+const refusal = (e) => { const cut = `${e.gate} gate: `, said = plain(e.body); return JUDGED[e.gate] ? tr("{0}: {1}", tr(JUDGED[e.gate]), said.startsWith(cut) ? said.slice(cut.length) : said) : said; };
+export function eventBodyText(e, plain = plainOne) {
   if (!e) return "";
+  if (REFUSED.has(e.kind)) return refusal(e);
   if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && tr("dead end: {0}", plain(e.dead_end))].filter(Boolean).join(" · ");
-  if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), plain(e.body)].filter(Boolean).join(" · ");
+  if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), e.body === DEFAULT_NOTE ? tr(DEFAULT_NOTE) : plain(e.body)].filter(Boolean).join(" · ");
   if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? tr("Moved under {0}", e.parent_thread) : tr("Detached from parent"));
   return plain(e.body);
 }

@@ -36,7 +36,7 @@ import { custom } from "./custom.js";
 import { gateAt, startAt, onWindows, isMarked, KEY_GUARDED } from "./desk.js";
 import { gateCard, failCard, engineName } from "./gatecard.js";
 import { pendingCount, pollPending } from "./pending.js";
-import { tr, trn, sayRow, forget } from "./core/i18n.js";
+import { tr, trn, sayRow, forget, sayTool } from "./core/i18n.js";
 const { div, h_flex, v_flex } = fixed;
 const PART2 = "~part2";
 
@@ -642,7 +642,7 @@ export class ChatView {
       case "status":
         return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(TYPE.meta.size).text_color(t.muted).child(sayRow(row.text));
       case "perm": {
-        const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || tr("a tool");
+        const what = sayTool(oneLine(row.text || row.perm?.title || row.perm?.tool)) || tr("a tool");
         const pending = row.perm?.state === "pending";
         return h_flex().w_full().h(CARD_ROW_H).items_center().child(chip(t)
           .child(pending ? svg(icon("spinner")).size(ICON_SIZE).text_color(t.working).spin(MOTION.spin) : svg(icon("check")).size(ICON_SIZE).text_color(t.dim))
@@ -678,7 +678,7 @@ export class ChatView {
       .child(h_flex().gap(SPACE.s2).flex_wrap().children(chips.map((c) =>
         chip(t)
           .child(svg(chipIcon(c.symbol)).size(ICON_SIZE).flex_none())
-          .child(oneLine(c.text))
+          .child(sayTool(oneLine(c.text)))
           .when(running, (el) => el.child(svg(icon("spinner")).size(ICON_SIZE).text_color(t.working).spin(MOTION.spin)))
           .child(svg(icon(open ? "chevron-up" : "chevron-down")).size(ICON_SIZE).flex_none().text_color(t.dim)))));
     const pics = showsPictures(row) ? this.strip(row, t, stripLayout(picsOf(row), this.colWidth(), !open)) : null;

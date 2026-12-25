@@ -366,6 +366,7 @@ const LABEL_DEFS = {
   NotebookEdit: ["pencil", "Edited a file", "Edited %d files"],
   Write: ["square.and.pencil", "Wrote a file", "Wrote %d files"],
   Bash: ["terminal", "Ran a command", "Ran %d commands"],
+  PowerShell: ["terminal", "Ran a command", "Ran %d commands"],
   BashOutput: ["terminal", "Ran a command", "Ran %d commands"],
   Monitor: ["terminal", "Ran a command", "Ran %d commands"],
   Grep: ["magnifyingglass", "Searched the code", "Searched the code %d times"],
@@ -388,7 +389,7 @@ function label(tool) {
 
 function verb(tool) {
   switch (tool) {
-    case "Bash": return "run a command";
+    case "Bash": case "PowerShell": return "run a command";
     case "Edit": case "MultiEdit": case "NotebookEdit": return "edit a file";
     case "Write": return "write a file";
     case "Read": return "read a file";

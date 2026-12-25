@@ -268,7 +268,7 @@ export class Cards {
     }
 
     if (c.kind === "approval") {
-      box.child(head(c.title || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
+      box.child(head(tr(c.title) || (c.tool ? tr("{0} wants to run", c.tool) : tr("Approval needed"))));
       if (c.command) box.child(command());
       if (params.length) box.child(settings());
       const off = held(e.sending, Date.now()) || c.answered === true;
@@ -283,7 +283,7 @@ export class Cards {
     const q = c.question ?? { questions: [] };
     const count = q.questions.length, step = Math.min(e.step ?? 0, Math.max(0, count - 1));
     box.child(h_flex().gap(SPACE.s2).items_center()
-      .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : q.questions[0]?.command ? q.questions[0].text : tr("The agent asks")))
+      .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : q.questions[0]?.command ? tr(q.questions[0].text) : tr("The agent asks")))
       .when(count > 1, (el) => el.child(div().flex_1()).child(h_flex().gap(SPACE.s1).pr(SPACE.s2).children(q.questions.map((_x, i) =>
         D.dot(div().id(`${id}-dot-${i}`), i === step ? t.foreground : answered(e, i) ? t.dim : t.border)
           .on_click((_ev, cx) => { e.step = i; cx.notify(); }))))));

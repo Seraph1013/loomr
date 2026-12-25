@@ -6,7 +6,7 @@ import { div, v_flex, h_flex, skin, look, host, inner, custom, passOn, winHost, 
 import { buttonOf } from "./core/custom.js";
 import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, shared, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { MONO } from "./kit/tokens.js";
-import { feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine, taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ACTION, postByline, deliverReply, terminalAlert, blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt, openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount, focusCommand } from "./core/view.js";
+import { feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine, taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, bodyOf, eventLines, ACTION, JUDGED, postByline, deliverReply, terminalAlert, blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt, openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount, focusCommand } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
 import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
@@ -29,6 +29,7 @@ export default class Spec01Panel extends View {
     this.snoozed = {}; this.snoozeRaw = null; this.snoozeLoaded = false; this.snoozeRev = 0; this.nextWake = null;
     this.openSections = new Set(); this.groupLimits = new Map(); this.confirmWithdraw = null; this.withdrawing = new Map();
     this.loaded = false; this.loading = 0; this.dirty = true; this.lastLoad = 0; this.error = null; this.receipt = null;
+    this.limits = []; this.limitAsks = {};
     this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map(); this.sentPicks = new Map(); this.steps = new Map(); this.refusals = new Map();
     live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
@@ -197,7 +198,7 @@ export default class Spec01Panel extends View {
     const mine = this.loading = Date.now();
     this.dirty = false;
     cx.spawn(async (cx) => {
-      try { const { threads, events, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
+      try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); cx.notify();
     });
@@ -280,11 +281,15 @@ export default class Spec01Panel extends View {
 
   badge(id, terminal) { return this.quiet(id, "@" + terminal, (cx) => this.focus(terminal, cx)).font_family(MONO); }
 
-  bodyText(id, key, raw, ink = look().muted) {
-    const open = this.fullBodies.has(key), s = summaryOf(raw, SUMMARY_CHARS), text = open ? s.full : s.text;
+  lines(text, ink, key) {
+    const all = text.split("\n"), one = (l) => D.words(div().w_full(), look()).text_color(ink).child(l);
+    return all.length === 1 ? one(text) : v_flex().w_full().children(all.map((l, i) => (l ? one(l) : div().h(SPACE.s2)).id(`line-${key}-${i}`)));
+  }
+  bodyText(id, key, raw, ink = look().muted, whole = null) {
+    const open = this.fullBodies.has(key), s = whole === null ? bodyOf(raw) : { ...summaryOf(raw, SUMMARY_CHARS), full: whole, clipped: true }, text = open ? s.full : s.text;
     if (!text) return null;
     return v_flex().gap(SPACE.s1).w_full().items_start()
-      .child(D.words(div().w_full(), look()).text_color(ink).child(text))
+      .child(this.lines(text, ink, key))
       .when(s.clipped, (el) => el.child(this.quiet(id, open ? tr("Show less") : tr("Show more"), (cx) => this.toggleSet(this.fullBodies, key, cx)).ml(-SPACE.s2)));
   }
 
@@ -346,10 +351,15 @@ export default class Spec01Panel extends View {
   }
 
   wide(id, label, fn, opts = {}) { return this.btn(id, label, fn, { round: inner(CARD.round, CARD.inset), ...opts }).flex_1().min_w(0); }
+  limitAsk(t) { return this.limitAsks?.[t.thread]?.op ?? null; }
+  approvalSays(t) {
+    const op = this.limitAsk(t);
+    return op === "add" ? tr("Once approved, this limit takes effect right away: for the Lead and for every new worker.") : op === "drop" ? tr("Once approved, this limit ends right away: the Lead and new workers no longer get it.") : tr("Approving tells the Lead right away.");
+  }
   confirmStep(t) {
     const c = look(), round = inner(CARD.round, CARD.inset), sub = { round: inner(CARD.inset + RADIUS.s, CARD.inset) };
     return v_flex().id("approve-" + t.thread).w_full().p(SPACE.s2).gap(SPACE.s2).rounded(round).bg(c.raised)
-      .child(D.words(div().w_full().px(SPACE.s1).pt(SPACE.s1), c).text_color(c.foreground).child(tr("Approving tells the Lead right away.")))
+      .child(D.words(div().w_full().px(SPACE.s1).pt(SPACE.s1), c).text_color(c.foreground).child(this.approvalSays(t)))
       .child(h_flex().w_full().gap(SPACE.s2).child(this.wide("approve-yes-" + t.thread, tr("Confirm approval"), (cx, e) => this.approve(t, e, cx), { kind: "dan", ...sub }))
         .child(this.wide("approve-no-" + t.thread, tr("Go back"), (cx) => this.stepBack(t, cx), sub)));
   }
@@ -374,8 +384,8 @@ export default class Spec01Panel extends View {
   }
 
   cardBox(id) { const c = look(); return D.plate(D.card(v_flex().id(id), c), host, id, { k: custom().style.radius, fill: c.background, line: c.border }); }
-  cardTop(t, kind, more, title, body) {
-    return D.cardHead(v_flex()).child(h_flex().w_full().gap(SPACE.s2).items_center().child(D.dot(div(), t.blocked)).child(D.small(div().flex_1().min_w(0).truncate(), t).child([kind, ...more].filter(Boolean).join(" · "))))
+  cardTop(t, kind, more, title, body, mark = null) {
+    return D.cardHead(v_flex()).child(h_flex().w_full().gap(SPACE.s2).items_center().child(D.dot(div(), t.blocked)).when(Boolean(mark), (el) => el.child(mark)).child(D.small(div().flex_1().min_w(0).truncate(), t).child([kind, ...more].filter(Boolean).join(" · "))))
       .child(D.title(div().w_full(), t).child(title)).when(Boolean(body), (el) => el.child(body));
   }
 
@@ -384,7 +394,7 @@ export default class Spec01Panel extends View {
     const reason = t.blocked_reason ? this.bodyText("more-" + t.thread, "p:" + t.thread, t.blocked_reason) : null, step = this.asking(t), refused = this.refusals.get(t.thread);
     const free = input && !this.sentPick(t) && step !== "approve" && step !== "refuse" && (step === "write" || !(plainly && choices.some((o) => o.approves)));
     return this.cardBox("pending-" + t.thread)
-      .child(this.cardTop(c, tr(blockedTag(t.blocked_kind)), [age(t.updated, now), this.repo === null ? t.repo : null], t.title ?? tr("(untitled)"), reason))
+      .child(this.cardTop(c, tr(blockedTag(t.blocked_kind)), [age(t.updated, now), this.repo === null ? t.repo : null], t.title ?? tr("(untitled)"), reason, this.limitAsk(t) ? D.tag(div().id("limit-tag-" + t.thread), c).child(tr("Temporary limit")) : null))
       .when(choices.length > 0, (el) => el.child(this.decide(t, choices)))
       .when(Boolean(refused) && refused.at === t.blocked_at, (el) => el.child(D.words(div().id("refused-" + t.thread).w_full().px(SPACE.s2), c).text_color(c.blocked).child(refused?.note)))
       .when(Boolean(free), (el) => el.child(this.replyBox("send-" + t.thread, input, tr("Send"), (cx) => this.send(t.thread, cx))))
@@ -442,14 +452,14 @@ export default class Spec01Panel extends View {
         return v_flex().gap(SPACE.s1).w_full()
           .child(D.small(div().w_full(), c, e.kind === "blocked" ? c.blocked : c.dim).child([postByline(e), tr(ACTION[e.kind] ?? e.kind), age(e.ts, now)].filter(Boolean).join(" · ")))
           .when(Boolean(text), (el) => el.child(D.words(div().w_full(), c).text_color(c.foreground).child(text)))
-          .when(Boolean(fold), (el) => el.child(this.mono(fold))).when(Boolean(e.evidence), (el) => el.child(this.evidenceBar(e.evidence, `tl-${t.thread}-${e.id}`)));
+          .when(Boolean(fold), (el) => el.child(this.mono(fold))).when(Boolean(e.evidence && !e.gate), (el) => el.child(this.evidenceBar(e.evidence, `tl-${t.thread}-${e.id}`)));
       }))
       .when(rest > 0, (el) => el.child(this.btn("hist-more-" + t.thread, tr("Older ({0} more)", rest), (cx) => this.moreHistory(t.thread, cx), { small: true }).self_start()));
   }
 
   pastTag(t, past) { return D.small(div().id("past-" + t.thread).min_w(0).truncate().px(SPACE.s2), look()).tooltip(tr("Terminal no longer live")).child(past); }
   basisTip(c) { return c.basis === "own" ? "Verified by a command the worker or Lead picked, not by the check this repo agreed on." : c.basis === "contract" ? "Verified by the repo's agreed check." : null; }
-  troubleLine(c) { return c.trouble?.kind === "failed" ? tr("Its command exited {0}.", c.trouble.exit) : c.trouble ? tr("The worker's terminal closed before it delivered. Ask the Lead to dispatch it again.") : null; }
+  troubleLine(c) { return c.trouble?.kind === "failed" && (c.trouble.gate || c.trouble.exit == null) ? tr("The automatic check refused this branch. {0}.", tr(JUDGED[c.trouble.gate] ?? "The attempt failed")) : c.trouble?.kind === "failed" ? tr("Its command exited {0}.", c.trouble.exit) : c.trouble ? tr("The worker's terminal closed before it delivered. Ask the Lead to dispatch it again.") : null; }
   bareTag(t) {
     const c = look();
     return D.tag(div().id("bare-" + t.thread), c, c.unverified).tooltip(tr("This worker runs without a sandbox: it can write anywhere you can, and an approval in this repo's ledger may not be yours.")).child(tr("Not isolated"));
@@ -479,7 +489,7 @@ export default class Spec01Panel extends View {
     const prefix = e ? [postByline(e), tr(ACTION[e.kind] ?? e.kind)].filter(Boolean).join(" · ") : "";
     const rawBody = e ? eventBodyText(e) : (t.blocked_reason ? plain(t.blocked_reason) : "");
     const line = prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody, bodyKey = e ? `s:${t.thread}:${e.id}` : `s:${t.thread}`;
-    const bodyEl = line ? this.bodyText("more-task-" + t.thread, bodyKey, line) : null, fold = e && this.fullBodies.has(bodyKey) ? foldHint(e) : null;
+    const whole = eventLines(e), bodyEl = line ? this.bodyText("more-task-" + t.thread, bodyKey, line, undefined, whole && [prefix, whole].filter(Boolean).join(" · ")) : null, fold = e && this.fullBodies.has(bodyKey) ? foldHint(e) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, e?.evidence ? evidenceUrl(e.evidence) : null);
     const confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread), Date.now());
     const flip = (cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx));
@@ -493,7 +503,7 @@ export default class Spec01Panel extends View {
         .when(Boolean(this.troubleLine(c)), (el) => el.child(D.words(div().w_full(), p).text_color(p.blocked).child(this.troubleLine(c))))
         .when(c.basis === "own", (el) => el.child(D.small(div().w_full().whitespace_normal(), p).child(tr(this.basisTip(c)))))
         .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.mono(fold))))
-      .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
+      .when(Boolean(e?.evidence && !e.gate), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
       .when(open, (el) => el.child(this.timeline(t, events, now)))
       .child(h_flex().items_center().gap(SPACE.s1).w_full()
