@@ -16,7 +16,7 @@ import { decisionOf } from "./config.js";
 import { foreignLead, callerOf, appendAs, liveTerminals, liveThreads, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, tellLead, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
 import { homeOf } from "./db.js";
 import { fitWords, takeWords, wordsField, wordsFor, wordsLine } from "./words.js";
-import { addLimit, dropLimit, formatLimits, leadScope, limitsFor, limitsText, onlyPerson, proposeLimit, repoAt, settledLimit, untilOf } from "./limits.js";
+import { addLimit, deskLimits, dropLimit, formatLimits, leadScope, limitsFor, limitsText, onlyPerson, proposeLimit, repoAt, settledLimit, untilOf } from "./limits.js";
 import { wordsBlock, wordsOf } from "../core/words.js";
 import { selfConfined } from "./winbox.js";
 
@@ -532,7 +532,7 @@ export async function run(argv, deps = {}) {
     const { seq, threads: snapshots } = await liveThreads({ file, env, exec }), threads = selectThreads(snapshots, { filter: lsFilter(), repo: v.repo ?? null });
     const named = (v.threads ?? "").split(",").map((t) => t.trim()).filter(Boolean), own = look(file, (feed) => new Map(viewedThreads(threads, named).map((t) => [t.thread, feed.timeline(t.thread, 0, seq)])));
     const desk = v.desk ? await (await import("./desk.js")).deskView({ file, env, exec, threads: snapshots }) : {};
-    return emit({ threads, events: Object.fromEntries(own), ...desk }, formatLs(threads, now, 0) + `events of ${own.size} threads: --json prints them\n`);
+    return emit({ threads, events: Object.fromEntries(own), ...look(file, (feed) => deskLimits(feed, snapshots, now)), ...desk }, formatLs(threads, now, 0) + `events of ${own.size} threads: --json prints them\n`);
   }
   if (command === "show") {
     const id = positionals[0] || usage("show needs <thread>");

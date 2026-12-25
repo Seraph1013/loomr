@@ -152,3 +152,22 @@ test("a lead's launch: with a start hook the limits stay out of the fixed prompt
   expect(plan({ agent: "codex", briefing: briefHookFlag("C:/h") })).toContain("hooks.SessionStart=");
   expect(JSON.parse(leadSettings("C:/h")).hooks.SessionStart[0].matcher).toBe("startup|resume");
 });
+
+test("view hands the window the limits in force and which open question is about one; nothing when there is none", async () => {
+  const r = rig(), view = async () => { const v = JSON.parse(await r.ok(["view", "--json"])); return [v.limits, v.limit_asks]; };
+  expect(await view()).toEqual([undefined, undefined]);
+  const a = r.id(await r.ok(["limit", "add", "alpha", "--until", "2d"])), b = r.id(await r.ok(["limit", "propose", "beta"])), c = r.id(await r.ok(["limit", "propose", "--drop", a]));
+  const [limits, asks] = await view();
+  expect(limits).toEqual([{ id: a, repo: "app", root: repoAt(r.repo).root, text: "alpha", until: expect.stringContaining("2026-12-26T") }]);
+  expect(asks).toEqual({ [b]: { op: "add" }, [c]: { op: "drop", of: a } });
+  await r.say(c, "\u6279\u51c6", true); await r.say(b, "\u4e0d\u52a0");
+  expect(await view()).toEqual([undefined, undefined]);
+  await r.ok(["limit", "add", "gamma", "--until", "1h"]);
+  r.state.now = NOW + 2 * 3600e3;
+  expect(await view()).toEqual([undefined, undefined]);
+});
+test("a limit that starts with a dash is a text after --", async () => {
+  const r = rig();
+  await r.ok(["limit", "add", "--dir", r.repo, "--until", "1d", "--", "--no-sandbox is off limits"]);
+  expect(r.active()).toEqual(["--no-sandbox is off limits"]);
+});

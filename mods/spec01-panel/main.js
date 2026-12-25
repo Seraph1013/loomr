@@ -9,6 +9,8 @@ import { MONO } from "./kit/tokens.js";
 import { feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine, taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, bodyOf, eventLines, ACTION, JUDGED, postByline, deliverReply, terminalAlert, blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt, openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount, focusCommand } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
+import { LimitsBlock } from "./limits.js";
+import { SaidBlock } from "./said.js";
 import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
 import { tr, trn, live, forget, langNow, relabel } from "./core/i18n.js";
 import { held } from "./core/hold.js";
@@ -32,6 +34,7 @@ export default class Spec01Panel extends View {
     this.limits = []; this.limitAsks = {};
     this.expanded = new Set(); this.unfolded = new Set(); this.fullBodies = new Set(); this.reply = null; this.inputs = new Map(); this.picks = new Map(); this.sentPicks = new Map(); this.steps = new Map(); this.refusals = new Map();
     live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
+    this.limiter = new LimitsBlock(this); this.said = new SaidBlock(this);
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
     if (checking()) return;
     this.loadSnooze(cx);
@@ -58,7 +61,7 @@ export default class Spec01Panel extends View {
     this.watchOutlines(cx);
   }
 
-  async close(_cx) { forget(this, this.outliner); await this.outliner.close(); }
+  async close(_cx) { forget(this, this.outliner, this.limiter); await this.outliner.close(); }
 
   watchOutlines(cx) {
     if (this.outlinesWatched) return;
@@ -198,7 +201,7 @@ export default class Spec01Panel extends View {
     const mine = this.loading = Date.now();
     this.dirty = false;
     cx.spawn(async (cx) => {
-      try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
+      try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); this.said.sync(cx); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); cx.notify();
     });
@@ -228,7 +231,7 @@ export default class Spec01Panel extends View {
     if (this.expanded.has(threadId)) { this.expanded.delete(threadId); this.historyLimits.delete(threadId); cx.notify(); return; }
     this.expanded.add(threadId);
     if (!this.events.has(threadId) && !held(this.loadingThreads.get(threadId), Date.now())) this.loadThread(threadId, cx);
-    cx.notify();
+    this.said.sync(cx); cx.notify();
   }
   toggleUnfold(threadId, cx) {
     if (this.unfolded.has(threadId)) { this.unfolded.delete(threadId); this.expanded.delete(threadId); this.historyLimits.delete(threadId); }
@@ -245,7 +248,7 @@ export default class Spec01Panel extends View {
         if (r.code === 0) {
           const t = this.threads.find((x) => x.thread === threadId);
           this.events.set(threadId, { stamp: (t?.updated ?? "") + "|" + (t?.events ?? 0), events: JSON.parse(r.stdout).events });
-          this.dataRev++;
+          this.dataRev++; this.said.sync(cx);
         }
       } catch {}
       this.loadingThreads.delete(threadId); cx.notify();
@@ -491,7 +494,7 @@ export default class Spec01Panel extends View {
     const line = prefix ? (rawBody ? `${prefix} · ${rawBody}` : prefix) : rawBody, bodyKey = e ? `s:${t.thread}:${e.id}` : `s:${t.thread}`;
     const whole = eventLines(e), bodyEl = line ? this.bodyText("more-task-" + t.thread, bodyKey, line, undefined, whole && [prefix, whole].filter(Boolean).join(" · ")) : null, fold = e && this.fullBodies.has(bodyKey) ? foldHint(e) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, e?.evidence ? evidenceUrl(e.evidence) : null);
-    const confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread), Date.now());
+    const said = open ? this.said.render(t, events) : null, confirming = this.confirmWithdraw === t.thread, busyWithdraw = held(this.withdrawing.get(t.thread), Date.now());
     const flip = (cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx));
     return this.cardBox("task-" + t.thread)
       .child(D.cardHead(v_flex())
@@ -505,7 +508,7 @@ export default class Spec01Panel extends View {
         .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.mono(fold))))
       .when(Boolean(e?.evidence && !e.gate), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
-      .when(open, (el) => el.child(this.timeline(t, events, now)))
+      .when(open && Boolean(said), (el) => el.child(said)).when(open, (el) => el.child(this.timeline(t, events, now)))
       .child(h_flex().items_center().gap(SPACE.s1).w_full()
         .when(Boolean(terminal), (el) => el.child(this.badge("at-" + t.thread, terminal))).when(Boolean(past), (el) => el.child(this.pastTag(t, past)))
         .when(count > 0, (el) => el.child(this.quiet("th-" + t.thread, open ? tr("Hide · {0} events", count) : trn(count, "{0} event", "{0} events"), (cx) => this.toggleExpand(t.thread, cx))))
@@ -524,12 +527,12 @@ export default class Spec01Panel extends View {
       .when(offBlocked > 0, (el) => el.child(D.small(div(), t, t.blocked).child("+" + offBlocked))).child(this.icon(open ? "chevron-up" : "chevron-down"));
   }
   scopeDrawer(chips) {
-    const t = look();
+    const t = look(), entry = this.limiter.entry();
     return h_flex().id("scope-bar").flex_none().flex_wrap().items_center().px(SPACE.s2).pb(SPACE.s2).gap(SPACE.s1).children(chips.map((c) => {
       const on = this.repo === c.repo;
       return this.btn("scope-" + (c.repo ?? "all"), c.repo ? c.label : tr("All"), (cx) => this.pickScope(c.repo, cx), { small: true, kind: on ? "sec" : "ghost" })
         .when(c.blocked > 0, (el) => el.child(D.badge(div(), t).child(String(c.blocked))));
-    }));
+    })).when(Boolean(entry), (el) => el.child(entry));
   }
 
   groupHead(key, name, n) { return D.small(div().id("hdr-" + key).px(SPACE.s2).pt(SPACE.s3).pb(SPACE.s1).font_medium(), look()).child(`${name} ${n}`); }
@@ -574,7 +577,7 @@ export default class Spec01Panel extends View {
     }
     const query = this.search.value(), skey = `${this.repo}|${query}`;
     if (skey !== this.streamKey) { this.streamKey = skey; this.streamLimit = 25; this.showDormant = false; this.groupLimits.clear(); this.confirmWithdraw = null; }
-    const groups = this.groupsFor(threads, now, query), searching = Boolean(query.trim());
+    const groups = this.groupsFor(threads, now, query), searching = Boolean(query.trim()), limits = searching ? null : this.limiter.render(now);
     const names = { needsYou: tr("Inbox"), live: tr("Live"), failed: tr("Failed or stopped"), unverified: tr("Unverified"), verified: tr("Verified"), snoozed: tr("Snoozed") }, sections = [];
     const add = (k, opts) => { const el = this.deliverableSection(k, names[k], groups[k], now, opts); if (el) sections.push(el); return Boolean(el); };
     if (searching) for (const k of Object.keys(names)) add(k, { searching: true });
@@ -585,7 +588,7 @@ export default class Spec01Panel extends View {
     return v_flex().flex_1().min_h(0)
       .child(h_flex().flex_none().px(SPACE.s2).pb(SPACE.s1).child(D.field(h_flex().id("thread-search").flex_1(), t).pr(SPACE.s1 - NUDGE.hair).child(this.icon("search")).child(D.typing(Input.new(this.search), t))
         .when(Boolean(query), (el) => el.child(this.key("search-clear", "close", tr("Clear"), (cx) => { this.search.set_value(""); cx.notify(); }, { small: true })))))
-      .child(list("stream-list").when(sections.length === 0, (el) => el.child(this.empty(searching ? tr("No matching threads") : tr("No threads yet")))).children(sections));
+      .child(list("stream-list").when(Boolean(limits), (el) => el.child(limits)).when(sections.length === 0, (el) => el.child(this.empty(searching ? tr("No matching threads") : tr("No threads yet")))).children(sections));
   }
 
   notice(notice) {

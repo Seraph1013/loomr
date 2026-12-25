@@ -29,6 +29,12 @@ export function repoAt(dir) {
   return { root: pathKey(common), dir: home, name: basename(home).replace(/\.git$/, "") };
 }
 
+export function deskLimits(feed, threads, now) {
+  const all = foldLimits(feed.limitEvents()), limits = all.filter((l) => l.state === "in_force" && !over(l, now)).map(({ id, repo, root, text, until }) => ({ id, repo, root, text, until }));
+  const asks = all.length ? threads.map((t) => [t.thread, t.blocked_event_id && feed.event(t.blocked_event_id)?.limit]).filter(([, l]) => l).map(([id, l]) => [id, { op: l.op, ...(l.of ? { of: l.of } : {}) }]) : [];
+  return { ...(limits.length ? { limits } : {}), ...(asks.length ? { limit_asks: Object.fromEntries(asks) } : {}) };
+}
+
 const none = { root: null, active: [], asked: [], ended: [] };
 export function limitsFor(file, dir, now = Date.now()) {
   const repo = repoAt(dir);
