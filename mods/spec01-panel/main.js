@@ -1,3 +1,4 @@
+import { CLEAR, CONTROL, DARK, LIGHT, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
 import { div, v_flex, h_flex, skin, custom, passOn, winHost, agentStates, legible } from "./ui.js";
@@ -24,9 +25,7 @@ const receiptNow = (ok, text) => receiptOf(ok, text, Date.now());
 
 const TICK_MS = 1000, REFRESH_MS = 5000, QUIET_MS = 10_000, OWN_TOUCH_MS = 700, ROW_CHARS = 280, GROUP_STEP = 25;
 const BAR_H = 56;
-const TERM_ALERT = "#e5484d";
-const LIVE_GREEN = "#16865a", LIVE_GREEN_DARK = "#3fb37f";
-const liveGreen = () => INK.live ?? (parseInt(INK.foreground.slice(3, 5), 16) > 127 ? LIVE_GREEN_DARK : LIVE_GREEN);
+const liveGreen = () => INK.live ?? (parseInt(INK.foreground.slice(3, 5), 16) > 127 ? DARK.done : LIGHT.done);
 const subtleRule = () => alpha(INK.hair, "70");
 const tinted = () => INK.blocked !== INK.foreground;
 const stop = (fn) => (_e, cx) => { cx.stop_propagation(); fn(cx); };
@@ -89,7 +88,7 @@ export default class Spec01Panel extends View {
   bin() { return feedBin(home()); }
   toast(ok, text) { this.receipt = receiptNow(ok, text); }
   workspaceRepo() { return defaultScope(spaces().find((s) => s.active), this.threads); }
-  toneColor(tone) { return tone === "working" ? liveGreen() : tone === "blocked" ? (INK.alert ?? TERM_ALERT) : tone === "unverified" ? INK.unverified : INK.dim; }
+  toneColor(tone) { return tone === "working" ? liveGreen() : tone === "blocked" ? (INK.alert ?? DARK.blocked) : tone === "unverified" ? INK.unverified : INK.dim; }
   openThread(threadId, cx) {
     const t = this.threads.find((x) => x.thread === threadId);
     if (!t) return;
@@ -290,14 +289,14 @@ export default class Spec01Panel extends View {
   badge(id, terminal) {
     const click = stop((cx) => this.focus(terminal, cx));
     return INK.clean
-      ? div().id(id).flex_none().max_w(130).truncate().px(6).py(2).mr(-4).rounded(7).cursor_pointer().text_color(INK.dim).text_size(11).font_family(MONO).child("@" + terminal).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(click)
+      ? div().id(id).flex_none().max_w(130).truncate().px(6).py(2).mr(-SPACE.s1).rounded(7).cursor_pointer().text_color(INK.dim).text_size(11).font_family(MONO).child("@" + terminal).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(click)
       : div().id(id).flex_none().h(16).px(5).flex().items_center().rounded(3).cursor_pointer().bg(INK.solid).text_color(INK.solidForeground).text_size(10.5).font_family(MONO).child(terminal).hover((s) => s.bg(INK.solidHover)).on_click(click);
   }
 
   cleanBodyText(id, key, raw, color = INK.muted, size = 12.5) {
     const open = this.fullBodies.has(key), s = summaryOf(raw, SUMMARY_CHARS), text = open ? s.full : s.text;
     if (!text) return null;
-    return v_flex().gap(4).w_full()
+    return v_flex().gap(SPACE.s1).w_full()
       .child(div().w_full().whitespace_normal().text_size(size).line_height("21px").text_color(color).child(text))
       .when(s.clipped, (el) => el.child(div().id(id).self_start().px(6).py(2).ml(-6).rounded(7).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((st) => st.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.toggleSet(this.fullBodies, key, cx))).child(open ? tr("Show less") : tr("Show more"))));
   }
@@ -317,12 +316,12 @@ export default class Spec01Panel extends View {
     });
   }
   closeKey() {
-    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(14).text_color(INK.muted).tooltip(tr("Close the panel")).hover((s) => s.bg(INK.hover).text_color(INK.foreground))
+    return flexCenter().id("panel-close").size(28).rounded(14).cursor_pointer().text_size(TYPE.title.size).text_color(INK.muted).tooltip(tr("Close the panel")).hover((s) => s.bg(INK.hover).text_color(INK.foreground))
       .on_click(() => { setShared("loomr.panel.peek", null); closeOverlay(props().overlay); }).child("×");
   }
   cleanTab(id, label, count = 0, alert = false) {
     const on = this.tab === id, cColor = alert && tinted() ? INK.blocked : on ? INK.muted : INK.dim;
-    return h_flex().id("ptab-" + id).h(28).px(10).flex_none().gap(4).items_center().rounded(14).cursor_pointer().text_size(12.5).text_color(on ? INK.foreground : INK.muted)
+    return h_flex().id("ptab-" + id).h(28).px(10).flex_none().gap(SPACE.s1).items_center().rounded(14).cursor_pointer().text_size(12.5).text_color(on ? INK.foreground : INK.muted)
       .when(on, (el) => el.bg(INK.well).font_semibold()).when(!on, (el) => el.hover((s) => s.bg(INK.hover).text_color(INK.foreground)))
       .on_click((_e, cx) => { this.tab = id; cx.notify(); }).child(label).when(count > 0, (el) => el.child(txt(String(count), 11.5, cColor).font_medium()));
   }
@@ -351,14 +350,14 @@ export default class Spec01Panel extends View {
       .items_start().w_full().cursor_pointer().on_click((_e, cx) => this.pick(t, c.label, cx)).child(this.radio(on));
     if (!INK.clean) return group.gap(6).children(list.map((c, i) => {
       const on = c.label === picked;
-      return option(c, i, on).gap(8).min_h(28).px(10).py(5).rounded(4).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
+      return option(c, i, on).gap(SPACE.s2).min_h(28).px(10).py(5).rounded(RADIUS.s).bg(on ? INK.hover : INK.well).border(1).border_color(on ? INK.foreground : INK.edge).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("18px").font_medium().text_color(INK.foreground).child(choiceSays(c.label)))
         .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 10.5, INK.muted)));
     }));
     const fill = softFill(), needHair = INK.surfaceSubtle === INK.chrome;
-    return group.gap(8).children(list.map((c, i) => {
+    return group.gap(SPACE.s2).children(list.map((c, i) => {
       const on = c.label === picked;
-      return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(12)
+      return option(c, i, on).gap(10).min_h(38).px(14).py(10).rounded(RADIUS.l)
         .bg(on ? INK.well : fill).when(needHair, (el) => el.border(1).border_color(subtleRule())).hover((s) => s.bg(INK.hover))
         .child(div().flex_1().min_w(0).whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.foreground).child(choiceSays(c.label)))
         .when(c.recommended, (el) => el.child(txt(tr("Recommended"), 11.5, INK.dim).line_height("19px")));
@@ -368,17 +367,17 @@ export default class Spec01Panel extends View {
   confirmKey(t) {
     const sent = this.sentPick(t), ready = !sent && this.pickedOf(t) != null, clean = INK.clean;
     return h_flex().w_full().justify_end().child(flexCenter().id("confirm-" + t.thread).role("button").accessibility_label(tr("Confirm"))
-      .h(clean ? 30 : 26).px(clean ? 16 : 12).rounded(clean ? 15 : 4).text_size(12.5).font_medium()
+      .h(clean ? 30 : 26).px(clean ? SPACE.s4 : SPACE.s3).rounded(clean ? 15 : RADIUS.s).text_size(12.5).font_medium()
       .when(ready, (el) => el.cursor_pointer().bg(clean ? INK.foreground : INK.solid).text_color(clean ? INK.chrome : INK.solidForeground).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.confirmPick(t, cx)))
       .when(!ready, (el) => el.bg(clean ? softFill() : INK.well).text_color(INK.dim)).child(sent ? tr("Answer sent. Waiting for the agent.") : tr("Confirm")));
   }
 
   cleanReplyBox(sendId, threadId, input) {
     const has = Boolean(input.value().trim());
-    return h_flex().gap(8).items_center().w_full().min_h(38).pl(14).pr(5).py(4).rounded(14).bg(softFill()).on_click(stopOnly)
+    return h_flex().gap(SPACE.s2).items_center().w_full().min_h(38).pl(14).pr(5).py(SPACE.s1).rounded(14).bg(softFill()).on_click(stopOnly)
       .when(INK.surfaceSubtle === INK.chrome, (el) => el.border(1).border_color(subtleRule()))
-      .child(Input.new(input).flex_1().h(28).bg("#00000000").border_0().text_color(INK.foreground).text_size(12.5))
-      .child(div().id(sendId).flex_none().h(28).px(12).flex().items_center().rounded(10).text_size(12)
+      .child(Input.new(input).flex_1().h(28).bg(CLEAR).border_0().text_color(INK.foreground).text_size(12.5))
+      .child(div().id(sendId).flex_none().h(28).px(SPACE.s3).flex().items_center().rounded(10).text_size(TYPE.meta.size)
         .when(has, (el) => el.cursor_pointer().bg(INK.accent).text_color(INK.accentForeground).font_medium().hover((s) => s.opacity(0.88)))
         .when(!has, (el) => el.bg(INK.chrome).text_color(INK.dim)).on_click(stop((cx) => { if (has) this.send(threadId, cx); })).child(tr("Send")));
   }
@@ -387,7 +386,7 @@ export default class Spec01Panel extends View {
     const clean = INK.clean, input = this.inputs.get(t.thread), choices = choicesOf(t);
     const reason = clean && t.blocked_reason ? this.cleanBodyText("more-" + t.thread, "p:" + t.thread, t.blocked_reason, INK.muted, 12.5) : null;
     const footer = clean
-      ? h_flex().items_center().gap(4).w_full()
+      ? h_flex().items_center().gap(SPACE.s1).w_full()
           .child(h_flex().flex_1().min_w(0).items_center().gap(2).ml(-7)
             .when(this.on("引用"), (q) => q.child(this.action("cite-p-" + t.thread, this.word("引用", tr("Quote")), (cx) => this.citeThread(t, cx), INK.dim, true))))
           .child(h_flex().flex_none().items_center().gap(2).mr(-7)
@@ -399,17 +398,17 @@ export default class Spec01Panel extends View {
           .when(this.on("稍后 1 天"), (q) => q.child(this.action("snz1-" + t.thread, this.word("稍后 1 天", tr("Snooze 1 day")), (cx) => this.snoozeThread(t, SNOOZE_1D_MS, "1d", cx))))
           .when(this.on("稍后 3 天"), (q) => q.child(this.action("snz3-" + t.thread, this.word("稍后 3 天", tr("Snooze 3 days")), (cx) => this.snoozeThread(t, SNOOZE_3D_MS, "3d", cx))));
     const base = clean
-      ? v_flex().id("pending-" + t.thread).gap(12).w_full().px(18).pt(first ? 6 : 20).pb(20)
+      ? v_flex().id("pending-" + t.thread).gap(SPACE.s3).w_full().px(18).pt(first ? 6 : 20).pb(20)
         .child(v_flex().gap(5).w_full()
-          .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? tr("(untitled)")))
+          .child(div().w_full().whitespace_normal().text_size(TYPE.title.size).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? tr("(untitled)")))
           .child(h_flex().items_center().gap(6).w_full().child(txt(tr(blockedTag(t.blocked_kind)), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(txt(age(t.updated, now))).when(this.repo === null, (el) => el.child(txt("· " + t.repo))).child(div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal)))))
         .when(Boolean(reason), (el) => el.child(reason))
-      : v_flex().id("pending-" + t.thread).gap(8).w_full().px(14).py(12).border_b(1).border_color(INK.hair)
-        .child(h_flex().items_center().gap(8).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? tr("(untitled)"))).child(this.meta(age(t.updated, now))))
+      : v_flex().id("pending-" + t.thread).gap(SPACE.s2).w_full().px(14).py(SPACE.s3).border_b(1).border_color(INK.hair)
+        .child(h_flex().items_center().gap(SPACE.s2).w_full().child(hwLed("blocked")).child(this.meta(t.thread, INK.muted)).child(div().flex_1().min_w(0).truncate().text_size(TYPE.ui.size).font_semibold().child(t.title ?? tr("(untitled)"))).child(this.meta(age(t.updated, now))))
         .child(h_flex().items_center().gap(6).w_full().child(this.meta(tr(blockedTag(t.blocked_kind)), INK.blocked)).child(this.meta("#" + t.repo)).child(t.worker ? div().flex_1().min_w(0).truncate().text_size(10).font_family(MONO).text_color(INK.dim).child(t.worker) : div().flex_1()).when(Boolean(t.terminal), (el) => el.child(this.badge("pb-" + t.thread, t.terminal))))
-        .child(div().w_full().whitespace_normal().text_size(13).line_height("20px").text_color(INK.foreground).child(t.blocked_reason ?? ""));
+        .child(div().w_full().whitespace_normal().text_size(TYPE.ui.size).line_height(TYPE.ui.line).text_color(INK.foreground).child(t.blocked_reason ?? ""));
     return base.when(choices.length > 0, (el) => el.child(this.choices(t, choices)).child(this.confirmKey(t)))
-      .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(8).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(8)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
+      .when(Boolean(input), (el) => el.child(clean ? this.cleanReplyBox("send-" + t.thread, t.thread, input) : h_flex().gap(SPACE.s2).items_center().w_full().pt(2).child(hwGroove(Input.new(input).h(26).px(SPACE.s2)).flex_1()).child(hwKey("SEND ↵", { lit: true }).id("send-" + t.thread).cursor_pointer().on_click((_e, cx) => this.send(t.thread, cx)))))
       .child(footer);
   }
 
@@ -417,16 +416,16 @@ export default class Spec01Panel extends View {
   unsent(threads) { return unsentOf(threads, this.desk).filter((x) => !this.repo || x.repo === this.repo); }
   unsentCard(x, first) {
     const id = "unsent-" + x.thread;
-    return v_flex().id(id).gap(6).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
-      .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(tr("Your answer is saved, but has not reached the Lead yet")))
+    return v_flex().id(id).gap(6).w_full().px(18).pt(first ? 6 : SPACE.s4).pb(SPACE.s4).border_b(1).border_color(subtleRule())
+      .child(div().w_full().whitespace_normal().text_size(TYPE.title.size).line_height("21px").font_semibold().text_color(INK.foreground).child(tr("Your answer is saved, but has not reached the Lead yet")))
       .child(div().w_full().truncate().text_size(11.5).text_color(INK.dim).child(x.title))
       .child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(unsentWhy(x.why)))
-      .when(Boolean(x.to) && x.why !== "no-lead", (el) => el.child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(28).px(12).rounded(14).cursor_pointer().text_size(12).bg(softFill()).text_color(INK.foreground).on_click((_e, cx) => this.focus(x.to, cx)).child(tr("Open terminal")))));
+      .when(Boolean(x.to) && x.why !== "no-lead", (el) => el.child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(28).px(SPACE.s3).rounded(14).cursor_pointer().text_size(TYPE.meta.size).bg(softFill()).text_color(INK.foreground).on_click((_e, cx) => this.focus(x.to, cx)).child(tr("Open terminal")))));
   }
   stuckCard(x, first) {
     const id = "stuck-" + x.terminal;
-    return v_flex().id(id).gap(8).w_full().px(18).pt(first ? 6 : 16).pb(16).border_b(1).border_color(subtleRule())
-      .child(div().w_full().whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(tr(GATE_TITLE[x.kind], x.agent ?? "@" + x.terminal)))
+    return v_flex().id(id).gap(SPACE.s2).w_full().px(18).pt(first ? 6 : SPACE.s4).pb(SPACE.s4).border_b(1).border_color(subtleRule())
+      .child(div().w_full().whitespace_normal().text_size(TYPE.title.size).line_height("21px").font_semibold().text_color(INK.foreground).child(tr(GATE_TITLE[x.kind], x.agent ?? "@" + x.terminal)))
       .child(h_flex().items_center().gap(6).w_full().child(txt(tr(GATE_SHORT[x.kind]), 11.5, tinted() ? INK.blocked : INK.muted).font_medium()).child(dot()).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.dim).child(x.name ?? "@" + x.terminal)))
       .child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(tr(GATE_SAY[x.kind])))
       .child(h_flex().w_full().justify_end().child(flexCenter().id(id + "-open").h(30).px(14).rounded(15).cursor_pointer().text_size(12.5).font_medium().bg(INK.foreground).text_color(INK.chrome).hover((s) => s.opacity(0.88)).on_click((_e, cx) => this.focus(x.terminal, cx)).child(tr("Open terminal"))));
@@ -438,14 +437,14 @@ export default class Spec01Panel extends View {
       return h_flex().id(idPrefix + "-url").items_center().gap(5).w_full().cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.openArtifact(url, cx)))
         .child(txt("↗", 10.5, INK.accent)).child(div().flex_1().min_w(0).truncate().text_size(10.5).font_family(MONO).text_color(INK.accent).child(shown));
     }
-    return h_flex().id(idPrefix + "-pin").items_center().gap(6).w_full().min_h(28).pl(10).pr(5).py(4).rounded(9).bg(softFill())
+    return h_flex().id(idPrefix + "-pin").items_center().gap(6).w_full().min_h(28).pl(10).pr(5).py(SPACE.s1).rounded(9).bg(softFill())
       .child(h_flex().id(idPrefix + "-open").flex_1().min_w(0).items_center().gap(5).cursor_pointer().text_color(tinted() ? INK.accent : INK.foreground).hover((s) => s.opacity(0.75)).on_click(stop((cx) => this.openArtifact(url, cx))).child(txt("↗", 10.5)).child(div().flex_1().min_w(0).truncate().text_size(11.5).child(shown)));
   }
 
   artifactLinks(artifacts, idPrefix, skipUrl = null) {
     const list = (artifacts ?? []).filter((a) => a?.url && a.url !== skipUrl).slice(0, 2);
     if (!list.length) return null;
-    return v_flex().gap(4).w_full().children(list.map((a, i) => this.linkPill(`${idPrefix}-${i}`, a.url, a.label)));
+    return v_flex().gap(SPACE.s1).w_full().children(list.map((a, i) => this.linkPill(`${idPrefix}-${i}`, a.url, a.label)));
   }
 
   evidenceBar(ev, idPrefix = "ev") {
@@ -458,7 +457,7 @@ export default class Spec01Panel extends View {
     const ok = ev.exit === 0 || ev.exit == null, fill = softFill();
     const mainText = [ev.summary ? calmText(ev.summary) : null, ev.cmd ? "$ " + calmText(ev.cmd) : null].filter(Boolean).join(" · ");
     const meta = [!ok && ev.exit != null ? tr("exit {0}", ev.exit) : null, ev.head ? ev.head.slice(0, 7) : null].filter(Boolean).join(" · ");
-    return v_flex().gap(4).w_full()
+    return v_flex().gap(SPACE.s1).w_full()
       .when(Boolean(mainText || meta), (el) => el.child(h_flex().w_full().px(10).py(6).gap(6).items_center().rounded(10).bg(fill)
         .child(txt(ok ? "✓" : "✗", 11.5, ok ? (tinted() ? INK.working : INK.muted) : INK.blocked).font_medium())
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(INK.muted).child(mainText || tr("Verified")))
@@ -467,7 +466,7 @@ export default class Spec01Panel extends View {
   }
 
   statusBadge(t, custom = null) {
-    const hot = INK.alert ?? TERM_ALERT;
+    const hot = INK.alert ?? DARK.blocked;
     const { tone, terminal, ...said } = custom ?? taskStatus(t), label = tr(said.label), fill = softFill();
     if (terminal || (tone === "blocked" && !isPendingNow(t))) {
       const tip = terminal ? terminalAlert(t) : label;
@@ -489,20 +488,20 @@ export default class Spec01Panel extends View {
 
   timeline(t, events, now) {
     const clean = INK.clean;
-    if (!events.length && held(this.loadingThreads.get(t.thread), Date.now())) return div().mt(6).pl(12).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
+    if (!events.length && held(this.loadingThreads.get(t.thread), Date.now())) return div().mt(6).pl(SPACE.s3).text_size(11.5).text_color(INK.dim).on_click(stopOnly).child(tr("Loading history…"));
     const { items, rest } = historySlice(events, this.historyLimitOf(t.thread));
     const needs = t.needs.length ? tr("needs {0}", t.needs.map((n) => n + (t.needs_open.includes(n) ? "✗" : "✓")).join(",")) : null, header = [t.status, needs].filter(Boolean).join(" · ");
-    return v_flex().gap(clean ? 10 : 8).w_full().mt(clean ? 8 : 4).pl(12).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
+    return v_flex().gap(clean ? 10 : SPACE.s2).w_full().mt(clean ? SPACE.s2 : SPACE.s1).pl(SPACE.s3).border_l(1).border_color(clean ? subtleRule() : INK.hair).on_click(stopOnly).when(Boolean(header), (el) => el.child(this.meta(header)))
       .children(items.map((e) => {
         const tone = e.kind === "blocked" ? (tinted() ? INK.blocked : INK.foreground) : e.role === "human" && tinted() ? INK.working : INK.muted;
         const raw = eventBodyText(e), text = raw ? clip(clean ? calmText(raw) : raw, ROW_CHARS) : "", fold = foldHint(e);
-        return v_flex().gap(clean ? 4 : 2).w_full()
+        return v_flex().gap(clean ? SPACE.s1 : 2).w_full()
           .child(clean ? h_flex().items_center().gap(5).w_full().child(txt(postByline(e), 11, INK.muted).font_medium()).child(dot(11)).child(txt(tr(ACTION[e.kind] ?? e.kind), 11, e.kind === "blocked" ? tone : INK.dim)).child(dot(11)).child(txt(age(e.ts, now), 11))
             : h_flex().items_center().gap(6).w_full().child(txt(tr(ROLE_NAME[e.role] ?? e.role), 11, tone).font_medium()).child(txt(tr(ACTION[e.kind] ?? e.kind), 11, tone)).child(div().flex_1()).child(this.meta(age(e.ts, now))))
-          .when(Boolean(text), (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height(clean ? "19px" : "18px").when(clean, (x) => x.text_color(INK.foreground)).child(text)))
+          .when(Boolean(text), (el) => el.child(div().w_full().whitespace_normal().text_size(TYPE.meta.size).line_height(clean ? "19px" : "18px").when(clean, (x) => x.text_color(INK.foreground)).child(text)))
           .when(Boolean(fold), (el) => el.child(this.meta(fold))).when(Boolean(e.evidence), (el) => el.child(this.evidenceBar(e.evidence, `tl-${t.thread}-${e.id}`)));
       }))
-      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(tr("Older ({0} more)", rest))));
+      .when(rest > 0, (el) => el.child(flexCenter().id("hist-more-" + t.thread).self_start().h(26).px(10).rounded(RADIUS.m).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click(stop((cx) => this.moreHistory(t.thread, cx))).child(tr("Older ({0} more)", rest))));
   }
 
   action(id, label, onClick, color = INK.dim, pill = false) {
@@ -513,7 +512,7 @@ export default class Spec01Panel extends View {
 
   pastTag(t, past) { return div().id("past-" + t.thread).min_w(0).truncate().text_size(11.5).text_color(INK.dim).tooltip(tr("Terminal no longer live")).child(past); }
   collapseKey(t) {
-    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label(tr("Collapse")).size(20).rounded(INK.clean ? 10 : 4).cursor_pointer().text_size(11).text_color(INK.dim)
+    return flexCenter().id("collapse-" + t.thread).role("button").accessibility_label(tr("Collapse")).size(20).rounded(INK.clean ? 10 : RADIUS.s).cursor_pointer().text_size(11).text_color(INK.dim)
       .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(tr("Collapse")).on_click(stop((cx) => this.toggleUnfold(t.thread, cx))).child("▴");
   }
 
@@ -526,10 +525,10 @@ export default class Spec01Panel extends View {
 
   foldedRow(c, now, first = false, group = null) {
     const t = c.thread, r = compactRow(c, group, now), click = (_e, cx) => this.toggleUnfold(t.thread, cx);
-    if (!INK.clean) return h_flex().id("row-" + t.thread).w_full().h(30).px(14).gap(8).items_center().border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(click)
+    if (!INK.clean) return h_flex().id("row-" + t.thread).w_full().h(30).px(14).gap(SPACE.s2).items_center().border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(click)
       .child(r.mark ? div().id("rowmark-" + t.thread).flex_none().text_size(11).text_color(INK.dim).tooltip(tr(r.label)).child(r.mark) : hwLed(r.tone, r.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(12.5).child(r.title)).child(this.meta(r.time));
-    return h_flex().id("row-" + t.thread).w_full().h(36).px(18).mt(first ? 2 : 0).gap(8).items_center().cursor_pointer().hover((s) => s.bg(alpha(INK.hover, "55"))).on_click(click)
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(INK.foreground).child(r.title))
+    return h_flex().id("row-" + t.thread).w_full().h(36).px(18).mt(first ? 2 : 0).gap(SPACE.s2).items_center().cursor_pointer().hover((s) => s.bg(alpha(INK.hover, "55"))).on_click(click)
+      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.ui.size).text_color(INK.foreground).child(r.title))
       .child(h_flex().flex_none().items_center().gap(6)
         .when(c.unconfined, (el) => el.child(this.bareTag(t)))
         .child(r.mark
@@ -562,24 +561,24 @@ export default class Spec01Panel extends View {
           .child(this.action("wd-no-" + t.thread, tr("Cancel"), (cx) => this.cancelWithdraw(cx), INK.dim, true)))
         .when(!confirming, (x) => x.child(this.action("wd-" + t.thread, busyWithdraw ? tr("Withdrawing…") : this.word("撤回", tr("Withdraw")), (cx) => this.withdrawThread(t, cx), INK.dim, true))))
       .when(isSnoozed, (el) => el.child(this.action("unsnz-" + t.thread, tr("Unsnooze"), (cx) => this.unsnoozeThread(t, cx), tinted() ? INK.accent : INK.foreground, true)));
-    return v_flex().id("task-" + t.thread).w_full().px(18).pt(first ? 8 : 16).pb(16).gap(8).cursor_pointer()
+    return v_flex().id("task-" + t.thread).w_full().px(18).pt(first ? SPACE.s2 : SPACE.s4).pb(SPACE.s4).gap(SPACE.s2).cursor_pointer()
       .hover((s) => s.bg(alpha(INK.hover, "55"))).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
-      .child(h_flex().items_start().gap(8).w_full()
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(14).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
+      .child(h_flex().items_start().gap(SPACE.s2).w_full()
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(TYPE.title.size).line_height("21px").font_semibold().text_color(INK.foreground).child(t.title ?? t.thread))
         .child(h_flex().flex_none().items_center().gap(6).mt(1).when(c.unconfined, (el) => el.child(this.bareTag(t))).child(this.statusBadge(t, badgeOverride)).child(txt(age(t.updated, now), 11.5, INK.dim)).when(compact, (el) => el.child(this.collapseKey(t)))))
-      .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(8).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
+      .when(Boolean(matchedHistory && e), (el) => el.child(h_flex().items_center().gap(6).self_start().px(SPACE.s2).py(2).rounded(7).bg(tinted() ? alpha(INK.accent, "16") : INK.well)
         .child(txt(tr("Matched history · {0}", age(e.ts, now)), 10.5, tinted() ? INK.accent : INK.foreground).font_medium())))
       .when(Boolean(this.troubleLine(c)), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(tinted() ? INK.blocked : INK.foreground).child(this.troubleLine(c))))
-      .when(c.basis === "own", (el) => el.child(div().w_full().whitespace_normal().text_size(12).line_height("18px").text_color(INK.muted).child(tr(this.basisTip(c)))))
+      .when(c.basis === "own", (el) => el.child(div().w_full().whitespace_normal().text_size(TYPE.meta.size).line_height("18px").text_color(INK.muted).child(tr(this.basisTip(c)))))
       .when(Boolean(bodyEl), (el) => el.child(bodyEl)).when(Boolean(fold), (el) => el.child(this.meta(fold)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
-      .child(h_flex().items_center().gap(4).w_full().pt(1)
+      .child(h_flex().items_center().gap(SPACE.s1).w_full().pt(1)
         .child(h_flex().flex_1().min_w(0).items_center().gap(2).when(Boolean(terminal || past || count > 0), (el) => el.ml(-7))
           .when(Boolean(terminal), (el) => el.child(this.action("at-" + t.thread, "@" + terminal, (cx) => this.focus(terminal, cx), INK.dim, true)))
           .when(Boolean(past), (el) => el.child(this.pastTag(t, past).px(7)))
           .when(count > 0, (el) => el.child(this.action("th-" + t.thread, open ? tr("Hide · {0} events", count) : trn(count, "{0} event", "{0} events"), (cx) => this.toggleExpand(t.thread, cx), open ? INK.foreground : INK.dim, true)))
-          .when(this.repo === null, (el) => el.child(div().min_w(0).truncate().px(4).text_size(11).text_color(INK.dim).child(t.repo))))
+          .when(this.repo === null, (el) => el.child(div().min_w(0).truncate().px(SPACE.s1).text_size(11).text_color(INK.dim).child(t.repo))))
         .child(rightActions))
       .when(open, (el) => el.child(this.timeline(t, events, now)));
   }
@@ -598,8 +597,8 @@ export default class Spec01Panel extends View {
     const evUrl = e?.evidence ? evidenceUrl(e.evidence) : null;
     const extraLinks = this.artifactLinks(c.artifacts, "art-" + t.thread, evUrl);
     const confirming = this.confirmWithdraw === t.thread;
-    return v_flex().id("task-" + t.thread).gap(6).w_full().px(14).pt(12).pb(10).border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
-      .child(h_flex().items_center().gap(8).w_full().child(hwLed(badgeOverride.terminal ? (INK.alert ?? TERM_ALERT) : badgeOverride.tone, badgeOverride.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))).when(compact, (el) => el.child(this.collapseKey(t))))
+    return v_flex().id("task-" + t.thread).gap(6).w_full().px(14).pt(SPACE.s3).pb(10).border_b(1).border_color(INK.hair).cursor_pointer().hover((s) => s.bg(INK.hover)).on_click((_e, cx) => (compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)))
+      .child(h_flex().items_center().gap(SPACE.s2).w_full().child(hwLed(badgeOverride.terminal ? (INK.alert ?? DARK.blocked) : badgeOverride.tone, badgeOverride.tone !== "offline")).child(div().flex_1().min_w(0).truncate().text_size(TYPE.ui.size).font_semibold().child(t.title ?? t.thread)).child(this.statusBadge(t, badgeOverride)).child(this.meta(age(t.updated, now))).when(compact, (el) => el.child(this.collapseKey(t))))
       .when(Boolean(line), (el) => el.child(div().w_full().whitespace_normal().text_size(12.5).line_height("19px").text_color(INK.muted).child(line)))
       .when(Boolean(e?.evidence), (el) => el.child(this.evidenceBar(e.evidence, "task-" + t.thread)))
       .when(Boolean(extraLinks), (el) => el.child(extraLinks))
@@ -617,14 +616,14 @@ export default class Spec01Panel extends View {
 
   empty(text) {
     const l = this.loaded ? text : tr("Loading…");
-    return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(24).text_size(12).font_family(MONO).text_color(INK.dim).child(l);
+    return INK.clean ? div().w_full().pt(40).flex().justify_center().text_size(12.5).text_color(INK.dim).child(l) : div().pt(SPACE.s6).text_size(TYPE.meta.size).font_family(MONO).text_color(INK.dim).child(l);
   }
 
   scopeControl() {
     const now = Date.now(), open = this.scopeOpen, offBlocked = offScopeBlocked(this.threads.filter((t) => !(this.snoozed[t.thread] > now)), this.repo);
-    return h_flex().id("scope-toggle").flex_none().h(28).px(8).mr(-4).gap(4).items_center().rounded(14).cursor_pointer().text_color(open ? INK.foreground : INK.muted)
+    return h_flex().id("scope-toggle").flex_none().h(28).px(SPACE.s2).mr(-SPACE.s1).gap(SPACE.s1).items_center().rounded(14).cursor_pointer().text_color(open ? INK.foreground : INK.muted)
       .hover((s) => s.bg(INK.hover).text_color(INK.foreground)).tooltip(open ? tr("Close project list") : tr("Pick a project")).on_click((_e, cx) => this.toggleScope(cx))
-      .child(div().max_w(92).truncate().text_size(12).child(this.repo ?? tr("All")))
+      .child(div().max_w(92).truncate().text_size(TYPE.meta.size).child(this.repo ?? tr("All")))
       .when(offBlocked > 0, (el) => el.child(txt("+" + offBlocked, 10.5, tinted() ? INK.blocked : INK.dim).font_medium()))
       .child(txt(open ? "▴" : "▾", 10, open ? INK.foreground : INK.dim));
   }
@@ -632,15 +631,15 @@ export default class Spec01Panel extends View {
   scopeDrawer(chips) {
     const clean = INK.clean, fill = softFill();
     return h_flex().id("scope-bar").flex_none().flex_wrap().items_center()
-      .when(clean, (el) => el.px(18).pt(0).pb(10).gap(6).bg(INK.chrome)).when(!clean, (el) => el.px(12).py(8).gap(2))
+      .when(clean, (el) => el.px(18).pt(0).pb(10).gap(6).bg(INK.chrome)).when(!clean, (el) => el.px(SPACE.s3).py(SPACE.s2).gap(2))
       .children(chips.map((c) => {
         const on = this.repo === c.repo;
-        return h_flex().id("scope-" + (c.repo ?? "all")).flex_none().h(24).px(clean ? 10 : 9).gap(5).items_center().rounded(clean ? 12 : 5).cursor_pointer()
-          .bg(on ? INK.well : clean ? fill : "#00000000").when(!clean, (el) => el.border(1).border_color(on ? INK.edge : "#00000000"))
+        return h_flex().id("scope-" + (c.repo ?? "all")).flex_none().h(CONTROL.s).px(clean ? 10 : 9).gap(5).items_center().rounded(clean ? RADIUS.l : 5).cursor_pointer()
+          .bg(on ? INK.well : clean ? fill : CLEAR).when(!clean, (el) => el.border(1).border_color(on ? INK.edge : CLEAR))
           .text_color(on ? INK.foreground : INK.muted).when(!on, (el) => el.hover((s) => s.bg(INK.hover).text_color(INK.foreground)))
           .on_click((_e, cx) => this.pickScope(c.repo, cx))
           .child(div().text_size(11.5).when(on, (el) => el.font_medium()).child(c.repo ? c.label : tr("All")))
-          .when(c.blocked > 0, (el) => el.child(clean ? txt(String(c.blocked), 10.5, tinted() ? INK.blocked : INK.dim) : flexCenter().h(15).min_w(15).px(4).rounded_full().bg(INK.blocked).text_size(9.5).font_semibold().text_color("#ffffff").child(String(c.blocked))));
+          .when(c.blocked > 0, (el) => el.child(clean ? txt(String(c.blocked), 10.5, tinted() ? INK.blocked : INK.dim) : flexCenter().h(15).min_w(15).px(SPACE.s1).rounded_full().bg(INK.blocked).text_size(9.5).font_semibold().text_color("#ffffff").child(String(c.blocked))));
       }));
   }
 
@@ -659,19 +658,19 @@ export default class Spec01Panel extends View {
       return v_flex().id("grp-" + key).w_full()
         .child(bar)
         .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child(tr("Show more"))));
+        .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(SPACE.s1).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.moreGroup(limKey, cx)).child(tr("Show more"))));
     }
     const aged = fresh != null && !searching, all = this.groupLimits.get(limKey) === true;
     const { shown, rest } = sliceGroup(items, aged ? (all || fresh) : this.groupLimitOf(limKey));
     const expandedMore = aged ? all && items.length > fresh : this.groupLimitOf(limKey) > GROUP_ROWS && items.length > GROUP_ROWS;
     const more = aged ? (cx) => { this.groupLimits.set(limKey, true); cx.notify(); } : (cx) => this.moreGroup(limKey, cx);
     return v_flex().id("grp-" + key).w_full()
-      .child(h_flex().id("hdr-" + key).px(clean ? 18 : 14).pt(first ? 4 : 14).pb(4).items_center().gap(6)
+      .child(h_flex().id("hdr-" + key).px(clean ? 18 : 14).pt(first ? SPACE.s1 : 14).pb(SPACE.s1).items_center().gap(6)
         .child(txt(title, 11.5, INK.dim).font_medium())
         .child(txt(String(items.length), 11, INK.dim)))
       .children(clean ? divided(shown, (c, f) => this.taskCard(c, now, f, key)) : shown.map((c) => this.taskCard(c, now, false, key)))
-      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(4).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => more(cx)).child(aged ? tr("+{0} older", rest) : tr("Show more"))))
-      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(4).mb(4).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child(tr("Show less"))));
+      .when(rest > 0, (el) => el.child(flexCenter().id("more-" + key).mx(18).mt(6).mb(SPACE.s1).h(28).rounded(10).cursor_pointer().text_size(11.5).text_color(INK.dim).bg(clean ? softFill() : INK.well).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => more(cx)).child(aged ? tr("+{0} older", rest) : tr("Show more"))))
+      .when(rest === 0 && expandedMore, (el) => el.child(flexCenter().id("less-" + key).mx(18).mt(SPACE.s1).mb(SPACE.s1).h(26).rounded(10).cursor_pointer().text_size(11).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.resetGroup(limKey, cx)).child(tr("Show less"))));
   }
 
   groupsFor(threads, now, query = "") {
@@ -689,7 +688,7 @@ export default class Spec01Panel extends View {
       return v_flex().id("pending-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(clean, (el) => el.bg(INK.chrome))
         .when(pending.length === 0 && !stuck.length && !unsent.length, (el) => el.child(v_flex().px(18).items_center().gap(10)
           .child(this.empty(tr("No pending decisions")))
-          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(4).rounded(8).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(tr("{0} snoozed · View", groups.snoozed.length))))))
+          .when(groups.snoozed.length > 0, (x) => x.child(div().id("goto-snoozed").px(10).py(SPACE.s1).rounded(RADIUS.m).cursor_pointer().text_size(11.5).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.tab = "stream"; this.openSections.add("snoozed"); cx.notify(); }).child(tr("{0} snoozed · View", groups.snoozed.length))))))
         .children(unsent.map((x, i) => this.unsentCard(x, i === 0)))
         .children(stuck.map((x, i) => this.stuckCard(x, i === 0 && !unsent.length)))
         .children(clean ? divided(pending, (t, f) => this.pendingCard(t, now, f && !stuck.length && !unsent.length)) : pending.map((t) => this.pendingCard(t, now)));
@@ -713,14 +712,14 @@ export default class Spec01Panel extends View {
       else if (failed || unverified || foldedEls.length) sections.push(div().px(18).pt(14).pb(6).text_size(11.5).text_color(INK.dim).child(tr("Nothing live")));
       if (failed) sections.push(failed);
       if (unverified) sections.push(unverified);
-      if (foldedEls.length) sections.push(v_flex().w_full().pt(sections.length ? 8 : 0).children(foldedEls));
+      if (foldedEls.length) sections.push(v_flex().w_full().pt(sections.length ? SPACE.s2 : 0).children(foldedEls));
     }
-    return v_flex().flex_1().min_h(0).gap(clean ? 0 : 8).when(clean, (el) => el.bg(INK.chrome))
+    return v_flex().flex_1().min_h(0).gap(clean ? 0 : SPACE.s2).when(clean, (el) => el.bg(INK.chrome))
       .child(clean
-        ? h_flex().flex_none().px(18).pt(2).pb(10).child(h_flex().flex_1().h(34).pl(14).pr(7).gap(8).items_center().rounded(17).bg(softFill())
+        ? h_flex().flex_none().px(18).pt(2).pb(10).child(h_flex().flex_1().h(34).pl(14).pr(7).gap(SPACE.s2).items_center().rounded(17).bg(softFill())
             .when(INK.surfaceSubtle === INK.chrome, (el) => el.border(1).border_color(subtleRule())).child(txt("⌕", 13))
-            .child(Input.new(this.search).flex_1().h(26).bg("#00000000").border_0().text_color(INK.foreground).text_size(12.5))
-            .when(Boolean(query), (el) => el.child(flexCenter().id("search-clear").size(20).rounded(10).cursor_pointer().text_size(12).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.search.set_value(""); cx.notify(); }).child("×"))))
+            .child(Input.new(this.search).flex_1().h(26).bg(CLEAR).border_0().text_color(INK.foreground).text_size(12.5))
+            .when(Boolean(query), (el) => el.child(flexCenter().id("search-clear").size(20).rounded(10).cursor_pointer().text_size(TYPE.meta.size).text_color(INK.dim).hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => { this.search.set_value(""); cx.notify(); }).child("×"))))
         : div().flex_none().px(14).child(hwGroove(Input.new(this.search).h(30).px(10))))
       .child(v_flex().id("stream-list").flex_1().min_h(0).overflow_y_scrollbar().pb(20).when(!clean, (el) => el.border_t(1).border_color(INK.hair))
         .when(sections.length === 0, (el) => el.child(div().px(18).child(this.empty(searching ? tr("No matching threads") : tr("No threads yet")))))
@@ -747,10 +746,10 @@ export default class Spec01Panel extends View {
     const { chips, threads, pending } = this.viewCache, notice = this.error ? { ok: false, text: tr("Feed read failed · {0}", this.error) } : liveReceipt(this.receipt, now);
     const queued = this.outliner.queued(), floating = props()?.floating === true;
     const head = clean
-      ? h_flex().flex_none().h(BAR_H).px(14).gap(4).items_center().bg(INK.chrome).children(this.tabs(pending, queued)).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey()))
+      ? h_flex().flex_none().h(BAR_H).px(14).gap(SPACE.s1).items_center().bg(INK.chrome).children(this.tabs(pending, queued)).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey()))
       : h_flex().flex_none().h(44).px(14).gap(6).items_center().bg(INK.chrome).border_b(1).border_color(INK.hair).child(hwSegments().child(this.tabKey("pending", `Inbox (${pending})`, INK.blocked)).child(this.tabKey("stream", tr("Threads"), INK.working)).child(this.tabKey("outline", queued ? `Outline (${queued})` : tr("Outline"), INK.accent))).child(div().flex_1()).child(hwReadout(`${threads.length} threads${this.error ? " · read failed" : ""}`));
     const passing = clean && Boolean(notice) && !this.error;
-    const note = notice && h_flex().id("notice").when(passing, (n) => n.absolute().left(0).right(0).bottom(12).shadow_md()).flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26).rounded(clean ? 10 : 4).bg(passing ? INK.chrome : clean ? softFill() : INK.well).when(passing, (n) => n.border(1).border_color(INK.hair)).child(div().size(5).flex_none().rounded_full().bg(notice.ok ? (clean && !tinted() ? INK.muted : INK.working) : INK.blocked)).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(notice.ok ? INK.muted : INK.blocked).child(notice.text));
+    const note = notice && h_flex().id("notice").when(passing, (n) => n.absolute().left(0).right(0).bottom(12).shadow_md()).flex_none().mx(clean ? 18 : 14).mb(clean ? SPACE.s2 : 0).items_center().gap(7).px(clean ? SPACE.s3 : 10).h(clean ? 30 : 26).rounded(clean ? 10 : RADIUS.s).bg(passing ? INK.chrome : clean ? softFill() : INK.well).when(passing, (n) => n.border(1).border_color(INK.hair)).child(div().size(5).flex_none().rounded_full().bg(notice.ok ? (clean && !tinted() ? INK.muted : INK.working) : INK.blocked)).child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(notice.ok ? INK.muted : INK.blocked).child(notice.text));
     return v_flex().relative().size_full().min_h(0).gap(clean ? 0 : 10).bg(INK.chrome).text_color(INK.foreground)
       .when(floating, (el) => el.rounded(14).border(1).border_color(INK.hair).shadow_lg().overflow_hidden())
       .child(head)

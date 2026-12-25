@@ -1,3 +1,4 @@
+import { SPACE } from "./core/design.js";
 import { View, div } from "gpui-kit";
 import { props } from "herdr";
 import { theme } from "./paper.js";
@@ -35,7 +36,7 @@ export default class Loomr extends View {
     if (this.name === "side" || this.name === "chat") cx?.spawn?.(findLocale);
     if (this.view) return this.view.render(cx);
     const t = theme();
-    return div().size_full().p(12).text_color(t.muted)
+    return div().size_full().p(SPACE.s3).text_color(t.muted)
       .child(`loomr: unknown view "${this.name}". Use one of ${Object.keys(VIEWS).join(", ")}.`);
   }
 }

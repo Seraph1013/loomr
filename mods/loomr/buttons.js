@@ -1,3 +1,4 @@
+import { RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { run, openOverlay, notify, window } from "herdr";
 import { setShared, shared, spaces } from "./snap.js";
@@ -79,8 +80,8 @@ export function panelButton(t, waiting) {
 export function errorNote(t, id) {
   const errors = customErrors();
   if (!errors.length) return null;
-  return h_flex().id(id).w_full().px(12).py(8).gap(8).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
-    .text_size(12).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
-    .child(div().size(7).mt(5).flex_none().rounded(4).bg(t.blocked))
+  return h_flex().id(id).w_full().px(SPACE.s3).py(SPACE.s2).gap(SPACE.s2).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
+    .text_size(TYPE.meta.size).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
+    .child(div().size(7).mt(5).flex_none().rounded(RADIUS.s).bg(t.blocked))
     .child(div().flex_1().min_w(0).whitespace_normal().child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow()) + " " + errorShort(errors[0])));
 }

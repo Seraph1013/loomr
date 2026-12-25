@@ -1,3 +1,4 @@
+import { CLEAR, CONTROL, ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { InputState, Input } from "gpui-base";
 import { div, v_flex, h_flex } from "./ui.js";
 import { exec, checking, home, spaces, shared, appHome, readTextFile, watchFolder, window } from "herdr";
@@ -326,13 +327,13 @@ export class OutlineTab {
   }
 
   pill(id, label, color, extra = null) {
-    return h_flex().id(id).flex_none().h(18).pl(7).pr(extra ? 3 : 7).gap(4).items_center().rounded(INK.clean ? 9 : 3)
+    return h_flex().id(id).flex_none().h(18).pl(7).pr(extra ? 3 : 7).gap(SPACE.s1).items_center().rounded(INK.clean ? 9 : 3)
       .bg(alpha(color, "1f")).text_size(10.5).font_medium().text_color(color).child(label).when(Boolean(extra), (el) => el.child(extra));
   }
 
   refChip(c) {
     const color = this.host.toneColor(c.tone), on = c.tone !== "missing";
-    return h_flex().id("oref-" + c.thread).flex_none().h(18).px(6).gap(4).items_center().rounded(INK.clean ? 9 : 3)
+    return h_flex().id("oref-" + c.thread).flex_none().h(18).px(6).gap(SPACE.s1).items_center().rounded(INK.clean ? 9 : 3)
       .bg(alpha(INK.well, "ff")).tooltip(on ? tr("Open in Threads") : tr("Not in the feed"))
       .when(on, (el) => el.cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.host.openThread(c.thread, cx))))
       .child(div().size(6).flex_none().rounded_full().bg(color))
@@ -342,14 +343,14 @@ export class OutlineTab {
 
   repoBar() {
     const clean = INK.clean;
-    return h_flex().id("outline-repo").flex_none().px(clean ? 18 : 14).pt(clean ? 2 : 0).pb(clean ? 8 : 0).gap(5).items_center()
+    return h_flex().id("outline-repo").flex_none().px(clean ? 18 : 14).pt(clean ? 2 : 0).pb(clean ? SPACE.s2 : 0).gap(5).items_center()
       .child(txt(tr("Outline ·"), 11.5, INK.dim))
       .child(div().min_w(0).truncate().text_size(11.5).font_medium().text_color(INK.foreground).child(this.repo));
   }
 
   crumbBar(crumbs) {
     const clean = INK.clean;
-    return h_flex().id("outline-crumbs").flex_none().flex_wrap().items_center().gap(2).px(clean ? 16 : 12).pb(clean ? 8 : 0)
+    return h_flex().id("outline-crumbs").flex_none().flex_wrap().items_center().gap(2).px(clean ? SPACE.s4 : SPACE.s3).pb(clean ? SPACE.s2 : 0)
       .children(crumbs.flatMap((c, i) => {
         const last = i === crumbs.length - 1;
         const el = div().id("crumb-" + (c.id ?? "top")).px(6).py(2).rounded(clean ? 7 : 3).text_size(11.5).text_color(last ? INK.foreground : INK.dim)
@@ -363,30 +364,30 @@ export class OutlineTab {
   statusLine() {
     const clean = INK.clean, ro = this.readOnly(), bad = this.saveError ?? this.error;
     const text = bad ?? tr("Read-only · start loomr serve to edit and send");
-    return h_flex().id("outline-status").flex_none().mx(clean ? 18 : 14).mb(clean ? 8 : 0).items_center().gap(7).px(clean ? 12 : 10).h(clean ? 30 : 26)
-      .rounded(clean ? 10 : 4).bg(clean ? softFill() : INK.well)
+    return h_flex().id("outline-status").flex_none().mx(clean ? 18 : 14).mb(clean ? SPACE.s2 : 0).items_center().gap(7).px(clean ? SPACE.s3 : 10).h(clean ? 30 : 26)
+      .rounded(clean ? 10 : RADIUS.s).bg(clean ? softFill() : INK.well)
       .child(div().size(5).flex_none().rounded_full().bg(bad ? INK.blocked : INK.dim))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(bad ? INK.blocked : INK.muted).child(ro && bad ? tr("{0} · read-only", bad) : text));
   }
 
   sendDrawer(n, nodes, pad) {
     const s = this.send, clean = INK.clean, repos = this.repos(), ready = Boolean(s.repo) && Boolean(n.text.trim()) && !sendBusy(s);
-    const button = (id, label, solid, on, fn) => flexCenter().id(id).h(clean ? 28 : 24).px(clean ? 12 : 10).rounded(clean ? 14 : 4).text_size(12).font_medium()
+    const button = (id, label, solid, on, fn) => flexCenter().id(id).h(clean ? 28 : CONTROL.s).px(clean ? SPACE.s3 : 10).rounded(clean ? 14 : RADIUS.s).text_size(TYPE.meta.size).font_medium()
       .when(on, (el) => el.cursor_pointer().on_click(stop(fn)).hover((x) => x.opacity(0.88)))
       .bg(solid && on ? (clean ? INK.foreground : INK.solid) : clean ? INK.well : INK.surface)
       .text_color(solid && on ? (clean ? INK.chrome : INK.solidForeground) : on ? INK.foreground : INK.dim)
       .child(label);
     const sw = (on) => div().flex_none().relative().w(22).h(12).rounded(6).bg(on ? INK.muted : INK.edge)
       .child(div().absolute().top(2).left(on ? 12 : 2).size(8).rounded_full().bg(INK.chrome));
-    return v_flex().id("osend-" + n.id).ml(pad).mr(clean ? 14 : 10).mt(2).mb(8).p(12).gap(10).rounded(clean ? 12 : 4)
+    return v_flex().id("osend-" + n.id).ml(pad).mr(clean ? 14 : 10).mt(2).mb(SPACE.s2).p(SPACE.s3).gap(10).rounded(clean ? RADIUS.l : RADIUS.s)
       .bg(clean ? softFill() : INK.well).when(!clean, (el) => el.border(1).border_color(INK.edge)).on_click(stopOnly)
-      .child(h_flex().items_center().gap(8)
+      .child(h_flex().items_center().gap(SPACE.s2)
         .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(INK.foreground).child(tr("Send to Lead")))
         .child(txt(O.contextCount(nodes, n.id), 11, INK.dim)))
-      .child(h_flex().items_start().gap(8)
+      .child(h_flex().items_start().gap(SPACE.s2)
         .child(txt(tr("Workspace"), 11.5, INK.dim).mt(3))
         .child(repos.length
-          ? h_flex().flex_1().min_w(0).flex_wrap().gap(4).children(repos.map((r) => {
+          ? h_flex().flex_1().min_w(0).flex_wrap().gap(SPACE.s1).children(repos.map((r) => {
             const on = s.repo === r;
             return div().id("osend-repo-" + r).flex_none().h(22).px(9).flex().items_center().rounded(clean ? 11 : 3).cursor_pointer().text_size(11.5)
               .bg(on ? (clean ? INK.foreground : INK.solid) : clean ? INK.chrome : INK.surface).text_color(on ? (clean ? INK.chrome : INK.solidForeground) : INK.muted)
@@ -411,18 +412,18 @@ export class OutlineTab {
     const hot = this.hover === id || this.send?.id === id, base = clean ? 12 : 8, pad = base + r.depth * INDENT;
     const chips = O.refChips(n.text, threads);
     const fold = r.kids
-      ? flexCenter().id("ofold-" + id).size(16).mt(2).rounded(4).cursor_pointer().text_size(9.5).text_color(INK.dim).tooltip(n.collapsed ? tr("Expand") : tr("Collapse"))
+      ? flexCenter().id("ofold-" + id).size(ICON_SIZE).mt(2).rounded(RADIUS.s).cursor_pointer().text_size(9.5).text_color(INK.dim).tooltip(n.collapsed ? tr("Expand") : tr("Collapse"))
         .hover((s) => s.bg(INK.well).text_color(INK.foreground)).on_click(stop((cx) => this.toggle(id, cx))).child(n.collapsed ? "▸" : "▾")
-      : div().size(16).flex_none();
+      : div().size(ICON_SIZE).flex_none();
     const folded = r.kids && n.collapsed;
-    const bullet = flexCenter().id("obullet-" + id).size(16).mt(2).rounded_full().cursor_pointer().tooltip(tr("Focus this item"))
+    const bullet = flexCenter().id("obullet-" + id).size(ICON_SIZE).mt(2).rounded_full().cursor_pointer().tooltip(tr("Focus this item"))
       .when(folded, (el) => el.bg(INK.well)).hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.hoist(id, cx)))
       .child(div().size(6).flex_none().rounded_full().bg(sent ? INK.dim : INK.muted));
     const text = editing
       ? this.keys.reduce((el, [action, fn]) => el.on_action(action, (_e, cx) => fn(cx)),
         h_flex().id("oedit-" + id).key_context(this.editInput.value() === "" ? EMPTY : EDIT).flex_1().min_w(0).h(22).items_center())
-        .child(Input.new(this.editInput).w_full().h_full().bg("#00000000").border_0().text_size(13).text_color(INK.foreground))
-      : div().id("otext-" + id).w_full().min_h(20).whitespace_normal().text_size(13).line_height("20px").text_color(sent ? INK.dim : INK.foreground)
+        .child(Input.new(this.editInput).w_full().h_full().bg(CLEAR).border_0().text_size(TYPE.ui.size).text_color(INK.foreground))
+      : div().id("otext-" + id).w_full().min_h(20).whitespace_normal().text_size(TYPE.ui.size).line_height(TYPE.ui.line).text_color(sent ? INK.dim : INK.foreground)
         .when(sent, (el) => el.line_through())
         .when(!ro, (el) => el.cursor_text().on_click(stop((cx) => (sent ? this.insertAfter(id, cx) : this.startEdit(id, cx)))))
         .child(n.text);
@@ -447,21 +448,21 @@ export class OutlineTab {
         this.key("osendkey-" + id, tr("Send"), tr("Send to Lead"), Boolean(n.text.trim()), (cx) => this.openSend(id, cx)),
       ];
     return v_flex().id("orow-" + id).w_full()
-      .child(h_flex().id("oline-" + id).w_full().min_h(clean ? 32 : 28).pl(pad).pr(clean ? 12 : 8).py(4).gap(3).items_start()
+      .child(h_flex().id("oline-" + id).w_full().min_h(clean ? CONTROL.m : 28).pl(pad).pr(clean ? SPACE.s3 : SPACE.s2).py(SPACE.s1).gap(3).items_start()
         .on_hover((inside, cx) => { const was = this.hover; this.hover = inside ? id : this.hover === id ? null : this.hover; if (was !== this.hover) cx.notify(); })
         .child(fold).child(bullet)
-        .child(v_flex().flex_1().min_w(0).gap(4).pl(3).pt(1).child(text)
-          .when(marks.length > 0, (el) => el.child(h_flex().flex_wrap().gap(4).items_center().children(marks))))
+        .child(v_flex().flex_1().min_w(0).gap(SPACE.s1).pl(3).pt(1).child(text)
+          .when(marks.length > 0, (el) => el.child(h_flex().flex_wrap().gap(SPACE.s1).items_center().children(marks))))
         .when(hot && keys.length > 0, (el) => el.child(h_flex().flex_none().gap(1).mt(1).items_center().children(keys))))
       .when(this.send?.id === id, (el) => el.child(this.sendDrawer(n, nodes, pad + 38)));
   }
 
   newLine() {
     const clean = INK.clean;
-    return h_flex().id("outline-new").w_full().min_h(clean ? 32 : 28).pl((clean ? 12 : 8) + 16).pr(clean ? 12 : 8).py(4).gap(3).items_start().cursor_text()
+    return h_flex().id("outline-new").w_full().min_h(clean ? CONTROL.m : 28).pl((clean ? 12 : 8) + 16).pr(clean ? SPACE.s3 : SPACE.s2).py(SPACE.s1).gap(3).items_start().cursor_text()
       .on_click(stop((cx) => this.append(cx)))
-      .child(flexCenter().size(16).mt(2).child(div().size(6).flex_none().rounded_full().bg(INK.dim)))
-      .child(div().flex_1().min_w(0).pl(3).pt(1).text_size(13).line_height("20px").text_color(INK.dim).child(tr("Write a note…")));
+      .child(flexCenter().size(ICON_SIZE).mt(2).child(div().size(6).flex_none().rounded_full().bg(INK.dim)))
+      .child(div().flex_1().min_w(0).pl(3).pt(1).text_size(TYPE.ui.size).line_height(TYPE.ui.line).text_color(INK.dim).child(tr("Write a note…")));
   }
 
   body() {
@@ -471,7 +472,7 @@ export class OutlineTab {
     const writable = !ro && this.nodes !== null;
     const empty = !this.repo ? tr("No workspace yet · pick a project to open its outline") : this.nodes === null ? (this.error ? tr("Outline unavailable") : tr("Loading outline…"))
       : root ? tr("Nothing under this item yet") : tr("No ideas yet");
-    return v_flex().id("outline-pane").flex_1().min_h(0).gap(clean ? 0 : 8).when(clean, (el) => el.bg(INK.chrome))
+    return v_flex().id("outline-pane").flex_1().min_h(0).gap(clean ? 0 : SPACE.s2).when(clean, (el) => el.bg(INK.chrome))
       .when(Boolean(this.repo), (el) => el.child(this.repoBar()))
       .when(crumbs.length > 0, (el) => el.child(this.crumbBar(crumbs)))
       .when(status, (el) => el.child(this.statusLine()))

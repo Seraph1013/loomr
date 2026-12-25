@@ -1,3 +1,4 @@
+import { TYPE } from "./core/design.js";
 import { div, v_flex, h_flex } from "./ui.js";
 import { props, run, openOverlay, closeOverlay } from "herdr";
 import { agents, spaces, shared, setShared } from "./snap.js";
@@ -112,7 +113,7 @@ export class MenuView {
     const rows = [];
     for (const [i, item] of (p.items ?? []).entries()) {
       if (item.sep) rows.push(div().h(9));
-      rows.push(h_flex().id(`menu-${i}`).h(ROW).px(10).items_center().rounded(6).text_size(13)
+      rows.push(h_flex().id(`menu-${i}`).h(ROW).px(10).items_center().rounded(6).text_size(TYPE.ui.size)
         .text_color(t.foreground).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); })
         .child(div().truncate().child(item.label)));

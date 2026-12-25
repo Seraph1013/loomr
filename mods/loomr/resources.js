@@ -1,8 +1,9 @@
+import { CONTROL, MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
 import { theme } from "./paper.js";
-import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, SPIN_MS, KEY_WIN_H, KEY_WIN_W } from "./state.js";
+import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, KEY_WIN_H, KEY_WIN_W } from "./state.js";
 import { bare } from "./core/herd.js";
 import * as sidecar from "./sidecar.js";
 import { GUTTER, columnWidth } from "./estimate.js";
@@ -335,7 +336,7 @@ export function resourcesButton(t, cur, button) {
   const on = panelOpen(), n = badgeFor(cur.address);
   return button("resources", svg(icon("link")).size(15), () => toggleResources(), 30, tr("Resources ({0})", hint("mod+shift+r"))).relative()
     .when(on, (b) => b.bg(t.selected).text_color(t.accent))
-    .when(n > 0, (b) => b.child(div().id("resources-badge").absolute().top(2).right(1).min_w(15).h(15).px(3).rounded(8).flex().items_center().justify_center()
+    .when(n > 0, (b) => b.child(div().id("resources-badge").absolute().top(2).right(1).min_w(15).h(15).px(3).rounded(RADIUS.m).flex().items_center().justify_center()
       .bg(t.accent).text_color(t.background).text_size(9.5).font_weight(600).child(n > 99 ? "99+" : String(n))));
 }
 
@@ -418,13 +419,13 @@ export class ResourcesView {
     const items = d ? visible(d.items, removed) : [];
     const hidden = d ? d.items.length - items.length : 0;
     const now = Date.now();
-    const iconBtn = (id, name, tip, action) => div().id(id).size(24).flex_none().flex().items_center().justify_center().rounded(6)
+    const iconBtn = (id, name, tip, action) => div().id(id).size(CONTROL.s).flex_none().flex().items_center().justify_center().rounded(6)
       .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
       .on_mouse_down("left", stop).on_click((e, cx) => { cx?.stop_propagation?.(); action(e, cx); }).child(svg(icon(name)).size(13));
 
-    const header = h_flex().id("res-head").h(46).flex_none().px(14).gap(8).items_center()
-      .child(div().text_size(13).font_weight(600).text_color(t.foreground).child(tr("Resources")))
-      .child(div().id("res-scope").h(22).px(8).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child(tr("This agent")))
+    const header = h_flex().id("res-head").h(46).flex_none().px(14).gap(SPACE.s2).items_center()
+      .child(div().text_size(TYPE.ui.size).font_weight(600).text_color(t.foreground).child(tr("Resources")))
+      .child(div().id("res-scope").h(22).px(SPACE.s2).flex().items_center().rounded(11).bg(t.selected).text_size(11.5).text_color(t.muted).child(tr("This agent")))
       .child(div().flex_1())
       .child(div().id("res-count").flex_none().text_size(11.5).text_color(t.muted)
         .child(trn(items.length, "{0} item", "{0} items") + (hidden ? tr(" · {0} removed", hidden) : "")))
@@ -434,7 +435,7 @@ export class ResourcesView {
       const gone = it.kind === "doc" && it.exists !== true;
       const fresh = isNew(it, this.seenAtOpen);
       const sub = gone ? tr("{0} · File not found", it.detail) : it.detail;
-      return h_flex().id(`res-${it.id}`).relative().px(10).py(7).mx(4).gap(10).items_start().rounded(8)
+      return h_flex().id(`res-${it.id}`).relative().px(10).py(7).mx(SPACE.s1).gap(10).items_start().rounded(RADIUS.m)
         .hover((s) => s.bg(t.hover))
         .on_hover((inside, cx) => { const was = this.hover; this.hover = inside ? it.id : this.hover === it.id ? null : this.hover; if (was !== this.hover) cx?.notify?.(); })
         .on_mouse_down("left", stop)
@@ -442,12 +443,12 @@ export class ResourcesView {
           const pending = openItem(it, address, cx);
           cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: tr("Copied."), ok: true } : null; acx?.notify?.(); });
         })
-        .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(6).rounded(3).bg(t.accent)))
+        .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(6).rounded_full().bg(t.accent)))
         .child(div().size(22).flex_none().mt(1).rounded(6).bg(t.raised).flex().items_center().justify_center()
           .when(gone, (el) => el.opacity(0.5)).child(svg(icon(iconOf(it))).size(12).text_color(t.muted)))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(6).items_center()
-            .child(div().flex_1().min_w(0).truncate().text_size(13).font_weight(550).text_color(gone ? t.dim : t.foreground)
+            .child(div().flex_1().min_w(0).truncate().text_size(TYPE.ui.size).font_weight(550).text_color(gone ? t.dim : t.foreground)
               .when(gone, (el) => el.line_through()).child(it.title || it.target))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(ago(it.last_ts, now))))
           .child(div().truncate().text_size(11.5).text_color(t.muted).when(it.kind === "doc" || it.kind === "cmd", (el) => el.font_family("mono")).child(sub || it.target))
@@ -458,29 +459,29 @@ export class ResourcesView {
           .child(iconBtn(`res-remove-${it.id}`, ACT_ICONS.remove, tr("Remove from list"), (_e, cx) => { removeItem(it, tk); cx?.notify?.(); }))));
     };
 
-    const title = (g) => h_flex().id(`res-group-head-${g.id}`).px(10).mx(4).pt(8).pb(3).gap(4).items_center().rounded(6)
+    const title = (g) => h_flex().id(`res-group-head-${g.id}`).px(10).mx(SPACE.s1).pt(SPACE.s2).pb(3).gap(SPACE.s1).items_center().rounded(6)
       .hover((s) => s.text_color(t.foreground)).text_color(t.muted)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx?.stop_propagation?.(); toggleGroup(g.id); cx?.notify?.(); })
       .child(svg(icon(g.collapsed ? "chevron-right" : "chevron-down")).id(`res-chev-${g.id}`).size(12).flex_none())
       .child(div().flex_1().text_size(11).font_weight(600).child(g.label))
       .child(div().text_size(11).font_weight(600).child(String(g.items.length)));
-    const more = (g) => div().id(`res-more-${g.id}`).px(10).mx(4).py(6).rounded(8).text_size(12).text_color(t.muted)
+    const more = (g) => div().id(`res-more-${g.id}`).px(10).mx(SPACE.s1).py(6).rounded(RADIUS.m).text_size(TYPE.meta.size).text_color(t.muted)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => { cx?.stop_propagation?.(); this.expanded.add(g.id); cx?.notify?.(); })
       .child(tr("Show {0} more", g.rest));
     const body = items.length
-      ? v_flex().id("res-list").flex_1().min_h(0).py(4).overflow_y_scrollbar().children(layoutGroups(items, shared(KEY_COLLAPSED), [...this.expanded]).map((g) => v_flex().id(`res-group-${g.id}`)
+      ? v_flex().id("res-list").flex_1().min_h(0).py(SPACE.s1).overflow_y_scrollbar().children(layoutGroups(items, shared(KEY_COLLAPSED), [...this.expanded]).map((g) => v_flex().id(`res-group-${g.id}`)
         .child(title(g))
         .children(g.shown.map(row))
         .when(g.rest > 0, (el) => el.child(more(g)))))
-        .when(Boolean(d?.loading), (el) => el.child(h_flex().id("res-loading").px(14).py(8).gap(6).items_center().text_size(11.5).text_color(t.muted)
-          .child(svg(icon("spinner")).size(11).flex_none().spin(SPIN_MS)).child(loadingText(d.loading))))
-      : v_flex().id("res-empty").flex_1().px(24).py(28).gap(6).items_center().justify_center()
-        .when(Boolean(address) && (d === null || Boolean(d?.loading)), (el) => el.child(svg(icon("spinner")).size(14).text_color(t.muted).spin(SPIN_MS)))
-        .child(div().text_size(13).font_weight(600).text_color(t.foreground).child(emptyText(address, d?.error, d)[0]))
-        .child(div().text_size(12).text_color(t.muted).text_center().child(emptyText(address, d?.error, d)[1]));
+        .when(Boolean(d?.loading), (el) => el.child(h_flex().id("res-loading").px(14).py(SPACE.s2).gap(6).items_center().text_size(11.5).text_color(t.muted)
+          .child(svg(icon("spinner")).size(11).flex_none().spin(MOTION.spin)).child(loadingText(d.loading))))
+      : v_flex().id("res-empty").flex_1().px(SPACE.s6).py(28).gap(6).items_center().justify_center()
+        .when(Boolean(address) && (d === null || Boolean(d?.loading)), (el) => el.child(svg(icon("spinner")).size(14).text_color(t.muted).spin(MOTION.spin)))
+        .child(div().text_size(TYPE.ui.size).font_weight(600).text_color(t.foreground).child(emptyText(address, d?.error, d)[0]))
+        .child(div().text_size(TYPE.meta.size).text_color(t.muted).text_center().child(emptyText(address, d?.error, d)[1]));
 
     const root = v_flex().id("res-root").size_full().bg(t.background).border(1).border_color(t.border).shadow_lg()
       .when(props()?.drawer !== true, (el) => el.rounded(14))

@@ -1,3 +1,4 @@
+import { MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg, image } from "gpui-kit";
 import { fixed } from "./ui.js";
 import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
@@ -6,7 +7,7 @@ import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
 import { held } from "./core/hold.js";
 import { samePath } from "./core/path.js";
-import { currentAgent, activeTab, tabTerminal, machineOf, icon, SPIN_MS, FADE, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
+import { currentAgent, activeTab, tabTerminal, machineOf, icon, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -624,7 +625,7 @@ export class ChatView {
       case "user":
         if (row.from != null) return this.agentNote(row, t, md);
         return h_flex().w_full().justify_end().py(ROW_PAD_Y)
-          .child(v_flex().max_w(bubbleWidth(this.colWidth())).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(16).bg(t.raised).text_color(t.foreground)
+          .child(v_flex().max_w(bubbleWidth(this.colWidth())).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(RADIUS.xl).bg(t.raised).text_color(t.foreground)
             .child(md(row.text, bubbleTextWidth(this.colWidth())))
             .when(showsPictures(row), (el) => el.child(h_flex().w_full().justify_end().child(this.strip(row, t, stripLayout(row.pics, bubbleTextWidth(this.colWidth()))))))
             .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(trn(row.images, "1 image", "{0} images")))));
@@ -637,12 +638,12 @@ export class ChatView {
       case "footer":
         return div().w_full().h(FOOTER_H).pt(2).text_size(11.5).text_color(t.dim).child(sayRow(row.text));
       case "status":
-        return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(12).text_color(t.muted).child(sayRow(row.text));
+        return h_flex().w_full().h(STATUS_H).items_center().justify_center().text_size(TYPE.meta.size).text_color(t.muted).child(sayRow(row.text));
       case "perm": {
         const what = oneLine(row.text || row.perm?.title || row.perm?.tool) || tr("a tool");
         const pending = row.perm?.state === "pending";
         return h_flex().w_full().h(CARD_ROW_H).items_center().child(chip(t)
-          .child(pending ? svg(icon("spinner")).size(11).text_color(t.working).spin(SPIN_MS) : svg(icon("check")).size(12).text_color(t.dim))
+          .child(pending ? svg(icon("spinner")).size(11).text_color(t.working).spin(MOTION.spin) : svg(icon("check")).size(12).text_color(t.dim))
           .child(div().max_w(Math.floor(this.colWidth() * 0.8)).truncate().child(pending ? tr("Running · {0}", what) : what)));
       }
       case "question":
@@ -653,7 +654,7 @@ export class ChatView {
   }
 
   note(t, text) {
-    return h_flex().w_full().h(CARD_ROW_H).items_center().child(div().px(12).py(6).rounded(10).bg(t.raised)
+    return h_flex().w_full().h(CARD_ROW_H).items_center().child(div().px(SPACE.s3).py(6).rounded(10).bg(t.raised)
       .text_size(12.5).text_color(t.muted).truncate().child(oneLine(text)));
   }
 
@@ -676,17 +677,17 @@ export class ChatView {
         chip(t)
           .child(svg(chipIcon(c.symbol)).size(13).flex_none())
           .child(oneLine(c.text))
-          .when(running, (el) => el.child(svg(icon("spinner")).size(11).text_color(t.working).spin(SPIN_MS)))
+          .when(running, (el) => el.child(svg(icon("spinner")).size(11).text_color(t.working).spin(MOTION.spin)))
           .child(div().text_color(t.dim).child(open ? "▴" : "▾")))));
     const pics = showsPictures(row) ? this.strip(row, t, stripLayout(row.pics, this.colWidth(), !open)) : null;
     if (!open) return pics ? box.child(pics) : box;
     const calls = chips.flatMap((c) => c.calls || []);
-    return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(8).items_center().text_size(12)
+    return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(SPACE.s2).items_center().text_size(TYPE.meta.size)
       .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || tr("tool")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(oneLine(k.summary)))
-      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded(3).bg(t.blocked)).child(tr("failed"))
+      .child(k.error ? h_flex().flex_none().gap(5).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded_full().bg(t.blocked)).child(tr("failed"))
         : k.done ? svg(icon("check")).size(12).flex_none().text_color(t.dim)
-        : svg(icon("spinner")).size(11).flex_none().text_color(t.working).spin(SPIN_MS)))))
+        : svg(icon("spinner")).size(11).flex_none().text_color(t.working).spin(MOTION.spin)))))
       .when(Boolean(pics), (el) => el.child(pics));
   }
 
@@ -698,7 +699,7 @@ export class ChatView {
       const el = div().absolute().left(tile.x).top(tile.y).w(tile.w).h(tile.h).rounded(6).overflow_hidden().bg(t.chrome);
       if (s.src) return el.child(image(s.src).w(tile.w).h(tile.h));
       el.border(1).border_color(t.border);
-      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(4).text_size(10.5).text_color(t.dim).child(div().truncate().child(tr("Picture not available"))) : el;
+      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(SPACE.s1).text_size(10.5).text_color(t.dim).child(div().truncate().child(tr("Picture not available"))) : el;
     });
     const m = layout.more;
     if (m) tiles.push(div().absolute().left(m.x).top(m.y).w(m.w).h(m.h).rounded(6).bg(t.chrome).flex().items_center().justify_center()
@@ -859,7 +860,7 @@ export class ChatView {
       .child(svg(iconPath(iconOf("引用", "quote"))).size(12));
     if (!mine.length) return quote && quote.absolute().left(b.x).top(b.y);
     const n = mine.length + (quote ? 1 : 0);
-    return h_flex().id(`hover-${id}`).absolute().left(b.x - (n - 1) * (QUOTE + 4)).top(b.y).gap(4)
+    return h_flex().id(`hover-${id}`).absolute().left(b.x - (n - 1) * (QUOTE + 4)).top(b.y).gap(SPACE.s1)
       .children([...mine.map((name) => round(t, name, { size: QUOTE })), ...(quote ? [quote] : [])]);
   }
 
@@ -932,15 +933,15 @@ export class ChatView {
       "no-sidecar": tr("The Flockbook helper is missing. Get it from github.com/minchenlee/flockbook/releases."),
       protocol: tr("The Flockbook helper does not match this version. Install both again."),
     }[err.code] ?? tr("The conversation could not be loaded.");
-    return v_flex().size_full().items_center().justify_center().gap(6).px(32)
+    return v_flex().size_full().items_center().justify_center().gap(6).px(SPACE.s8)
       .child(div().text_size(13.5).text_color(t.foreground).child(say))
       .child(div().max_w(560).text_size(11.5).text_color(t.dim).truncate().child(err.message || ""));
   }
 
-  middle(card) { return v_flex().size_full().items_center().justify_center().px(24).child(card); }
+  middle(card) { return v_flex().size_full().items_center().justify_center().px(SPACE.s6).child(card); }
 
   center(t, text) {
-    return v_flex().size_full().items_center().justify_center().px(24).text_size(13).text_color(t.muted).child(text);
+    return v_flex().size_full().items_center().justify_center().px(SPACE.s6).text_size(TYPE.ui.size).text_color(t.muted).child(text);
   }
 
   list(t, f, cx) {
@@ -997,27 +998,27 @@ export class ChatView {
       box.child(h_flex().absolute().bottom(12).left(0).right(0).justify_center()
         .child(div().id("jump").size(34).flex().items_center().justify_center().rounded(17)
           .bg(t.raised).border(1).border_color(t.border).shadow_sm().text_color(t.foreground)
-          .opacity(this.follow ? 0 : 1).transition("opacity", FADE)
+          .opacity(this.follow ? 0 : 1).transition("opacity", MOTION.enter)
           .when(!this.follow, (el) => el.hover((s) => s.bg(t.hover)))
           .on_click((_e, cx) => this.backToNewest(cx))
           .child(svg(icon("arrow-down")).size(15))));
     }
     if (f.win) box.child(h_flex().absolute().top(6).left(0).right(0).justify_center()
-      .child(h_flex().id("window").h(28).px(12).gap(6).items_center().rounded(14).bg(t.raised).border(1).border_color(t.border).shadow_sm()
-        .text_size(12).text_color(t.muted)
+      .child(h_flex().id("window").h(28).px(SPACE.s3).gap(6).items_center().rounded(14).bg(t.raised).border(1).border_color(t.border).shadow_sm()
+        .text_size(TYPE.meta.size).text_color(t.muted)
         .child(tr("Showing an older part of the conversation ·"))
         .child(div().id("window-back").text_color(t.accent).hover((s) => s.underline()).on_click((_e, cx) => this.backToNewest(cx)).child(tr("Back to newest")))));
     if (held(this.olderBusy, Date.now())) box.child(h_flex().absolute().top(f.win ? 40 : 6).left(0).right(0).justify_center()
-      .child(h_flex().id("older").h(26).px(12).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
-        .text_size(12).text_color(t.muted)
-        .child(svg(icon("spinner")).size(11).spin(SPIN_MS)).child(tr("Loading earlier messages"))));
+      .child(h_flex().id("older").h(26).px(SPACE.s3).gap(6).items_center().rounded(13).bg(t.raised).border(1).border_color(t.border)
+        .text_size(TYPE.meta.size).text_color(t.muted)
+        .child(svg(icon("spinner")).size(11).spin(MOTION.spin)).child(tr("Loading earlier messages"))));
     return box;
   }
 
   topBar(t) {
     const names = extras("对话顶部").filter((n) => n !== "右栏" || panelAway());
     if (!names.length) return null;
-    return h_flex().id("chat-top").w_full().h(44).flex_none().pr(12).pl(sideHidden() ? 52 : 12).gap(4).items_center().justify_end()
+    return h_flex().id("chat-top").w_full().h(44).flex_none().pr(SPACE.s3).pl(sideHidden() ? 52 : 12).gap(SPACE.s1).items_center().justify_end()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panelButton(t, pendingCount()) : round(t, n))));
   }
 
@@ -1080,17 +1081,17 @@ export class ChatView {
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
       .on_key_down((e, cx) => { const go = spaceKey(e); if (go) { cx.stop_propagation?.(); run(go); } })
       .when(Boolean(top), (el) => el.child(top))
-      .when(Boolean(note), (el) => el.child(div().w_full().px(16).py(6).flex_none().child(note)))
+      .when(Boolean(note), (el) => el.child(div().w_full().px(SPACE.s4).py(6).flex_none().child(note)))
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
       .child(v_flex().id("chat-view").flex_1().min_h(0).when(onWindows(), (el) => el.on_size_change((_size, cx) => { if (this.follow) { this.toNewest(); cx.notify(); } }))
         .child(this.appear.wrap(main, "chat-body", this.address, cx).flex_1().min_h(0).flex().flex_col())
         .when(Boolean(receipts), (el) => el.child(div().id("receipts-col").w_full().flex_none().pl(this.columnPad()).pr(this.columnPad())
           .child(receipts))))
-      .when(Boolean(this.helper.removeCard(t, this.refresh)), (el) => el.child(h_flex().w_full().px(16).pt(8).justify_center()
+      .when(Boolean(this.helper.removeCard(t, this.refresh)), (el) => el.child(h_flex().w_full().px(SPACE.s4).pt(SPACE.s2).justify_center()
         .on_mouse_down("left", stop).child(this.helper.removeCard(t, this.refresh))))
       .when(Boolean(f) && f.error?.code !== "not-agent" && !isRemoteProblem(f.error), (el) => {
         const card = gate && f.rows.length && !(gate.kind === "permission" && this.cards.card(this.address)) ? gateCard(t, gate, this.address, "chat-gate") : this.cards.view(this.address, t, "chat-card");
-        if (card) el.child(this.appear.wrap(h_flex().w_full().px(16).pt(8).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
+        if (card) el.child(this.appear.wrap(h_flex().w_full().px(SPACE.s4).pt(SPACE.s2).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
         return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change((size, cx) => { noteInputHeight(size); if (this.follow) { this.toNewest(); cx?.notify?.(); } }).child(this.composer.render(currentAgent(), t)));
       })
       .when(Boolean(this.findBar.floating()), (el) => el.child(this.findBar.view(t, stop)))

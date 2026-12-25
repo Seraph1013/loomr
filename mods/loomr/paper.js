@@ -1,8 +1,6 @@
 import { theme as herdrTheme } from "herdr";
-import { LIGHT, DARK } from "./core/custom.js";
 import { custom } from "./custom.js";
 
-export { LIGHT, DARK };
 export const MARK = "#8080804d", MARK_CURRENT = "#808080a6";
 
 export function isLight(color) {

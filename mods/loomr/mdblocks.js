@@ -1,3 +1,4 @@
+import { RADIUS, SPACE } from "./core/design.js";
 import { TextView } from "gpui-base";
 import { fixed } from "./ui.js";
 import { custom } from "./custom.js";
@@ -171,7 +172,7 @@ export function copyPlace(box, off, view = Infinity) {
 function codeBox(key, b, t, k, marks) {
   const src = marks && b.start != null ? [] : null;
   const md = src ? codeMarkdown(b.text, src, b.start ?? 0) : codeText(b.text);
-  return v_flex().w_full().my(6).px(14).py(10).rounded(12).bg(t.raised).border(1).border_color(t.raised)
+  return v_flex().w_full().my(6).px(14).py(10).rounded(RADIUS.l).bg(t.raised).border(1).border_color(t.raised)
     .font_family(custom().mono).text_size(13 * k).text_color(t.foreground)
     .child(marked(TextView.markdown(key, md).selectable(true), src, marks));
 }
@@ -185,7 +186,7 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     return out.map((cs) => cs.map((x) => s + x));
   }) : null;
   const cellSrc = (r, c) => srcs?.[r === "h" ? 0 : r + 1]?.[c] ?? null;
-  const cell = (key, text, c, head, r) => div().w(ws[c]).flex_none().overflow_hidden().px(12).py(8)
+  const cell = (key, text, c, head, r) => div().w(ws[c]).flex_none().overflow_hidden().px(SPACE.s3).py(SPACE.s2)
     .when(b.align[c] === "right", (el) => el.text_right()).when(b.align[c] === "center", (el) => el.text_center())
     .when(head, (el) => el.font_semibold())
     .child(marked(TextView.markdown(key, text ?? "").selectable(true), cellSrc(r, c), marks));
@@ -193,7 +194,7 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     .when(head, (el) => el.bg(t.raised).rounded_t(11))
     .when(!head, (el) => el.border_t(1).border_color(t.border))
     .children(Array.from({ length: n }, (_v, c) => cell(`${id}-c${r}-${c}`, cells[c], c, head, r)));
-  return v_flex().w_full().my(6).rounded(12).border(1).border_color(t.border).text_size(13.5 * k).overflow_hidden()
+  return v_flex().w_full().my(6).rounded(RADIUS.l).border(1).border_color(t.border).text_size(13.5 * k).overflow_hidden()
     .child(row(b.head, "h", true))
     .children(b.rows.map((r, i) => row(r, i, false)));
 }

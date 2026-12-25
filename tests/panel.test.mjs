@@ -19,6 +19,7 @@ import {
   LED_COLOR, TERMINAL_STATES, terminalState, leadState, lru, compactThread, withLive, isPending, isSettled,
 } from "../core/view.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
+import { LIGHT, DARK } from "../core/design.js";
 import { fake, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
@@ -444,12 +445,12 @@ test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, 
   assert.ok(!cleanTab.includes(".border_b("), "cleanTab has no 2px bottom underline");
   const choices = block("choices");
   const cleanChoices = choices.slice(choices.indexOf("const fill = softFill()"));
-  assert.ok(cleanChoices.includes(".rounded(12)") && cleanChoices.includes("INK.well") && cleanChoices.includes("INK.hover"));
+  assert.ok(cleanChoices.includes(".rounded(RADIUS.l)") && cleanChoices.includes("INK.well") && cleanChoices.includes("INK.hover"));
   assert.ok(!cleanChoices.includes("border_color(rec ?"), "clean choices drop solid dark borders");
   const replyBox = block("cleanReplyBox");
   assert.ok(replyBox.includes(".rounded(14)") && replyBox.includes(".bg(softFill())"));
   const body = block("body");
-  assert.ok(body.includes(".h(34).pl(14).pr(7).gap(8).items_center().rounded(17).bg(softFill())"), "clean search box is a 34px pill on softFill");
+  assert.ok(body.includes(".h(34).pl(14).pr(7).gap(SPACE.s2).items_center().rounded(17).bg(softFill())"), "clean search box is a 34px pill on softFill");
   assert.ok(body.includes('.id("search-clear").size(20).rounded(10)'), "its round × keeps 7px to the cap on every side");
   const bodyText = block("cleanBodyText");
   assert.ok(bodyText.includes("summaryOf(") && bodyText.includes('"Show more"') && bodyText.includes('"Show less"'));
@@ -971,11 +972,10 @@ test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a clic
   for (const s of ['"Quote"', "evidenceBar", "artifactLinks", "cleanBodyText", '"Unsnooze"', '"Withdraw"']) assert.ok(!row.includes(s), "row has no " + s);
   assert.ok(blk("toggleUnfold").includes("this.unfolded.delete(") && blk("toggleUnfold").includes("this.unfolded.add("));
   const badge = blk("statusBadge");
-  assert.ok(badge.includes("taskStatus(t)") && badge.includes("TERM_ALERT") && badge.includes("terminalAlert(t)"));
-  assert.match(src, /const TERM_ALERT = "#[0-9a-f]{6}";/);
+  assert.ok(badge.includes("taskStatus(t)") && badge.includes("INK.alert ?? DARK.blocked") && badge.includes("terminalAlert(t)"));
 });
 
-test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; Unverified an amber one; blocked keeps its own ink", async () => {
+test("statusBadge: Live is a green dot pill on monochrome clean skins, in the design's green; Unverified an amber one; blocked keeps its own ink", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
   try {
@@ -983,8 +983,7 @@ test("statusBadge: Live is a green dot pill on monochrome clean skins, in the we
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
     const badge = (status, extra) => Panel.prototype.statusBadge.call(Panel.prototype, snap("B", status, extra));
-    const css = readFileSync(join(root, "web/src/index.css"), "utf8");
-    const [light, dark] = [...css.matchAll(/--green: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+    const light = LIGHT.done, dark = DARK.done;
     const mono = (foreground, muted, base) => ({ ...SKINS[base], foreground, blocked: foreground, working: muted, muted });
     const skins = [
       ["mono light", mono("#111111", "#6b6b6b", "linear-light"), light], ["mono dark", mono("#ededed", "#9a9a9a", "linear-dark"), dark],
@@ -1000,7 +999,7 @@ test("statusBadge: Live is a green dot pill on monochrome clean skins, in the we
       const unv = badge("STALE"), blocked = badge("BLOCKED:needs_input"), [udot, ulabel] = unv.kids;
       assert.deepEqual([udot._a.bg, ulabel._a.text_color, ulabel.kids[0]], [INK.unverified, INK.unverified, "Unverified"], name + " unverified is an amber dot pill");
       assert.deepEqual([blocked._a.text_color, blocked.kids], [INK.blocked, ["Blocked"]], name + " blocked");
-      assert.equal(badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" }).kids[0]._a.bg, "#e5484d", name + " stuck terminal stays red");
+      assert.equal(badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" }).kids[0]._a.bg, DARK.blocked, name + " stuck terminal stays red");
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

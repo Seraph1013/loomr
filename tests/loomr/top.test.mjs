@@ -10,7 +10,8 @@ import { command, syncScreen, BAR_H } from "../../mods/loomr/top.js";
 import * as T from "../../mods/loomr/top.js";
 import { showSpace } from "../../mods/loomr/state.js";
 import { act as menuAct } from "../../mods/loomr/menu.js";
-import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent, SPIN_MS } from "../../mods/loomr/state.js";
+import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent } from "../../mods/loomr/state.js";
+import { MOTION } from "../../core/design.js";
 import { TermBar } from "../../mods/loomr/termbar.js";
 
 const tab = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: null, panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: null, working_since: null, ...extra });
@@ -211,7 +212,7 @@ test("a tab with no agent: Terminal and ctrl-` open its focused terminal, else i
 });
 
 test("the spinner: one turn per 900 ms, a short arc over a faint ring", () => {
-  assert.ok(SPIN_MS >= 900 && SPIN_MS <= 1000, String(SPIN_MS));
+  assert.ok(MOTION.spin >= 900 && MOTION.spin <= 1000, String(MOTION.spin));
   const svg = readFileSync(new URL("../../mods/loomr/icons/spinner.svg", import.meta.url), "utf8");
   const ring = /<circle[^>]*r="([\d.]+)"[^>]*stroke-opacity="([\d.]+)"/.exec(svg);
   assert.ok(ring && Number(ring[2]) <= 0.4, "a faint full ring");
