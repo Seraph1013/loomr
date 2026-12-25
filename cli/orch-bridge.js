@@ -1,6 +1,7 @@
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSync, statSync, readdirSync, unlinkSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnExec, makeRuntime } from "./runtime.js";
 import { cleanName, nameTerminal } from "./registry.js";
@@ -109,7 +110,7 @@ async function withAgyCache({ terminal, env, exec }, ask) {
   const write = (text) => {
     const target = join(cacheDir(env), terminal + ".agy.json");
     const tmp = target + "." + process.pid + "." + randomBytes(4).toString("hex") + ".tmp";
-    try { writeFileSync(tmp, text, { mode: 0o600, flag: "wx" }); chmodSync(tmp, 0o600); renameSync(tmp, target); cache = target; }
+    try { writeFileSync(tmp, text, { mode: 0o600, flag: "wx" }); chmodSync(tmp, 0o600); atomicReplace(tmp, target); cache = target; }
     catch (e) { rmSync(tmp, { force: true }); throw e; }
   };
   return (await recoverAgyLog({ terminal, home: homeOf(env), exec, read: () => null, write, clock: Date.now })) && cache ? await ask(cache) : null;

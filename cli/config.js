@@ -1,5 +1,6 @@
 import { isFullPath } from "../core/path.js";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { dirname } from "node:path";
 import { Exit } from "./ledger.js";
 import { API_FORMATS, HTTP_URL, PROVIDERS, PROVIDER_NAMES, decisionSettings } from "./decide.js";
@@ -257,7 +258,7 @@ export function setConfig(env, key, value) {
 function writeConfig(path, data) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  try { writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n"); renameSync(tmp, path); }
+  try { writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n"); atomicReplace(tmp, path); }
   catch (e) { rmSync(tmp, { force: true }); throw new Exit(1, `cannot write config ${path}: ${e.message}`); }
 }
 

@@ -1,5 +1,6 @@
 import { NOT_YOURS, NOT_YOUR_APPROVAL } from "../core/zh.js";
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync, rmSync, readFileSync, renameSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync, rmSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { kvGet, kvPut } from "./store.js";
 import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession, writeMarker } from "./registry.js";
@@ -440,7 +441,7 @@ function inherit(text, feedFile, env) {
   for (const name of existsSync(dir) ? readdirSync(dir) : []) {
     try {
       if (name === terminal || JSON.parse(readFileSync(dir + "/" + name, "utf8"))?.terminal !== terminal) continue;
-      renameSync(dir + "/" + name, markerOf(feedFile, input.session_id));
+      atomicReplace(dir + "/" + name, markerOf(feedFile, input.session_id));
       return input;
     } catch {}
   }
@@ -483,7 +484,7 @@ function replaceFile(path, text, next, dryRun) {
   mkdirSync(dirname(path), { recursive: true });
   const real = text === null ? path : realpathSync(path), tmp = real + ".loomr.tmp";
   writeFileSync(tmp, next, text === null ? {} : { mode: statSync(real).mode & 0o777 });
-  renameSync(tmp, real);
+  try { atomicReplace(tmp, real); } catch (e) { rmSync(tmp, { force: true }); throw e; }
   return true;
 }
 const writeHooks = (path, { text, json }, dryRun = false) => replaceFile(path, text, JSON.stringify(json, null, 2) + (text === null || text.endsWith("\n") ? "\n" : ""), dryRun);

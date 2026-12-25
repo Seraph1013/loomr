@@ -1,4 +1,5 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { winboxUsable } from "./winbox.js";
 import { CD_EVAL, CD_EXEC } from "../core/contract.js";
@@ -176,7 +177,7 @@ export function prepareOutbox(root, attemptId, meta) {
   const trusted = checkMeta(meta), dir = join(root, attemptId), path = metaPath(root, attemptId), tmp = join(root, "." + attemptId + "." + process.pid + ".meta.tmp");
   mkdirSync(root, { recursive: true, mode: 0o700 });
   writeFileSync(tmp, JSON.stringify(trusted) + "\n", { mode: 0o600 });
-  renameSync(tmp, path);
+  try { atomicReplace(tmp, path); } catch (e) { rmSync(tmp, { force: true }); throw e; }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!lstatSync(dir).isDirectory()) throw new Error(dir + " is not a directory");
   return dir;
@@ -193,7 +194,7 @@ export function writeOutboxDraft(outboxDir, draft) {
   const name = Math.floor((performance.timeOrigin + performance.now()) * 1000).toString(36).padStart(12, "0") + "-" + [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const tmp = join(outboxDir, name + ".tmp"), path = join(outboxDir, name + ".json");
   writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
-  renameSync(tmp, path);
+  try { atomicReplace(tmp, path); } catch (e) { rmSync(tmp, { force: true }); throw e; }
   return path;
 }
 

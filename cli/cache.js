@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { join } from "node:path";
 import { spawnExec } from "./runtime.js";
 
@@ -48,7 +49,7 @@ export function writeActionCache(cacheDir, action, key, receipt) {
   const path = receiptPath(cacheDir, action, key), tmp = path + "." + crypto.randomUUID() + ".tmp";
   const full = { ok: true, key, action, ts: receipt.ts ?? new Date().toISOString(), summary: receipt.summary ?? null };
   mkdirSync(cacheDir, { recursive: true });
-  try { writeFileSync(tmp, JSON.stringify(full) + "\n"); renameSync(tmp, path); }
+  try { writeFileSync(tmp, JSON.stringify(full) + "\n"); atomicReplace(tmp, path); }
   catch (e) { rmSync(tmp, { force: true }); throw e; }
   return full;
 }

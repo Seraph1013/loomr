@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { basename, dirname } from "node:path";
 import { readThreads, liveCandidates, DEFAULT_FILE } from "./ledger.js";
 import { withLock } from "./db.js";
@@ -134,7 +135,7 @@ export function writeOutline(file, repo, nodes) {
   const text = formatOutline(nodes), tmp = path + "." + process.pid + "." + Date.now().toString(36) + ".tmp";
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(tmp, text);
-  try { renameSync(tmp, path); } catch (e) { try { unlinkSync(tmp); } catch {} throw e; }
+  try { atomicReplace(tmp, path); } catch (e) { try { unlinkSync(tmp); } catch {} throw e; }
   return { nodes, rev: revOf(text) };
 }
 

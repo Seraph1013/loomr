@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, closeSync, constants as fsConstants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants as fsConstants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { atomicReplace } from "./modfeed/win.js";
 import { dirname, join } from "node:path";
 import { readEvents, readFeed, appendEvent, makeEvent, newEventId, feedSeq, usage, fail, LEAD_ROLE, DEFAULT_FILE } from "./ledger.js";
 import { foldThreads } from "../core/ledger.js";
@@ -409,7 +410,7 @@ function writeWebhook(env, hook) {
   const dir = webhookDir(env), p = webhookPath(env, hook.id), tmp = p + "." + process.pid + "." + randomBytes(4).toString("hex") + ".tmp";
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  try { writeFileSync(tmp, JSON.stringify(hook) + "\n", { mode: 0o600, flag: "wx" }); chmodSync(tmp, 0o600); renameSync(tmp, p); }
+  try { writeFileSync(tmp, JSON.stringify(hook) + "\n", { mode: 0o600, flag: "wx" }); chmodSync(tmp, 0o600); atomicReplace(tmp, p); }
   catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 function dropWebhook(env, id) {
