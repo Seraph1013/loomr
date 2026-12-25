@@ -168,7 +168,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .child(markCol(id, g, statusMark(one && r.collapsed ? spaceStatus(all) : rowStatus(r), t)))
       .child(writing ? names.field(t) : h_flex().flex_1().min_w(0).gap(SPACE.s2).items_center()
         .child(div().min_w(0).truncate().when(label === LEAD, (el) => el.text_color(t.accent)).child(label))
-        .when(Boolean(own) && own !== LEAD && own !== label, (el) => el.child(D.small(div().id(`side-named-${tab?.id}`).min_w(0).truncate(), t, t.muted).child(own)))
+        .when(Boolean(own) && own !== LEAD && own !== label, (el) => el.child(D.small(div().id(`side-named-${tab?.id}`).min_w(0).flex_shrink(999).truncate(), t, t.muted).child(own)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(engine)))
         .when(Boolean(tag), (el) => el.child(div().id(`side-tag-${r.key}`).flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(tag))))
       .when(Boolean(alert), (el) => el.child(alert))
