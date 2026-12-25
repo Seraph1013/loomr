@@ -154,10 +154,10 @@ export function squadRows(rows) {
   return rows.filter((r) => { if ((r.depth ?? 0) === 0) squad = Boolean(r.orch); return squad; });
 }
 export const hasTabs = (space) => (space?.tabs ?? []).some((x) => !x.settled);
-export const spaceOpen = (picks, space) => picks?.[space.id] ?? hasTabs(space);
-export function pickSpace(picks, space, open, spaces) {
+export const spaceOpen = (picks, space, base = hasTabs(space)) => picks?.[space.id] ?? base;
+export function pickSpace(picks, space, open, spaces, base = hasTabs(space)) {
   const ids = new Set(spaces.map((s) => s.id)), out = Object.fromEntries(Object.entries(picks ?? {}).filter(([id]) => id !== space.id && ids.has(id)));
-  return open === hasTabs(space) ? out : { ...out, [space.id]: open };
+  return open === base ? out : { ...out, [space.id]: open };
 }
 export function buriedNeeds(needs, shown) {
   const seen = new Set([...shown].flatMap((id) => [...(needs.get(id) ?? [])]));
@@ -193,6 +193,22 @@ export function linkedKids(have, terms = [], leadCwds = null, alive = null) {
       if (!known.has(p)) p = up.has(p) ? null : bare(heir(k.cwd)?.key);
       if (p && known.has(p)) { known.add(key); out.push({ key, parent: p, term: k }); grew = true; }
     }
+  }
+  return out;
+}
+
+const within = (cwd, folder) => { const c = pathKey(cwd ?? ""), f = pathKey(folder ?? "").replace(/\/+$/, ""); return Boolean(c && f) && (c === f || c.startsWith(f + "-") || c.startsWith(f + "/")); };
+export function strayWorkers({ work, terms, shells, leadCwds, spaces, inTab }) {
+  const live = new Map((terms ?? []).filter((k) => (k?.state ?? "live") === "live").map((k) => [bare(k.address), k])), out = [];
+  const places = spaces.filter((s) => s.folder).sort((a, b) => b.folder.length - a.folder.length);
+  for (const [key, term] of live) {
+    if (!work?.[key] || inTab(key)) continue;
+    let up = bare(term.parent), taken = false;
+    for (const seen = new Set([key]); up && !seen.has(up) && !shells.has(up); up = bare(live.get(up)?.parent)) { seen.add(up); if (inTab(up) || work[up]) { taken = true; break; } }
+    if (taken) continue;
+    const shell = shells.get(up);
+    if (shell) out.push({ key, term, space: shell.space, parent: shell.key });
+    else if (!term.parent || live.has(bare(term.parent)) || !leadCwds.some((c) => within(term.cwd, c))) { const at = places.find((s) => within(term.cwd, s.folder)); if (at) out.push({ key, term, space: at.id, parent: null }); }
   }
   return out;
 }

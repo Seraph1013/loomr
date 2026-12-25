@@ -3,7 +3,7 @@ import { BAR, CONTROL, ICON_SIZE, NUDGE, RADIUS, SPACE, TYPE } from "./core/desi
 import { svg } from "gpui-kit";
 import { div, h_flex, v_flex } from "./ui.js";
 import { exec, checking, home, run } from "herdr";
-import { shared, setShared, spaces } from "./snap.js";
+import { shared, setShared, spaces, panes } from "./snap.js";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, barTop, hint, terminalHint, elsewhere } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
@@ -14,7 +14,7 @@ import { openNewTab, round, spec, iconPath, extras, KEY_FILL } from "./buttons.j
 import { KEY_ON, resourcesButton } from "./resources.js";
 import { gateAt, isMarked, loomrName, onWindows, KEY_GUARDED } from "./desk.js";
 import { GATE_SHORT, KEY_WORK } from "./core/gate.js";
-import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, pickSpace, descendantCounts, lineSlot, linkedKids, foldTree, foldIcon, foldStatus, mergeQuoteText, LEAD, SIDE_LINE, SIDE_KID_ICON, SIDE_FOLD } from "./core/herd.js";
+import { bare, agentTitle, engineOf, treeRows, sideLayout, squadRows, sessionTitle, shellLike, spaceOpen, hasTabs, pickSpace, descendantCounts, lineSlot, linkedKids, strayWorkers, foldTree, foldIcon, foldStatus, mergeQuoteText, LEAD, SIDE_LINE, SIDE_KID_ICON, SIDE_FOLD } from "./core/herd.js";
 import { tr } from "./core/i18n.js";
 
 export const SIDE_HEAD_H = BAR;
@@ -34,6 +34,16 @@ export function sideTools(t) {
   }).filter(Boolean));
 }
 
+let strayMemo = { key: [], list: [] };
+function strays() {
+  const { t, agentBy, orch, cwds } = frame(), work = shared(KEY_WORK), key = [t, agentBy, spaces(), panes(), work];
+  if (key.every((k, i) => k === strayMemo.key[i])) return strayMemo.list;
+  const shells = new Map(), inTab = (k) => Boolean(agentBy.get(k) && tabOf(agentBy.get(k)));
+  for (const s of spaces()) for (const tab of (s.tabs ?? []).filter((x) => !x.settled)) { const at = tabAgents(tab.id).length ? null : tabTerminal(tab); if (at && !isMarked(at)) shells.set(bare(at), { space: s.id, key: `tab:${tab.id}` }); }
+  const leadCwds = [...orch].map((id) => cwds[id] || termOf(id)?.cwd).filter(Boolean);
+  strayMemo = { key, list: work ? strayWorkers({ work, terms: t, shells, leadCwds, spaces: spaces(), inTab }) : [] };
+  return strayMemo.list;
+}
 export function sideRows(space = activeSpace(), agentsOnly = false) {
   const nodes = [], { t, agentBy } = frame();
   const skip = (a, term) => agentsOnly && shellLike(a, term);
@@ -43,6 +53,10 @@ export function sideRows(space = activeSpace(), agentsOnly = false) {
     if (marked) nodes.push({ key: bare(lone), parent: null, orch: true, tab, agent: null, term: termOf(lone), lead: true, waits: true });
     else if (!skip(lead, termOf(lead?.address))) nodes.push({ key: home, parent: parentOf(lead), orch: isOrch(lead), tab, agent: lead, lead: true });
     for (const a of list) if (a !== lead && !skip(a, termOf(a.address))) nodes.push({ key: bare(a.address), parent: parentOf(a), home, tab, agent: a, lead: false });
+  }
+  if (!agentsOnly) for (const { key, parent, term } of strays().filter((x) => x.space === space?.id && !nodes.some((n) => n.key === x.key))) {
+    const a = agentBy.get(key) ?? null;
+    nodes.push({ key, parent, ext: true, stray: true, tab: null, agent: a, term, lead: false });
   }
   const settled = new Set((space?.tabs ?? []).filter((x) => x.settled).map((x) => x.id));
   const terms = t.filter((k) => { const a = agentBy.get(bare(k.address)); return !(a && a.space === space?.id && settled.has(a.tab)) && !skip(a, k); });
@@ -75,8 +89,9 @@ export function orchSpaces() {
 
 export const KEY_SPACES = "loomr.side.spaces", KEY_LEAD_SPACES = "loomr.side.spaces.lead";
 const spacesKey = () => (orchMode() ? KEY_LEAD_SPACES : KEY_SPACES);
-export const isSpaceOpen = (space) => spaceOpen(shared(spacesKey()), space);
-export const setSpaceOpen = (space, open) => setShared(spacesKey(), pickSpace(shared(spacesKey()), space, open, spaces()));
+const startsOpen = (space) => hasTabs(space) || strays().some((x) => x.space === space.id);
+export const isSpaceOpen = (space) => spaceOpen(shared(spacesKey()), space, startsOpen(space));
+export const setSpaceOpen = (space, open) => setShared(spacesKey(), pickSpace(shared(spacesKey()), space, open, spaces(), startsOpen(space)));
 
 const workOf = (key) => shared(KEY_WORK)?.[key] ?? null;
 const rowBlocked = (r) => Boolean(gateAt(r.key)) || workOf(r.key)?.asks === true || (r.agent?.status ?? r.term?.status) === "blocked"
@@ -115,7 +130,7 @@ function openLinked(r) {
 }
 
 export function aloneIn(rows) {
-  const top = rows.filter((r) => !r.depth);
+  const top = rows.filter((r) => !r.depth && !r.stray);
   return top.length === 1 && top[0].orch && top[0].lead ? top[0] : null;
 }
 const ROW_PL = { alone: SPACE.s2, top: SPACE.s8, underAlone: SPACE.s4, kid: SPACE.s8 + SPACE.s2 };
@@ -171,6 +186,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
         .when(Boolean(own) && own !== LEAD && own !== label, (el) => el.child(D.small(div().id(`side-named-${tab?.id}`).min_w(0).truncate(), t, t.muted).child(own)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(engine)))
         .when(Boolean(tag), (el) => el.child(div().id(`side-tag-${r.key}`).flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(tag))))
+      .when(Boolean(workOf(r.key)?.unconfined), (el) => el.child(D.tag(div().id(`side-bare-${r.key}`), t, t.unverified).tooltip(tr("This worker runs without a sandbox: it can write anywhere you can, and an approval in this repo's ledger may not be yours.")).child(tr("Not isolated"))))
       .when(Boolean(alert), (el) => el.child(alert))
       .when(r.count > 0, (el) => el.child(div().id(`${id}-count`).flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(String(r.count))))
       .when(r.count > 0, (el) => el.child(fold(id, r)));
