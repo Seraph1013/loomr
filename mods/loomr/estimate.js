@@ -2,7 +2,7 @@ import { SPACE, TYPE } from "./core/design.js";
 import { splitBlocks, tableCells, isSpace, openFence, closesFence } from "./blocks.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, bubbleTextWidth, BUBBLE_GAP, IMAGES_LINE_H, CHIP_ROW, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT, CALL_H, CALLS_PAD,
   SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, CODE_BOX, CODE_MARGIN, CODE_PAD_X, TABLE_BOX, CELL_PAD_X, CELL_PAD_Y } from "./metrics.js";
-import { showsPictures, stripLayout } from "./pictures.js";
+import { picsOf, saidText, showsPictures, stripLayout } from "./pictures.js";
 
 export const READ_W = 760;
 export const GUTTER = 24;
@@ -391,12 +391,12 @@ const callCount = (row) => (row.chips || []).reduce((n, c) => n + (c.calls || []
 export function pictureBox(row, width, open = false, k = 1, zoom = 1) {
   if (!showsPictures(row) || row.from != null) return null;
   if (row.k === "user") {
-    const tw = bubbleTextWidth(width), layout = stripLayout(row.pics, tw);
-    const y = ROW_PAD_Y + BUBBLE_PAD_Y + markdownHeight(row.text || "", tw, null, k, zoom) + BUBBLE_GAP;
+    const tw = bubbleTextWidth(width), layout = stripLayout(picsOf(row), tw);
+    const y = ROW_PAD_Y + BUBBLE_PAD_Y + markdownHeight(saidText(row) || "", tw, null, k, zoom) + BUBBLE_GAP;
     return { x: width - BUBBLE_PAD_X - layout.w, y, layout };
   }
   if (row.k === "tools") {
-    const layout = stripLayout(row.pics, width, !open);
+    const layout = stripLayout(picsOf(row), width, !open);
     return { x: 0, y: CHIP_PAD_Y + CHIP_H + CHIP_GAP + (open ? callCount(row) * CALL_H + CHIP_GAP : 0), layout };
   }
   return null;
@@ -414,12 +414,12 @@ export function rowHeight(row, width, open = false, k = 1, zoom = 1) {
   switch (row.k) {
     case "user":
       if (row.from != null) return CHIP_ROW + (open ? markdownHeight(row.text || "", width - OPEN_INDENT, null, k, zoom) + CHIP_GAP : 0);
-      return markdownHeight(row.text || "", bubbleTextWidth(width), null, k, zoom)
-        + (showsPictures(row) ? BUBBLE_GAP + stripLayout(row.pics, bubbleTextWidth(width)).h : row.images ? BUBBLE_GAP + IMAGES_LINE_H : 0)
+      return markdownHeight(saidText(row) || "", bubbleTextWidth(width), null, k, zoom)
+        + (showsPictures(row) ? BUBBLE_GAP + stripLayout(picsOf(row), bubbleTextWidth(width)).h : row.images ? BUBBLE_GAP + IMAGES_LINE_H : 0)
         + 2 * BUBBLE_PAD_Y + 2 * ROW_PAD_Y;
     case "assistant": return markdownHeight(row.text || "", width, null, k, zoom) + 2 * ROW_PAD_Y;
     case "tools": {
-      const pics = showsPictures(row) ? CHIP_GAP + stripLayout(row.pics, width, !open).h : 0;
+      const pics = showsPictures(row) ? CHIP_GAP + stripLayout(picsOf(row), width, !open).h : 0;
       return CHIP_ROW + (open ? callCount(row) * CALL_H + CALLS_PAD : 0) + pics;
     }
     case "fold": return CHIP_ROW;

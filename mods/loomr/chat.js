@@ -15,7 +15,7 @@ import * as sidecar from "./sidecar.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom, newerFrom, applyNewer, closeWindow, liveRows } from "./feedstate.js";
 import { FindBar } from "./findbar.js";
 import { FS, GUTTER, columnWidth, rowHeight, roughHeight, textY, textBox, pictureBox, rhythm } from "./estimate.js";
-import { PictureLoader, showsPictures, stripLayout, stripHit, drawable } from "./pictures.js";
+import { PictureLoader, picsOf, saidText, showsPictures, stripLayout, stripHit, drawable } from "./pictures.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth, bubbleTextWidth, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT,
   CALL_H, SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, PIC_W, PIC_MAX } from "./metrics.js";
 import { Composer } from "./composer.js";
@@ -628,8 +628,8 @@ export class ChatView {
         if (row.from != null) return this.agentNote(row, t, md);
         return h_flex().w_full().justify_end().py(ROW_PAD_Y)
           .child(v_flex().max_w(bubbleWidth(this.colWidth())).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(RADIUS.xl).bg(t.raised).text_color(t.foreground)
-            .child(md(row.text, bubbleTextWidth(this.colWidth())))
-            .when(showsPictures(row), (el) => el.child(h_flex().w_full().justify_end().child(this.strip(row, t, stripLayout(row.pics, bubbleTextWidth(this.colWidth()))))))
+            .when(Boolean(saidText(row)), (el) => el.child(md(saidText(row), bubbleTextWidth(this.colWidth()))))
+            .when(showsPictures(row), (el) => el.child(h_flex().w_full().justify_end().child(this.strip(row, t, stripLayout(picsOf(row), bubbleTextWidth(this.colWidth()))))))
             .when(!showsPictures(row) && Boolean(row.images), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(trn(row.images, "1 image", "{0} images")))));
       case "assistant":
         return div().w_full().py(ROW_PAD_Y).text_color(t.foreground).child(md(row.text));
@@ -681,7 +681,7 @@ export class ChatView {
           .child(oneLine(c.text))
           .when(running, (el) => el.child(svg(icon("spinner")).size(ICON_SIZE).text_color(t.working).spin(MOTION.spin)))
           .child(svg(icon(open ? "chevron-up" : "chevron-down")).size(ICON_SIZE).flex_none().text_color(t.dim)))));
-    const pics = showsPictures(row) ? this.strip(row, t, stripLayout(row.pics, this.colWidth(), !open)) : null;
+    const pics = showsPictures(row) ? this.strip(row, t, stripLayout(picsOf(row), this.colWidth(), !open)) : null;
     if (!open) return pics ? box.child(pics) : box;
     const calls = chips.flatMap((c) => c.calls || []);
     return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(SPACE.s2).items_center().text_size(TYPE.meta.size)
@@ -694,14 +694,14 @@ export class ChatView {
   }
 
   strip(row, t, layout) {
-    const log = this.feed()?.path ?? null, all = drawable(row.pics), z = appZoom();
+    const log = this.feed()?.path ?? null, all = drawable(picsOf(row)), z = appZoom();
     const box = { w: Math.round(PIC_W * z * 2), h: Math.round(layout.maxH * z * 2) };
     const tiles = layout.tiles.map((tile) => {
       const s = log ? this.pictures.want(log, all[tile.i], box) : { failed: true };
       const el = div().absolute().left(tile.x).top(tile.y).w(tile.w).h(tile.h).rounded(RADIUS.s).overflow_hidden().bg(t.chrome);
       if (s.src) return el.child(image(s.src).w(tile.w).h(tile.h));
       el.border(1).border_color(t.border);
-      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(SPACE.s1).text_size(TYPE.meta.size).text_color(t.dim).child(div().truncate().child(tr("Picture not available"))) : el;
+      return s.failed && tile.w >= 64 ? el.flex().items_center().justify_center().px(SPACE.s1).text_size(TYPE.meta.size).text_color(t.dim).child(div().max_w_full().whitespace_normal().child(all[tile.i].attached ? tr("Picture not found: {0}", all[tile.i].file.split(/[\\/]/).at(-1)) : tr("Picture not available"))) : el;
     });
     const m = layout.more;
     if (m) tiles.push(div().absolute().left(m.x).top(m.y).w(m.w).h(m.h).rounded(RADIUS.s).bg(t.chrome).flex().items_center().justify_center()
@@ -749,7 +749,7 @@ export class ChatView {
     const z = appZoom(), lp = e?.local_position;
     const cut = part2 && this.split?.id === key ? this.split.cut : 0;
     const hit = lp && showsPictures(row) ? this.pictureAt(row, lp.x / z, lp.y / z + cut) : null;
-    const pic = hit?.i != null ? { label: tr("Open picture"), act: "open-picture", args: { log: this.feed()?.path, pic: drawable(row.pics)[hit.i] } } : null;
+    const pic = hit?.i != null ? { label: tr("Open picture"), act: "open-picture", args: { log: this.feed()?.path, pic: drawable(picsOf(row))[hit.i] } } : null;
     if (!(row.k === "assistant" || row.k === "user")) return pic ? openMenu(menuItems("消息菜单", [["打开图片", pic]])) : null;
     const items = pic ? [["打开图片", pic]] : [];
     const at = textBox(row, this.colWidth(), this.open.has(row.id));
@@ -770,7 +770,7 @@ export class ChatView {
     const i = rows.indexOf(row), at = showsPictures(row) ? this.pressIn(i) : null;
     const hit = at ? this.pictureAt(row, at.x, at.y) : null;
     this.press = null;
-    if (hit?.i != null || hit?.more) { openViewer(this.feed()?.path, row.pics, hit.more ? PIC_MAX : hit.i); return; }
+    if (hit?.i != null || hit?.more) { openViewer(this.feed()?.path, picsOf(row), hit.more ? PIC_MAX : hit.i); return; }
     if (row.k === "fold" || row.k === "tools" || (row.k === "user" && row.from != null)) {
       if (this.open.has(row.id)) this.open.delete(row.id); else this.open.add(row.id);
       this.prepare(cx); cx.notify();

@@ -254,6 +254,7 @@ export const ZH = Object.freeze({
   "Back to {0}": "改回 {0}",
   "Use Claude ({0})": "改用 Claude（{0}）",
   "The settings could not be read. {0}": "设置读不出来。{0}",
+  "Picture not found: {0}": "图片找不到了：{0}",
   "Nothing was changed. {0}": "没有改动。{0}",
   "automatic": "自动选择",
   "The send button, the current row and selection marks": "发送按钮、当前项和选中标记",
