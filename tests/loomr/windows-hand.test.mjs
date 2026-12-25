@@ -10,7 +10,8 @@ import { SideView } from "../../mods/loomr/side.js";
 import { ChatView, ROW_STEP } from "../../mods/loomr/chat.js";
 import { spaceItems } from "../../mods/loomr/menu.js";
 import { terminalTakes } from "../../mods/loomr/keys.js";
-import { realCodeBoxes, CODE_MARGIN } from "../../mods/loomr/mdblocks.js";
+import { realCodeBoxes } from "../../mods/loomr/mdblocks.js";
+import { CODE_MARGIN } from "../../mods/loomr/metrics.js";
 import { openPictureOnWindows } from "../../mods/loomr/sidecar.js";
 import { KEY_SCREEN, KEY_SIDEBAR } from "../../mods/loomr/state.js";
 

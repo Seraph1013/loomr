@@ -19,7 +19,7 @@ import {
   LED_COLOR, TERMINAL_STATES, terminalState, leadState, lru, compactThread, withLive, isPending, isSettled,
 } from "../core/view.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
-import { LIGHT, DARK } from "../core/design.js";
+import { LIGHT } from "../core/design.js";
 import { fake, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";

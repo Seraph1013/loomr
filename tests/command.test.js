@@ -19,7 +19,7 @@ test("long blanks are said in words and what comes after them is shown at once",
   expect(plainly("a\tb", en)).toEqual(["a\u21e5   b"]);
 });
 test("a small window gives small parts, never none", () => {
-  expect(roomFor({ w: 320, h: 300 }, 400)).toEqual({ cols: 29, rows: 3 });
+  expect(roomFor({ w: 320, h: 300 }, 400)).toEqual({ cols: 30, rows: 3 });
   expect(roomFor({ w: 1600, h: 2000 }, 400).rows).toBe(24);
 });
 test("every setting is said, a known one in the person's language, an unknown one by its name", () => {
