@@ -5,7 +5,7 @@ import { PERMIT } from "../../core/asked.js";
 
 const TAIL_BYTES = 4 * 1024 * 1024, SIDE_LOGS = 8, SIDE_MS = 24 * 3600 * 1000, COMMAND_MOST = 20_000, AFTER_MOST = 8;
 const RULE = /^\u2500{10,}\s*$/, DASH = /^\u254c{10,}\s*$/, MORE = /^\s*[\u2191\u2193]\s*\d+\s+more\b|\[\u2026\s*\d+\s+lines?\]/i, GUTTER = /^\s*\u2502 ?/;
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udc7f]/;
+const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u17b4\u17b5\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb]|[\u180b-\u180f]|[\ufe00-\ufe0e]|\u034f|\udb40[\udc00-\udc7f]/;
 const PLAIN = /^[\t\n\x20-\x7e\u00a1-\u00ac\u00ae-\u017f\u0391-\u03a9\u03b1-\u03c9\u0410-\u044f\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u2190-\u2193\u2500-\u257f\u3000-\u3029\u3030-\u3096\u309b-\u30ff\u4e00-\u9fff\uac00-\ud7a3\uff01-\uff5e]*$/;
 const ASKS = /wouldyouliketo|doyouwantto/, HEADS = /bashcommand|powershellcommand|(?:create|overwrite|edit|read)file|fetch/, LINES = /[\u2500-\u257f]{3}/;
 const blank = (l) => squash(l) === "", flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), slashed = (p) => squash(p).replaceAll("\\", "/");

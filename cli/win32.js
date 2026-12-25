@@ -25,7 +25,6 @@ function api() {
     CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "u64"], returns: "u64" },
     ReadFile: { args: ["u64", "ptr", "u32", "ptr", "ptr"], returns: "i32" },
     LockFileEx: { args: ["u64", "u32", "u32", "u32", "u32", "ptr"], returns: "i32" },
-    GetLastError: { args: [], returns: "u32" },
   }).symbols;
   const n = dlopen("ntdll.dll", {
     NtQueryInformationProcess: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" },

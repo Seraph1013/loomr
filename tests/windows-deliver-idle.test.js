@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { existsSync, linkSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendEvent, makeEvent, readEvents } from "../cli/ledger.js";

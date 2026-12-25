@@ -1,7 +1,7 @@
 import { relativeIn, samePath } from "../core/path.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { look, readEvents, readThread, appendEvent, appendEvents, makeEvent, externalize, fullBody, Exit, LEAD_ROLE, DEFAULT_FILE } from "./ledger.js";
 import { openDb, tryLock } from "./db.js";
 import { askedHead, sameHead } from "../core/ledger.js";

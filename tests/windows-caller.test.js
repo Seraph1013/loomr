@@ -7,7 +7,7 @@ import { markerOf, writeMarker } from "../cli/registry.js";
 import { verdict } from "../cli/guard.js";
 import { run } from "../cli/feed.js";
 
-const win = test.skipIf(process.platform !== "win32"), dir = mkdtempSync(join(tmpdir(), "caller-")), file = join(dir, "loomr.db"), CLI = join(import.meta.dir, "../cli/main.js");
+const win = test.skipIf(process.platform !== "win32"), dir = mkdtempSync(join(tmpdir(), "caller-")), file = join(dir, "loomr.db");
 const line = (...names) => names.map((n, i) => ({ pid: 100 + i, name: n + ".exe" })), good = () => ({ ok: true });
 const ask = (names, { commands = {}, env = {}, terminals = [], trust = good } = {}) =>
   agentCaller({ file, env, line: line(...names), said: (pid) => commands[names[pid - 100]] ?? "", trust, exec: async () => ({ code: 0, stdout: JSON.stringify({ terminals }), stderr: "" }) });

@@ -31,7 +31,6 @@ async function rig() {
   };
   return { root, main, file, clone: clone.dir, branch: clone.branch, outbox, tmp, env, box };
 }
-const cmd = (line) => ["env", "X=1", "sh", "-c", 'cd "$0" || exit 1; eval "$1"', ".", line];
 
 win("detectSandbox finds the write sandbox on Windows, and says null when its self-test fails", () => {
   expect(detectSandbox(process.env)).toBe("winbox");

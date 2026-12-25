@@ -25,7 +25,7 @@ const HERE = /@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g, HEREDOC = /(?<!<)<<(?!<)-?
 export function commandsIn(command, dialect) {
   const docs = [], hold = (body) => { docs.push(body); return " \u0002" + (docs.length - 1) + " "; };
   const s = command.replace(/\r\n/g, "\n").replace(HERE, (_, _q, body) => hold(body)).replace(HEREDOC, (_, _q, _w, rest, body) => hold(body) + rest).replace(dialect === "ps" ? /\u0060\n/g : /\\\n/g, " ");
-  const out = [], escape = { ps: "\u0060", sh: "\\", cmd: "^" }[dialect];
+  const out = [], escaper = { ps: "\u0060", sh: "\\", cmd: "^" }[dialect];
   let now = null, w = null, want = null, piped = false;
   const cur = () => (now ??= { words: [], writes: [], reads: [], docs: [], piped });
   const add = (t) => { w = (w ?? "") + t; };
@@ -49,7 +49,7 @@ export function commandsIn(command, dialect) {
       add("");
       let j = i + 1;
       for (; j < s.length; j++) {
-        if (s[j] === escape && j + 1 < s.length && (dialect !== "sh" || '"\\$\u0060\n'.includes(s[j + 1]))) add(s[++j] === "$" ? LITERAL : s[j]);
+        if (s[j] === escaper && j + 1 < s.length && (dialect !== "sh" || '"\\$\u0060\n'.includes(s[j + 1]))) add(s[++j] === "$" ? LITERAL : s[j]);
         else if (s[j] === '"') { if (dialect === "ps" && s[j + 1] === '"') { add('"'); j++; } else break; }
         else if (s[j] === "\u0060" && dialect === "sh") j = ticks(j);
         else if (s[j] === "$" && s[j + 1] === "(") { const k = inner(j + 2); out.push(...commandsIn(s.slice(j + 2, k - 1), dialect)); add("$()"); j = k - 1; }
@@ -57,7 +57,7 @@ export function commandsIn(command, dialect) {
       }
       i = j;
     } else if (c === "\u0060" && dialect === "sh") i = ticks(i);
-    else if (c === escape) { if (i + 1 < s.length) add(s[++i] === "$" ? LITERAL : s[i]); }
+    else if (c === escaper) { if (i + 1 < s.length) add(s[++i] === "$" ? LITERAL : s[i]); }
     else if (c === "#" && w === null && dialect !== "cmd") { const j = s.indexOf("\n", i); i = (j < 0 ? s.length : j) - 1; }
     else if (c === "$" && s[i + 1] === "(") { const k = inner(i + 2); out.push(...commandsIn(s.slice(i + 2, k - 1), dialect)); add("$()"); i = k - 1; }
     else if (c === "$" && s[i + 1] === "{") { const j = s.indexOf("}", i); add(s.slice(i, j < 0 ? s.length : j + 1)); i = j < 0 ? s.length : j; }
