@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -142,7 +142,7 @@ test("clicks on cross-directory rows: an agent opens in its own space and tab; a
   assert.equal(o.layout.children[1].content.terminal, "t-sh");
   assert.equal(o.layout.children[0].content.props.name, "build-watch");
   byId(render(), "side-agent-t-x1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-x1" } }]);
+  assert.deepEqual(overlayProps(log.overlays.at(-1)).items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-x1" } }]);
 });
 
 test("descendantCounts, foldTree and foldIcon: totals per row, collapse hides the whole subtree, empty rows never fold", () => {

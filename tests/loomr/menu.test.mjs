@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -22,7 +22,7 @@ test("a tab's menu: rename, move, terminal, panes, splits, put away, close; ends
   assert.deepEqual(labels(tabItems(list[0], { agent: fake.agents[0], list })),
     ["Rename…", "Move right", "Open terminal", "Show panes", "Split right", "Split down", "Put away", "Close tab"]);
   assert.deepEqual(labels(tabItems(list[1], { list, spaceId: "sp1" })), ["Open", "Rename…", "Move left", "Put away", "Close tab"]);
-  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["New tab here", "New Lead here…", "Rename…", "Close workspace…"]);
+  assert.deepEqual(labels(spaceItems(fake.spaces[0])), ["New tab here", "New Lead here…", "Rename workspace…", "Close workspace…"]);
 });
 
 test("right-click on a sidebar tab opens the menu at the pointer; a menu row runs its command and closes", () => {
@@ -31,10 +31,11 @@ test("right-click on a sidebar tab opens the menu at the pointer; a menu row run
   byId(el, "side-tab-tb2")._h.on_mouse_down_right?.({}, { stop_propagation: () => { stopped = true; } });
   const o = log.overlays.at(-1);
   assert.ok(stopped);
-  assert.equal(o.kind, "popup"); assert.equal(o.at, "pointer"); assert.equal(o.props.view, "menu");
-  fake.props = { view: "menu", items: o.props.items, overlay: "o1" };
+  assert.equal(o.kind, "popup"); assert.equal(o.at, "pointer"); assert.equal(overlayProps(o).view, "menu");
+  const { items } = overlayProps(o);
+  fake.props = { view: "menu", items, overlay: "o1" };
   const m = new MenuView(fakeCx()).render(fakeCx());
-  const i = o.props.items.findIndex((x) => x.label === "Close tab");
+  const i = items.findIndex((x) => x.label === "Close tab");
   byId(m, `menu-${i}`)._h.on_click({}, fakeCx());
   assert.deepEqual(log.closed, ["o1"]);
   assert.deepEqual(log.run.at(-1), ["tab.close", { id: "tb2" }]);

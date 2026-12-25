@@ -151,7 +151,9 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   await enter("stuck in the box\n");
   const [r] = c.receiptsOf("t1");
   assert.equal(r.state, "unsubmitted");
-  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^The text is in the agent's box but did not go\. Press Enter in the terminal\. Clear and resend Open terminal ×$/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${r.id}`)), /^The text is in the agent's box but did not go\. Press Enter in the terminal\. Clear and resend Open terminal$/);
+  const cross = byId(receipts(), `receipt-drop-${r.id}`);
+  assert.match(cross.kids[0]._a.path, /close\.svg$/); assert.equal(cross._a.tooltip, "Dismiss");
   rows.t1 = [...rows.t1, user("u9", "unrelated")];
   await poll();
   assert.equal(c.receiptsOf("t1").length, 1);
@@ -168,7 +170,7 @@ test("(d) unsubmitted or a failed send keeps the bubble with the reason and a wa
   await enter("lost\n");
   const f = c.receiptsOf("t1").at(-1);
   assert.equal(f.state, "failed");
-  assert.match(textOf(byId(receipts(), `receipt-state-${f.id}`)), /terminal is gone\. Retry ×$/);
+  assert.match(textOf(byId(receipts(), `receipt-state-${f.id}`)), /terminal is gone\. Retry$/);
   const n = sent.length;
   byId(receipts(), `receipt-drop-${f.id}`)._h.on_click({}, cx);
   assert.equal(c.receiptsOf("t1").includes(f), false);

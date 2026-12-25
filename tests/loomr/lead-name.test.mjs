@@ -127,7 +127,7 @@ test("double click writes the name in the row: Enter saves it through loomr lead
   v.names.input._h.submit({}, cx); await tick();
   assert.deepEqual(renames(), [["lead", "rename", "t1", "--name", "Atlas desk", "--json"]]);
   assert.equal(byId(el(), "side-lead-name"), null);
-  assert.equal(rowText(el(), 1), "Atlas desk LEAD agy");
+  assert.equal(rowText(el(), 1), "Atlas desk agy");
   assert.deepEqual(log.notify, []);
 });
 

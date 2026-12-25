@@ -143,7 +143,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
     : h_flex().w(ICON_SIZE).flex_none().justify_center().child(mark);
   const fold = (id, r) => foldButton(t, `${id}-fold`, !r.collapsed, r.collapsed ? tr("Show workers") : tr("Hide workers"), () => toggleFold(r.key));
   const row = (r, g) => {
-    const { tab, agent: a, lead, ext } = r, one = alone && r.key === alone.key ? space : null, own = one ? leadName(a) : null;
+    const { tab, agent: a, lead, ext } = r, one = alone && r.key === alone.key ? space : null, own = one ? tabBase(tab, a) : null;
     const id = lead ? `side-tab-${tab.id}` : `side-agent-${r.key}`, kids = lead && split.has(tab.id);
     const gate = gateAt(r.key), alert = alertMark(id, (rowBlocked(r) ? 1 : 0) + (r.collapsed ? under.get(r.key) : 0) + (one ? grab?.left ?? 0 : 0), t, ...(gate && !r.collapsed ? [tr(GATE_SHORT[gate.kind])] : []));
     const on = here && !ext && tab.active && (lead ? !kidOn : cur?.address === a.address);
@@ -168,7 +168,7 @@ export function sideTabs(t, floating = false, space = activeSpace(), rows = side
       .child(markCol(id, g, statusMark(one && r.collapsed ? spaceStatus(all) : rowStatus(r), t)))
       .child(writing ? names.field(t) : h_flex().flex_1().min_w(0).gap(SPACE.s2).items_center()
         .child(div().min_w(0).truncate().when(label === LEAD, (el) => el.text_color(t.accent)).child(label))
-        .when(Boolean(own && own !== label), (el) => el.child(D.small(div().id(`side-named-${tab?.id}`).min_w(0).truncate(), t, t.muted).child(own)))
+        .when(Boolean(own) && own !== LEAD && own !== label, (el) => el.child(D.small(div().id(`side-named-${tab?.id}`).min_w(0).truncate(), t, t.muted).child(own)))
         .when(Boolean(engine), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(engine)))
         .when(Boolean(tag), (el) => el.child(div().id(`side-tag-${r.key}`).flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(tag))))
       .when(Boolean(alert), (el) => el.child(alert))
