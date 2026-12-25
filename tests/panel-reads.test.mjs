@@ -8,7 +8,7 @@ import { stageMod } from "./stage-mod.mjs";
 import { fake, log, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
-import { ACTION, SUMMARY_CHARS, bodyOf, cardStatus, deliverableGroups, eventBodyText, troubleOf } from "../core/view.js";
+import { ACTION, SUMMARY_CHARS, bodyOf, cardStatus, deliverableGroups, eventLines, eventBodyText, troubleOf } from "../core/view.js";
 import { DEFAULT_ACCEPT } from "../cli/launch.js";
 import { KINDS } from "../cli/ledger.js";
 import { askToAdd } from "../core/limits.js";
@@ -81,4 +81,8 @@ test("a proposed limit has a label of its own, and its last step says what the a
     assert.deepEqual(all.map((t) => Boolean(byId(draw(t), "limit-tag-" + t.thread))), [true, true, false]);
     assert.match(last(all[0]), /takes effect/); assert.match(last(all[1]), /ends/); assert.doesNotMatch(last(all[2]), /limit/i);
   } finally { await r.done(); }
+});
+
+test("what a check said about a refused branch keeps its lines when opened", () => {
+  assert.equal(eventLines({ kind: "attempt_bounce", role: "system", gate: "check", body: "check gate: 2 bad:\n  1. one\n  2. two" }).split("\n").length, 3);
 });

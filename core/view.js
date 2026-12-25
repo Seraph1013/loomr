@@ -310,12 +310,12 @@ export function eventsFor(events, threadId) {
   return Array.isArray(v) ? v : v?.events ?? [];
 }
 const plainOne = plain;
-export const eventLines = (e) => (e?.body?.includes("\n") && !REFUSED.has(e.kind) ? eventBodyText(e, plainLines) : null);
+export const eventLines = (e) => (e?.body?.includes("\n") ? eventBodyText(e, plainLines) : null);
 const isObservation = (e) => e.kind === "observe_ok" || e.kind === "observe_drift";
-const refusal = (e) => { const cut = `${e.gate} gate: `, said = plain(e.body); return JUDGED[e.gate] ? tr("{0}: {1}", tr(JUDGED[e.gate]), said.startsWith(cut) ? said.slice(cut.length) : said) : said; };
+const refusal = (e, plain) => { const cut = `${e.gate} gate: `, said = plain(e.body); return JUDGED[e.gate] ? tr("{0}: {1}", tr(JUDGED[e.gate]), said.startsWith(cut) ? said.slice(cut.length) : said) : said; };
 export function eventBodyText(e, plain = plainOne) {
   if (!e) return "";
-  if (REFUSED.has(e.kind)) return refusal(e);
+  if (REFUSED.has(e.kind)) return refusal(e, plain);
   if (isObservation(e)) return [plain(e.summary), e.dead_end && e.dead_end !== e.summary && tr("dead end: {0}", plain(e.dead_end))].filter(Boolean).join(" · ");
   if (e.kind === "dispatch") return ["→ " + (e.assignee?.worker ?? "?"), e.body === DEFAULT_NOTE ? tr(DEFAULT_NOTE) : plain(e.body)].filter(Boolean).join(" · ");
   if (e.kind === "reparent") return plain(e.body) || (e.parent_thread ? tr("Moved under {0}", e.parent_thread) : tr("Detached from parent"));
