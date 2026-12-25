@@ -1,5 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { CLEAR } from "../../core/design.js";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
@@ -158,11 +159,11 @@ test("a question with unread ones never reads the others without a click", async
   assert.ok(byId(c.view("t1", T), "card-all"));
 });
 
-test("the card has no outer border; Next and Send sit at the right end, after the hint", async () => {
+test("the card has one hairline; Next and Send sit at the right end, after the hint", async () => {
   cardNow = question;
   const cx = fakeCx(); const c = new Cards(); await c.poll(cx, "t1", true);
   const el = c.view("t1", T);
-  assert.equal(el._a.border, undefined);
+  assert.equal(el._a.border, 1);
   const row = (function find(n) { return n?.kids?.some?.((k) => k._a?.id === "card-next") ? n : (n?.kids ?? []).map(find).find(Boolean); })(el);
   const ids = row.kids.map((k) => k._a?.id ?? (textOf(k).includes("picks") ? "hint" : "gap"));
   assert.equal(ids.at(-1), "card-next");
@@ -536,15 +537,15 @@ test("single-choice UI: option renders unselected while own answer is non-empty,
 
   c.others[0].set_value("olive"); c.others[0]._h.change({}, cx);
   el = c.view("t1", T);
-  assert.equal(byId(el, "card-q0-o0")._a.bg, "#background", "old single-choice pick renders unselected while other is active");
-  assert.equal(byId(el, "card-q0-o0")._a.border_color, "#border");
+  assert.equal(byId(el, "card-q0-o0")._a.bg, "#raised", "old single-choice pick renders unselected while other is active");
+  assert.equal(byId(el, "card-q0-o0")._a.border_color, CLEAR);
   assert.equal(byId(el, "card-q0-other")._a.bg, "#selected");
   assert.ok(c.byAgent.get("t1").picks.get(0)?.has(0), "e.picks keeps the picked index");
 
   c.others[0].set_value(""); c.others[0]._h.change({}, cx);
   el = c.view("t1", T);
   assert.equal(byId(el, "card-q0-o0")._a.bg, "#selected", "clearing other restores single-choice pick highlight");
-  assert.equal(byId(el, "card-q0-other")._a.bg, "#background");
+  assert.equal(byId(el, "card-q0-other")._a.bg, "#raised");
 
   byId(el, "card-next")._h.on_click({}, cx);
   byId(c.view("t1", T), "card-q1-o0")._h.on_click({}, cx);
@@ -633,7 +634,7 @@ test("in a low window a short command and its settings stay on one card; a long 
   cardNow = q("$ echo hi"); await c.poll(cx, "t1", true);
   assert.equal(byId(c.view("t1", T), "card-pages"), null); assert.ok(byId(c.view("t1", T), "card-params"));
   cardNow = q("$ " + "x\n".repeat(20)); await c.poll(cx, "t1", true, true);
-  assert.ok(byId(c.view("t1", T), "card-pages")); assert.equal(textOf(byId(c.view("t1", T), "card-command")).split("\n").length, 3);
+  assert.ok(byId(c.view("t1", T), "card-pages")); assert.equal(textOf(byId(c.view("t1", T), "card-command")).split("\n").length, 5);
 });
 
 test("a Codex permission: Yes waits for the last part, No does not", async () => {

@@ -43,3 +43,4 @@ export const openOverlay = (spec) => {
   return "o1";
 };
 export const closeOverlay = (id) => { (log.closed ??= []).push(id); return null; };
+export const overlayProps = (o) => o?.props ?? o?.layout?.children?.[0]?.content?.props ?? {};

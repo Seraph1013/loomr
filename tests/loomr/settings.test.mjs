@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -74,7 +74,7 @@ test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
   assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);
-  assert.equal(opt(el, "orchestrator_mode", "on")._a.bg, "#selected");
+  assert.equal(opt(el, "orchestrator_mode", "on")._a.bg, "#float");
   press(opt(el, "orchestrator_mode", "off"));
   await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(JSON.parse(file), { mine: 1, orchestrator_mode: false });
@@ -88,7 +88,7 @@ test("text size: three choices under Chat; Large writes the file and scales the 
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
   for (const x of ["small", "default", "large"]) assert.ok(opt(el, "text_size", x), x);
-  assert.equal(opt(el, "text_size", "default")._a.bg, "#selected");
+  assert.equal(opt(el, "text_size", "default")._a.bg, "#float");
   press(opt(el, "text_size", "large"));
   await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(JSON.parse(file), { mine: 1, text_size: "large" });
@@ -116,14 +116,14 @@ test("a change keeps the other keys and every view sees it at once", async () =>
   await loadConfig();
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
-  assert.equal(opt(el, "status_row", "show")._a.bg, "#selected");
+  assert.equal(opt(el, "status_row", "show")._a.bg, "#float");
   press(opt(el, "status_row", "hide"));
   await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(JSON.parse(file), { mine: 1, status_row: "hide" });
   assert.equal(setting("status_row"), "hide");
   assert.ok(log.shared.some(([k]) => k === KEY_CONFIG), "shared, so the other copies redraw");
   el = v.render(fakeCx());
-  assert.equal(opt(el, "status_row", "hide")._a.bg, "#selected");
+  assert.equal(opt(el, "status_row", "hide")._a.bg, "#float");
   file = JSON.stringify({ mine: 2 });
   assert.equal(await setSetting("remote_helper", "never"), true);
   assert.deepEqual(JSON.parse(file), { mine: 2, remote_helper: "never" });
@@ -158,11 +158,11 @@ test("settings layout: one column (title and round close, sections, footer note)
   assert.deepEqual([...stops].sort((x, y) => x - y), stops, "Tab goes top to bottom");
 });
 
-const settingsDialogs = () => log.overlays.filter((o) => o.props?.view === "settings");
+const settingsDialogs = () => log.overlays.filter((o) => overlayProps(o).view === "settings");
 function assertDialog(o) {
-  assert.equal(o.mod, "loomr");
+  assert.equal(o.layout.children[0].content.mod, "loomr");
   assert.equal(o.kind, "dialog");
-  assert.equal(o.frame, undefined);
+  assert.deepEqual([o.frame, o.layout.radius], ["none", 16]);
   assert.ok(!o.modal);
 }
 

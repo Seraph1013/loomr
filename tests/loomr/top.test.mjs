@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -32,7 +32,7 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   assert.equal(byId(el, "side-tab-tb-gone"), null, "a settled tab is omitted");
   assert.match(textOf(byId(el, "side-tab-tb-t1")), /api/);
   assert.equal(textOf(byId(el, "side-tab-tb-t2")), "claude · t2");
-  assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3 !", "it waits for the human");
+  assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3 1", "it waits for the human");
   assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
 });
 
@@ -154,7 +154,7 @@ test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its
     assert.doesNotMatch(textOf(byId(el, `side-tab-${id}`)), /×/);
   }
   byId(el, "side-tab-tb-t1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
+  assert.ok(overlayProps(log.overlays.at(-1)).items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
   assert.deepEqual(log.run, [], "the right-click alone closes nothing");
 });
 

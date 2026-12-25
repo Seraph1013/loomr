@@ -1,8 +1,9 @@
-import { CLEAR, CONTROL, ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
+import * as D from "./core/design.js";
+import { CLEAR, CONTROL, ICON_SIZE, RADIUS, SPACE } from "./core/design.js";
+import { svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex } from "./ui.js";
+import { div, v_flex, h_flex, look, host, custom } from "./ui.js";
 import { exec, checking, home, spaces, shared, appHome, readTextFile, watchFolder, window } from "herdr";
-import { INK, alpha, txt, flexCenter, softFill } from "./kit/tokens.js";
 import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
 import * as C from "./core/outline.js";
@@ -24,7 +25,7 @@ export const OUTLINE_KEYS = [
 ];
 const keeper = keyKeeper({ now: Date.now, watch: () => watchFolder(appHome()), look: async () => { try { return `${shared("layout")}\n${await readTextFile(`${appHome()}/keys.json`)}`; } catch { return null; } } });
 
-const INDENT = 18, EDIT_SETTLE_MS = 300, TYPE_SAVE_MS = 350;
+const INDENT = 16, EDIT_SETTLE_MS = 300, TYPE_SAVE_MS = 350;
 const rangeOf = (caret, len) => {
   const at = (x) => Math.max(0, Math.min(x, len));
   if (caret && typeof caret === "object") return { start: at(caret.start), end: at(caret.end) };
@@ -50,8 +51,8 @@ class Sheet {
 }
 
 export class OutlineTab {
-  constructor(host, cx) {
-    this.host = host;
+  constructor(owner, cx) {
+    this.host = owner;
     this.sheets = new Map(); this.sheet = new Sheet(null);
     this.hover = null; this.editing = null; this.editAt = 0; this.send = null;
     live(this, "editInput", () => InputState.new({ placeholder: tr("Write a note…") }), (input) => {
@@ -319,165 +320,106 @@ export class OutlineTab {
     });
   }
 
-  key(id, label, tip, on, fn) {
-    return flexCenter().id(id).h(22).min_w(22).px(5).rounded(INK.clean ? 7 : 3).text_size(11.5).tooltip(tip)
-      .when(on, (el) => el.cursor_pointer().text_color(INK.muted).hover((s) => s.bg(INK.well).text_color(INK.foreground)).on_click(stop(fn)))
-      .when(!on, (el) => el.text_color(alpha(INK.dim, "80")))
-      .child(label);
+  btn(id, label, fn, opts = {}) { return D.button(div().id(id).role("button"), look(), { small: true, ...opts, fn }).child(label); }
+  icon(name) { return svg("mods/loomr/icons/" + name + ".svg").size(ICON_SIZE).flex_none(); }
+  key(id, name, tip, on, fn, hot) {
+    return D.button(div().id(id).role("button").accessibility_label(tip).tooltip(tip), look(), { kind: "ghost", small: true, icon: true, off: !on, fn }).bg(CLEAR).when(!hot, (el) => el.opacity(0).focus((s) => s.opacity(1))).child(this.icon(name));
   }
-
-  pill(id, label, color, extra = null) {
-    return h_flex().id(id).flex_none().h(18).pl(7).pr(extra ? 3 : 7).gap(SPACE.s1).items_center().rounded(INK.clean ? 9 : 3)
-      .bg(alpha(color, "1f")).text_size(10.5).font_medium().text_color(color).child(label).when(Boolean(extra), (el) => el.child(extra));
+  pill(id, label, ink, drop = null) {
+    const t = look();
+    return D.tag(h_flex().id(id).gap(SPACE.s1), t, ink, t.border).child(label).when(Boolean(drop), (el) => el.child(D.press(div().id(drop.id).role("button").accessibility_label(drop.tip).tooltip(drop.tip).rounded(RADIUS.s).border(1).border_color(CLEAR).hover((s) => s.text_color(t.foreground)), t, drop.fn, { lined: true }).child(this.icon("close"))));
   }
-
   refChip(c) {
-    const color = this.host.toneColor(c.tone), on = c.tone !== "missing";
-    return h_flex().id("oref-" + c.thread).flex_none().h(18).px(6).gap(SPACE.s1).items_center().rounded(INK.clean ? 9 : 3)
-      .bg(alpha(INK.well, "ff")).tooltip(on ? tr("Open in Threads") : tr("Not in the feed"))
-      .when(on, (el) => el.cursor_pointer().hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.host.openThread(c.thread, cx))))
-      .child(div().size(6).flex_none().rounded_full().bg(color))
-      .child(div().text_size(10.5).text_color(INK.muted).child(c.thread))
-      .child(div().text_size(10.5).font_medium().text_color(color).child(tr(c.label)));
+    const t = look(), color = this.host.toneColor(c.tone), on = c.tone !== "missing";
+    const el = D.tag(h_flex().id("oref-" + c.thread).gap(SPACE.s1).tooltip(on ? tr("Open in Threads") : tr("Not in the feed")), t, t.muted, t.border).child(D.dot(div(), color)).child(c.thread).child(div().text_color(color).child(tr(c.label)));
+    return on ? D.press(el.role("button").hover((s) => s.bg(t.hover)), t, (cx) => this.host.openThread(c.thread, cx), { lined: true }) : el;
   }
-
   repoBar() {
-    const clean = INK.clean;
-    return h_flex().id("outline-repo").flex_none().px(clean ? 18 : 14).pt(clean ? 2 : 0).pb(clean ? SPACE.s2 : 0).gap(5).items_center()
-      .child(txt(tr("Outline ·"), 11.5, INK.dim))
-      .child(div().min_w(0).truncate().text_size(11.5).font_medium().text_color(INK.foreground).child(this.repo));
+    const t = look();
+    return D.small(h_flex().id("outline-repo").flex_none().px(SPACE.s4).pb(SPACE.s2).gap(SPACE.s1).items_center(), t).child(tr("Outline ·")).child(div().min_w(0).truncate().font_medium().text_color(t.foreground).child(this.repo));
   }
-
   crumbBar(crumbs) {
-    const clean = INK.clean;
-    return h_flex().id("outline-crumbs").flex_none().flex_wrap().items_center().gap(2).px(clean ? SPACE.s4 : SPACE.s3).pb(clean ? SPACE.s2 : 0)
+    return h_flex().id("outline-crumbs").flex_none().flex_wrap().items_center().px(SPACE.s2).pb(SPACE.s2)
       .children(crumbs.flatMap((c, i) => {
-        const last = i === crumbs.length - 1;
-        const el = div().id("crumb-" + (c.id ?? "top")).px(6).py(2).rounded(clean ? 7 : 3).text_size(11.5).text_color(last ? INK.foreground : INK.dim)
-          .when(last, (x) => x.font_medium())
-          .when(!last, (x) => x.cursor_pointer().hover((s) => s.bg(INK.hover).text_color(INK.foreground)).on_click((_e, cx) => this.hoist(c.id, cx)))
-          .child(c.label);
-        return i ? [txt("›", 11.5), el] : [el];
+        const el = i === crumbs.length - 1 ? D.small(div().id("crumb-" + (c.id ?? "top")).px(SPACE.s2).font_medium(), look(), look().foreground).child(c.label) : this.btn("crumb-" + (c.id ?? "top"), c.label, (cx) => this.hoist(c.id, cx), { kind: "ghost" });
+        return i ? [this.icon("chevron-right").text_color(look().dim), el] : [el];
       }));
   }
-
   statusLine() {
-    const clean = INK.clean, ro = this.readOnly(), bad = this.saveError ?? this.error;
-    const text = bad ?? tr("Read-only · start loomr serve to edit and send");
-    return h_flex().id("outline-status").flex_none().mx(clean ? 18 : 14).mb(clean ? SPACE.s2 : 0).items_center().gap(7).px(clean ? SPACE.s3 : 10).h(clean ? 30 : 26)
-      .rounded(clean ? 10 : RADIUS.s).bg(clean ? softFill() : INK.well)
-      .child(div().size(5).flex_none().rounded_full().bg(bad ? INK.blocked : INK.dim))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(bad ? INK.blocked : INK.muted).child(ro && bad ? tr("{0} · read-only", bad) : text));
+    const t = look(), ro = this.readOnly(), bad = this.saveError ?? this.error, id = "outline-status";
+    return h_flex().flex_none().px(SPACE.s2).pb(SPACE.s2).child(D.plate(D.card(v_flex().id(id), t), host, id, { k: custom().style.radius, fill: t.background, line: t.border })
+      .child(D.words(div().w_full().px(SPACE.s2).py(SPACE.s1), t).text_color(bad ? t.blocked : t.muted).child(bad ? (ro ? tr("{0} · read-only", bad) : bad) : tr("Read-only · start loomr serve to edit and send"))));
   }
 
   sendDrawer(n, nodes, pad) {
-    const s = this.send, clean = INK.clean, repos = this.repos(), ready = Boolean(s.repo) && Boolean(n.text.trim()) && !sendBusy(s);
-    const button = (id, label, solid, on, fn) => flexCenter().id(id).h(clean ? 28 : CONTROL.s).px(clean ? SPACE.s3 : 10).rounded(clean ? 14 : RADIUS.s).text_size(TYPE.meta.size).font_medium()
-      .when(on, (el) => el.cursor_pointer().on_click(stop(fn)).hover((x) => x.opacity(0.88)))
-      .bg(solid && on ? (clean ? INK.foreground : INK.solid) : clean ? INK.well : INK.surface)
-      .text_color(solid && on ? (clean ? INK.chrome : INK.solidForeground) : on ? INK.foreground : INK.dim)
-      .child(label);
-    const sw = (on) => div().flex_none().relative().w(22).h(12).rounded(6).bg(on ? INK.muted : INK.edge)
-      .child(div().absolute().top(2).left(on ? 12 : 2).size(8).rounded_full().bg(INK.chrome));
-    return v_flex().id("osend-" + n.id).ml(pad).mr(clean ? 14 : 10).mt(2).mb(SPACE.s2).p(SPACE.s3).gap(10).rounded(clean ? RADIUS.l : RADIUS.s)
-      .bg(clean ? softFill() : INK.well).when(!clean, (el) => el.border(1).border_color(INK.edge)).on_click(stopOnly)
-      .child(h_flex().items_center().gap(SPACE.s2)
-        .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(INK.foreground).child(tr("Send to Lead")))
-        .child(txt(O.contextCount(nodes, n.id), 11, INK.dim)))
-      .child(h_flex().items_start().gap(SPACE.s2)
-        .child(txt(tr("Workspace"), 11.5, INK.dim).mt(3))
-        .child(repos.length
-          ? h_flex().flex_1().min_w(0).flex_wrap().gap(SPACE.s1).children(repos.map((r) => {
-            const on = s.repo === r;
-            return div().id("osend-repo-" + r).flex_none().h(22).px(9).flex().items_center().rounded(clean ? 11 : 3).cursor_pointer().text_size(11.5)
-              .bg(on ? (clean ? INK.foreground : INK.solid) : clean ? INK.chrome : INK.surface).text_color(on ? (clean ? INK.chrome : INK.solidForeground) : INK.muted)
-              .when(!on, (el) => el.hover((x) => x.bg(INK.hover).text_color(INK.foreground)))
-              .on_click(stop((cx) => this.pickRepo(r, cx))).child(r);
-          }))
-          : txt(tr("No workspace yet"), 11.5, INK.dim)))
-      .when(n.depth > 0, (el) => el.child(h_flex().id("osend-parents").self_start().items_center().gap(7).cursor_pointer().text_size(11.5)
-        .text_color(s.withParents ? INK.foreground : INK.muted).on_click(stop((cx) => this.toggleParents(cx)))
-        .child(sw(s.withParents)).child(tr("Include parent context"))))
-      .when(Boolean(s.error), (el) => el.child(h_flex().id("osend-error").items_start().gap(6)
-        .child(div().size(5).mt(6).flex_none().rounded_full().bg(INK.blocked))
-        .child(div().flex_1().min_w(0).whitespace_normal().text_size(11.5).line_height("17px").text_color(INK.blocked).child(s.error))))
-      .child(h_flex().items_center().justify_end().gap(6)
-        .child(button("osend-cancel", tr("Cancel"), false, !sendBusy(s), (cx) => { this.send = null; cx.notify(); }))
-        .child(button("osend-queue", sendBusy(s) === "queue" ? tr("Queuing…") : tr("Queue for idle"), false, ready, (cx) => this.promote(n.id, "queue", cx)))
-        .child(button("osend-now", sendBusy(s) === "now" ? tr("Sending…") : tr("Send now"), true, ready, (cx) => this.promote(n.id, "now", cx))));
+    const s = this.send, t = look(), repos = this.repos(), ready = Boolean(s.repo) && Boolean(n.text.trim()) && !sendBusy(s);
+    return v_flex().id("osend-" + n.id).ml(pad).mr(SPACE.s2).mt(SPACE.s1).mb(SPACE.s2).p(SPACE.s3).gap(SPACE.s3).rounded(RADIUS.l).bg(t.raised).on_click(stopOnly)
+      .child(h_flex().items_center().gap(SPACE.s2).child(D.title(div().flex_1().min_w(0), t).child(tr("Send to Lead"))).child(D.small(div(), t).child(O.contextCount(nodes, n.id))))
+      .child(v_flex().gap(SPACE.s1).child(D.small(div(), t).child(tr("Workspace")))
+        .child(repos.length ? h_flex().w_full().flex_wrap().gap(SPACE.s1).children(repos.map((r) => this.btn("osend-repo-" + r, r, (cx) => this.pickRepo(r, cx), { kind: s.repo === r ? "pri" : "sec" }))) : D.small(div(), t).child(tr("No workspace yet"))))
+      .when(n.depth > 0, (el) => el.child(D.press(D.small(h_flex().id("osend-parents").role("checkbox").aria_checked(s.withParents).self_start().items_center().gap(SPACE.s2).rounded(RADIUS.s).border(2).border_color(CLEAR), t, s.withParents ? t.foreground : t.muted), t, (cx) => this.toggleParents(cx))
+        .child(D.radio(div(), t, s.withParents, false).mt(0)).child(tr("Include parent context"))))
+      .when(Boolean(s.error), (el) => el.child(D.words(div().id("osend-error").w_full(), t).text_color(t.blocked).child(s.error)))
+      .child(h_flex().items_center().justify_end().gap(SPACE.s1)
+        .child(this.btn("osend-cancel", tr("Cancel"), (cx) => { this.send = null; cx.notify(); }, { kind: "ghost", off: Boolean(sendBusy(s)) }))
+        .child(this.btn("osend-queue", sendBusy(s) === "queue" ? tr("Queuing…") : tr("Queue for idle"), (cx) => this.promote(n.id, "queue", cx), { off: !ready }))
+        .child(this.btn("osend-now", sendBusy(s) === "now" ? tr("Sending…") : tr("Send now"), (cx) => this.promote(n.id, "now", cx), { kind: "pri", off: !ready })));
   }
 
   row(r, nodes, threads, floor) {
-    const n = r.node, id = n.id, clean = INK.clean, sent = O.isSent(n), ro = this.readOnly(), editing = this.editing === id;
-    const hot = this.hover === id || this.send?.id === id, base = clean ? 12 : 8, pad = base + r.depth * INDENT;
-    const chips = O.refChips(n.text, threads);
-    const fold = r.kids
-      ? flexCenter().id("ofold-" + id).size(ICON_SIZE).mt(2).rounded(RADIUS.s).cursor_pointer().text_size(9.5).text_color(INK.dim).tooltip(n.collapsed ? tr("Expand") : tr("Collapse"))
-        .hover((s) => s.bg(INK.well).text_color(INK.foreground)).on_click(stop((cx) => this.toggle(id, cx))).child(n.collapsed ? "▸" : "▾")
-      : div().size(ICON_SIZE).flex_none();
-    const folded = r.kids && n.collapsed;
-    const bullet = flexCenter().id("obullet-" + id).size(ICON_SIZE).mt(2).rounded_full().cursor_pointer().tooltip(tr("Focus this item"))
-      .when(folded, (el) => el.bg(INK.well)).hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.hoist(id, cx)))
-      .child(div().size(6).flex_none().rounded_full().bg(sent ? INK.dim : INK.muted));
+    const n = r.node, id = n.id, t = look(), sent = O.isSent(n), ro = this.readOnly(), editing = this.editing === id;
+    const hot = this.hover === id || this.send?.id === id, pad = SPACE.s2 + r.depth * INDENT, folded = r.kids && n.collapsed;
+    const spot = (el, tip, fn) => D.press(el.role("button").accessibility_label(tip).tooltip(tip).size(CONTROL.s).flex_none().items_center().justify_center().rounded(RADIUS.s).border(2).border_color(CLEAR).hover((s) => s.bg(t.hover)), t, fn);
+    const fold = r.kids ? spot(h_flex().id("ofold-" + id), n.collapsed ? tr("Expand") : tr("Collapse"), (cx) => this.toggle(id, cx)).child(this.icon(n.collapsed ? "chevron-right" : "chevron-down").text_color(t.dim)) : div().size(CONTROL.s).flex_none();
+    const bullet = spot(h_flex().id("obullet-" + id), tr("Focus this item"), (cx) => this.hoist(id, cx)).when(folded, (el) => el.bg(t.selected)).child(D.dot(div(), sent ? t.dim : t.muted));
+    const line = () => D.words(div().id("otext-" + id).w_full().px(SPACE.s1).py(2).rounded(RADIUS.s).border(1).border_color(CLEAR), t).text_color(sent ? t.dim : t.foreground).when(sent, (el) => el.line_through());
     const text = editing
       ? this.keys.reduce((el, [action, fn]) => el.on_action(action, (_e, cx) => fn(cx)),
-        h_flex().id("oedit-" + id).key_context(this.editInput.value() === "" ? EMPTY : EDIT).flex_1().min_w(0).h(22).items_center())
-        .child(Input.new(this.editInput).w_full().h_full().bg(CLEAR).border_0().text_size(TYPE.ui.size).text_color(INK.foreground))
-      : div().id("otext-" + id).w_full().min_h(20).whitespace_normal().text_size(TYPE.ui.size).line_height(TYPE.ui.line).text_color(sent ? INK.dim : INK.foreground)
-        .when(sent, (el) => el.line_through())
-        .when(!ro, (el) => el.cursor_text().on_click(stop((cx) => (sent ? this.insertAfter(id, cx) : this.startEdit(id, cx)))))
-        .child(n.text);
+        h_flex().id("oedit-" + id).key_context(this.editInput.value() === "" ? EMPTY : EDIT).flex_1().min_w(0).h(CONTROL.s).px(SPACE.s1).items_center())
+        .child(D.typing(Input.new(this.editInput), t).w_full())
+      : ro ? line().child(n.text) : D.press(line(), t, (cx) => (sent ? this.insertAfter(id, cx) : this.startEdit(id, cx)), { lined: true }).cursor_text().child(n.text);
     const marks = [
-      ...(sent ? [this.pill("osent-" + id, tr("Sent · {0}", n.promoted.repo), INK.dim,
-        ro ? null : flexCenter().id("ounsent-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip(tr("Unmark sent · write on it again"))
-          .hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.promote(id, "unpromote", cx))).child("×"))] : []),
-      ...(n.queued && !sent ? [this.pill("oqueued-" + id, tr("Queued · {0}", n.queued.repo), INK.muted,
-        ro ? null : flexCenter().id("ocancel-" + id).size(14).rounded_full().cursor_pointer().text_size(10).tooltip(tr("Cancel queue"))
-          .hover((s) => s.bg(INK.hover)).on_click(stop((cx) => this.promote(id, "cancel_queue", cx))).child("×"))] : []),
-      ...chips.map((c) => this.refChip(c)),
+      ...(sent ? [this.pill("osent-" + id, tr("Sent · {0}", n.promoted.repo), t.dim, ro ? null : { id: "ounsent-" + id, tip: tr("Unmark sent · write on it again"), fn: (cx) => this.promote(id, "unpromote", cx) })] : []),
+      ...(n.queued && !sent ? [this.pill("oqueued-" + id, tr("Queued · {0}", n.queued.repo), t.muted, ro ? null : { id: "ocancel-" + id, tip: tr("Cancel queue"), fn: (cx) => this.promote(id, "cancel_queue", cx) })] : []),
+      ...O.refChips(n.text, threads).map((c) => this.refChip(c)),
     ];
-    const i = r.index, keys = ro || editing ? [] : sent
-      ? [
-        this.key("oadd-" + id, "+", tr("Add line below"), true, (cx) => this.insertAfter(id, cx)),
-        this.key("odel-" + id, "×", tr("Delete"), true, (cx) => this.remove(id, cx)),
-      ]
+    const del = () => this.key("odel-" + id, "trash", tr("Delete"), true, (cx) => this.remove(id, cx), hot);
+    const keys = ro || editing ? [] : sent ? [this.key("oadd-" + id, "plus", tr("Add line below"), true, (cx) => this.insertAfter(id, cx), hot), del()]
       : [
-        this.key("oout-" + id, "⇤", tr("Outdent"), n.depth > floor, (cx) => this.outdent(id, cx)),
-        this.key("oin-" + id, "⇥", tr("Indent"), C.prevSibling(nodes, i) >= 0, (cx) => this.indent(id, cx)),
-        this.key("odel-" + id, "×", tr("Delete"), true, (cx) => this.remove(id, cx)),
-        this.key("osendkey-" + id, tr("Send"), tr("Send to Lead"), Boolean(n.text.trim()), (cx) => this.openSend(id, cx)),
+        this.key("oout-" + id, "outdent", tr("Outdent"), n.depth > floor, (cx) => this.outdent(id, cx), hot),
+        this.key("oin-" + id, "indent", tr("Indent"), C.prevSibling(nodes, r.index) >= 0, (cx) => this.indent(id, cx), hot),
+        del(), this.key("osendkey-" + id, "send", tr("Send to Lead"), Boolean(n.text.trim()), (cx) => this.openSend(id, cx), hot),
       ];
     return v_flex().id("orow-" + id).w_full()
-      .child(h_flex().id("oline-" + id).w_full().min_h(clean ? CONTROL.m : 28).pl(pad).pr(clean ? SPACE.s3 : SPACE.s2).py(SPACE.s1).gap(3).items_start()
+      .child(h_flex().id("oline-" + id).relative().w_full().min_h(CONTROL.m).pl(pad).pr(SPACE.s2).py(SPACE.s1).items_start()
         .on_hover((inside, cx) => { const was = this.hover; this.hover = inside ? id : this.hover === id ? null : this.hover; if (was !== this.hover) cx.notify(); })
         .child(fold).child(bullet)
-        .child(v_flex().flex_1().min_w(0).gap(SPACE.s1).pl(3).pt(1).child(text)
-          .when(marks.length > 0, (el) => el.child(h_flex().flex_wrap().gap(SPACE.s1).items_center().children(marks))))
-        .when(hot && keys.length > 0, (el) => el.child(h_flex().flex_none().gap(1).mt(1).items_center().children(keys))))
-      .when(this.send?.id === id, (el) => el.child(this.sendDrawer(n, nodes, pad + 38)));
+        .child(v_flex().flex_1().min_w(0).gap(SPACE.s1).child(text)
+          .when(marks.length > 0, (el) => el.child(h_flex().flex_wrap().gap(SPACE.s1).px(SPACE.s1).items_center().children(marks))))
+        .when(keys.length > 0, (el) => el.child(h_flex().absolute().top(4).right(8).rounded(RADIUS.s).when(hot, (x) => x.bg(t.chrome)).children(keys))))
+      .when(this.send?.id === id, (el) => el.child(this.sendDrawer(n, nodes, pad + 2 * CONTROL.s)));
   }
 
   newLine() {
-    const clean = INK.clean;
-    return h_flex().id("outline-new").w_full().min_h(clean ? CONTROL.m : 28).pl((clean ? 12 : 8) + 16).pr(clean ? SPACE.s3 : SPACE.s2).py(SPACE.s1).gap(3).items_start().cursor_text()
-      .on_click(stop((cx) => this.append(cx)))
-      .child(flexCenter().size(ICON_SIZE).mt(2).child(div().size(6).flex_none().rounded_full().bg(INK.dim)))
-      .child(div().flex_1().min_w(0).pl(3).pt(1).text_size(TYPE.ui.size).line_height(TYPE.ui.line).text_color(INK.dim).child(tr("Write a note…")));
+    const t = look();
+    return D.press(h_flex().id("outline-new").role("button").w_full().h(CONTROL.m).px(SPACE.s2 - 2).items_center().rounded(RADIUS.m).border(2).border_color(CLEAR), t, (cx) => this.append(cx)).cursor_text()
+      .child(div().size(CONTROL.s).flex_none()).child(h_flex().size(CONTROL.s).flex_none().items_center().justify_center().child(D.dot(div(), t.dim)))
+      .child(D.words(div().flex_1().min_w(0).px(SPACE.s1), t).text_color(t.dim).child(tr("Write a note…")));
   }
 
   body() {
-    const clean = INK.clean, nodes = this.nodes ?? [], root = O.liveRoot(nodes, this.root), threads = this.host.threads ?? [];
+    const nodes = this.nodes ?? [], root = O.liveRoot(nodes, this.root), threads = this.host.threads ?? [];
     const rows = C.visibleRows(nodes, root), crumbs = O.breadcrumbs(nodes, root), floor = C.floorOf(nodes, root);
     const ro = this.readOnly(), status = ro || Boolean(this.saveError) || Boolean(this.error);
     const writable = !ro && this.nodes !== null;
     const empty = !this.repo ? tr("No workspace yet · pick a project to open its outline") : this.nodes === null ? (this.error ? tr("Outline unavailable") : tr("Loading outline…"))
       : root ? tr("Nothing under this item yet") : tr("No ideas yet");
-    return v_flex().id("outline-pane").flex_1().min_h(0).gap(clean ? 0 : SPACE.s2).when(clean, (el) => el.bg(INK.chrome))
+    return v_flex().id("outline-pane").flex_1().min_h(0)
       .when(Boolean(this.repo), (el) => el.child(this.repoBar()))
       .when(crumbs.length > 0, (el) => el.child(this.crumbBar(crumbs)))
       .when(status, (el) => el.child(this.statusLine()))
-      .child(v_flex().id("outline-list").flex_1().min_h(0).overflow_y_scrollbar().when(!clean, (el) => el.border_t(1).border_color(INK.hair))
-        .when(rows.length === 0 && !writable, (el) => el.child(div().px(18).child(this.host.empty(empty))))
+      .child(v_flex().id("outline-list").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(rows.length === 0 && !writable, (el) => el.child(this.host.empty(empty)))
         .children(rows.map((r) => this.row(r, nodes, threads, floor)))
         .when(writable && !O.blankEnd(rows), (el) => el.child(this.newLine()))
         .child(div().id("outline-tail").w_full().min_h(40).flex_1().when(writable, (el) => el.cursor_text().on_click(stop((cx) => this.append(cx))))));

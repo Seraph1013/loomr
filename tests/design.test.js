@@ -1,10 +1,10 @@
 import { test, expect } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLEAR, LIGHT, DARK, SHADOW, GRID, SPACE, RADIUS, CONTROL, ICON_SIZE, TYPE, FONT, MOTION, onGrid, innerRadius } from "../core/design.js";
+import { press, button, CLEAR, LIGHT, DARK, SHADOW, GRID, SPACE, RADIUS, CONTROL, ICON_SIZE, TYPE, FONT, MOTION, onGrid, innerRadius } from "../core/design.js";
 import { resolve, scaled, dress } from "../core/custom.js";
 
-const ROOT = join(import.meta.dir, ".."), LIST = join(import.meta.dir, "design-exceptions.json"), MODS = ["mods/loomr", "mods/spec01-panel", "mods/spec01-kit"], CEILING = 919;
+const ROOT = join(import.meta.dir, ".."), LIST = join(import.meta.dir, "design-exceptions.json"), MODS = ["mods/loomr", "mods/spec01-panel", "mods/spec01-kit"], CEILING = 167;
 const files = MODS.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`));
 
 const CORNERS = ["", "_t", "_b", "_l", "_r", "_tl", "_tr", "_bl", "_br"].map((s) => "rounded" + s);
@@ -62,8 +62,9 @@ function drift(now, listed) {
 
 test("a mod writes no colour, space, corner, type size, control height or motion of its own; what is left from before is listed, and the list only gets shorter", () => {
   const now = scan(files, (f) => readFileSync(join(ROOT, f), "utf8"));
-  if (process.env.DESIGN_EXCEPTIONS_WRITE) writeFileSync(LIST, JSON.stringify(now, null, 1) + "\n");
-  const listed = JSON.parse(readFileSync(LIST, "utf8"));
+  const { why, ...listed } = JSON.parse(readFileSync(LIST, "utf8"));
+  if (process.env.DESIGN_EXCEPTIONS_WRITE) return writeFileSync(LIST, JSON.stringify({ why, ...now }, null, 1) + "\n");
+  expect(Object.keys(listed).filter((f) => !(why[f] ?? why["*"]))).toEqual([]);
   expect(drift(now, listed)).toEqual([]);
   expect(sum(listed)).toBeLessThanOrEqual(CEILING);
 });
@@ -138,4 +139,21 @@ test("every old key of the custom file still counts, and wins over the design's 
     .toEqual(["#2f6f5e", "#2f6f5e", "#fdf6e3", "#fdf6e3", "#eeeeee", "#dddddd", "#aa5500", "#aa0000", "#00ff00", "#0000ff"]);
   expect([c.palette.light.muted, c.palette.dark.raised]).toEqual([LIGHT.muted, DARK.raised]);
   expect([c.uiFont, c.mono, c.chat, c.terminal, c.rule, c.style]).toEqual(["Segoe UI", "Consolas", 18, 14, 2, { font: 15 / 13, gap: 1.2, radius: 0.5, line: 1.2 }]);
+});
+
+const probe = () => { const got = {}, el = new Proxy({}, { get: (_t, k) => (...a) => { got[k] = a.length > 1 ? a : a[0]; return el; } }); return { el, got }; };
+test("a component is pressed by pointer or keyboard through one click: Herdr sends that click itself when Enter or Space is let go", () => {
+  const t = { ...LIGHT }, { el, got } = probe(); let pressed = 0, stopped = 0;
+  const cx = { stop_propagation: () => { stopped++; } };
+  button(el, t, { fn: () => { pressed++; } });
+  expect([got.tab_index, typeof got.focus, got.h, got.rounded]).toEqual([0, "function", 32, 8]);
+  for (const key of ["enter", "space"]) got.on_key_down({ key }, cx);
+  expect([pressed, stopped]).toEqual([0, 2]);
+  got.on_key_down({ key: "tab" }, cx); expect(stopped).toBe(2);
+  got.on_mouse_down[1]({}, cx); expect([pressed, stopped]).toEqual([0, 3]);
+  got.on_click({}, cx); expect([pressed, stopped]).toEqual([1, 4]);
+});
+test("a button that is off, or that must not take the keyboard, is no tab stop", () => {
+  for (const opts of [{ off: true, fn: () => {} }, { fn: null }]) { const { el, got } = probe(); button(el, LIGHT, opts); expect([got.tab_index, got.on_click]).toEqual([undefined, undefined]); }
+  const { el, got } = probe(); press(el, LIGHT, () => {}, { tab: false }); expect([got.tab_index, typeof got.on_click]).toEqual([undefined, "function"]);
 });

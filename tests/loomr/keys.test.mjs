@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keyKeeper, chordsOf, AGAIN_MS, BEAT_MS, LOOK_MS, CALM_MS } from "../../core/keys.js";
+import { keyKeeper, chordsOf, AGAIN_MS, BEAT_MS, CALM_MS } from "../../core/keys.js";
 import { fakeCx } from "./fake-cx.mjs";
 
 function rig(file = { text: "a" }) {

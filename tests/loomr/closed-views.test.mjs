@@ -83,12 +83,9 @@ test("a Lead whose check died with its view is checked again", async () => {
   } finally { Date.now = real; }
 });
 
-test("the red of a failed label reads on its own tint, in light, dark and with a person's own color", async () => {
-  const { legible } = await load("ui.js");
-  const lin = (c) => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), lum = (c) => c.reduce((s, x, i) => s + lin(x) * [0.2126, 0.7152, 0.0722][i], 0);
-  const ratio = (fg, hot, bg) => { const under = rgb(bg).map((x, i) => x + (rgb(hot)[i] - x) * 0x24 / 255), [a, b] = [lum(rgb(fg)), lum(under)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); };
-  for (const [hot, bg, fg] of [["#c2352f", "#ffffff", "#1a1a1a"], ["#c2352f", "#f7f7f6", "#1a1a1a"], ["#e5484d", "#171717", "#ececec"], ["#e5484d", "#242424", "#ececec"], ["#ffcc00", "#ffffff", "#1a1a1a"]])
-    assert.ok(ratio(legible(hot, bg, fg), hot, bg) >= 5, `${hot} on ${bg}: ${ratio(legible(hot, bg, fg), hot, bg)}`);
-  assert.equal(legible("#7a0000", "#ffffff", "#1a1a1a"), "#7a0000", "a color that reads is kept");
+test("the red of a failed label reads on every ground a card can have, in light and dark", async () => {
+  const { LIGHT, DARK } = await import("../../core/design.js");
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0.05);
+  const ratio = (x, y) => Math.max(lum(x), lum(y)) / Math.min(lum(x), lum(y));
+  for (const p of [LIGHT, DARK]) for (const ground of ["background", "chrome"]) for (const ink of ["blocked", "done", "unverified"]) assert.ok(ratio(p[ink], p[ground]) >= 4.5, `${ink} on ${ground}: ${ratio(p[ink], p[ground])}`);
 });

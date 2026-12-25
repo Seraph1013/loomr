@@ -151,7 +151,7 @@ test("a workspace works while anything in it works: a same-space worker or one i
   }
   set({ "hc:w1": "blocked" });
   assert.deepEqual(both("naw"), ["working", "working"], "work goes before a question");
-  assert.equal(badge("space-naw"), "!", "which still has its ! at the right");
+  assert.equal(badge("space-naw"), "1", "which still has its ! at the right");
   click("space-naw-fold");
   assert.equal(status("naw"), "working", "folded too");
 });
@@ -184,14 +184,14 @@ test("marks at the left in one column, the count at the right: a Lead's workers 
 test("a blocked row ends in a red !, its workspace carries the count; working and idle rows stay quiet", () => {
   block("hc:w1", "hc:w2");
   const el = render();
-  assert.deepEqual(["side-tab-n2", "side-agent-w2", "side-tab-r1"].map((id) => badge(id, el)), ["!", "!", "!"]);
+  assert.deepEqual(["side-tab-n2", "side-agent-w2", "side-tab-r1"].map((id) => badge(id, el)), ["1", "1", "1"]);
   assert.deepEqual(["side-tab-n1", "side-tab-n3", "side-tab-b1", "side-agent-sh1"].map((id) => badge(id, el)), [null, null, null, null]);
-  assert.deepEqual(["naw", "wt", "red", "rb", "sh"].map((id) => badge("space-" + id, el)), ["! 2", "!", "!", null, null]);
+  assert.deepEqual(["naw", "wt", "red", "rb", "sh"].map((id) => badge("space-" + id, el)), ["2", "1", "1", null, null]);
   const mark = byId(el, "alert-side-tab-n2");
-  assert.deepEqual([mark._a.bg, mark._a.text_color], ["#blocked", "#background"]);
+  assert.deepEqual([mark._a.bg, mark._a.text_color], ["#blocked", "#on_blocked"]);
   assert.equal(byId(el, "side-tab-n2").kids.at(-1), mark);
   click("space-naw-fold");
-  assert.equal(badge("space-naw"), "! 2", "folded: the count stays");
+  assert.equal(badge("space-naw"), "2", "folded: the count stays");
   assert.equal(badge("side-tab-n2"), null);
 });
 
@@ -199,30 +199,30 @@ test("a folded Lead answers for the blocked workers it hides, its ! before the c
   block("hc:w1", "hc:w2", "hc:solo");
   assert.equal(badge("side-tab-n1"), null, "open: each row says it itself");
   click("side-tab-n1-fold");
-  assert.deepEqual([badge("side-tab-n1"), badge("side-tab-n3"), badge("space-naw")], ["! 2", "!", "! 3"]);
+  assert.deepEqual([badge("side-tab-n1"), badge("side-tab-n3"), badge("space-naw")], ["2", "1", "3"]);
   assert.deepEqual(byId(render(), "side-tab-n1").kids.slice(-2).map((k) => k._a.id), ["alert-side-tab-n1", "side-tab-n1-count"]);
   block("hc:o1");
-  assert.equal(badge("side-tab-n1"), "! 3", "the Lead itself and what it hides");
+  assert.equal(badge("side-tab-n1"), "3", "the Lead itself and what it hides");
 });
 
 test("a tab's status that covers a blocked worker in it is not counted as the Lead's own", () => {
   fake.agents = fake.agents.map((a) => (a.address === "hc:w1" ? { ...a, status: "blocked", tab: "n1" } : a));
   fake.spaces[0].tabs = fake.spaces[0].tabs.filter((x) => x.id !== "n2").map((x) => (x.id === "n1" ? { ...x, status: "blocked" } : x));
-  assert.equal(badge("space-naw"), "!");
+  assert.equal(badge("space-naw"), "1");
   assert.equal(badge("side-tab-n1"), null);
 });
 
 test("the Lead switch shows ! while Lead mode hides a blocked workspace, and only then", () => {
   assert.equal(badge("lead-mode"), null, "off: nothing is hidden");
   click("side-orch-mode");
-  assert.equal(badge("lead-mode"), "!", "red's question");
-  assert.equal(textOf(byId(render(), "side-orch-mode")), "Lead !");
+  assert.equal(badge("lead-mode"), "1", "red's question");
+  assert.equal(textOf(byId(render(), "side-orch-mode")), "Lead 1");
   assert.deepEqual(byId(render(), "side-orch-mode").kids.map((k) => k._a?.id ?? k), ["side-orch-mode-track", "Lead", "alert-lead-mode"], "the ! after the word");
   assert.deepEqual(lead(), ON);
   block("hc:w2");
-  assert.equal(badge("lead-mode"), "!", "w2's own space is hidden, but its row is on screen under its Lead");
+  assert.equal(badge("lead-mode"), "1", "w2's own space is hidden, but its row is on screen under its Lead");
   block("hc:w2", "hc:solo2");
-  assert.equal(badge("space-rb"), "!", "a session Lead mode leaves out still counts on its workspace");
+  assert.equal(badge("space-rb"), "1", "a session Lead mode leaves out still counts on its workspace");
   fake.agents = fake.agents.filter((a) => a.address !== "hc:ask"); fake.spaces = fake.spaces.filter((s) => s.id !== "red");
   assert.equal(badge("lead-mode"), null);
 });

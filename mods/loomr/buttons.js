@@ -1,18 +1,18 @@
-import { RADIUS, SPACE, TYPE } from "./core/design.js";
+import { ICON_SIZE, button, dot, notice, press as hit } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { run, openOverlay, notify, window } from "herdr";
-import { setShared, shared, spaces } from "./snap.js";
+import { setShared, spaces } from "./snap.js";
 import { div, h_flex } from "./ui.js";
-import { ACTIONS, PLACES, buttonOf, needsPerson } from "./core/custom.js";
+import { PLACES, buttonOf, needsPerson } from "./core/custom.js";
 import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";
-import { pickScreen, showScreen, showSettings } from "./state.js";
+import { openDialog, pickScreen, showScreen, showSettings } from "./state.js";
 import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
 import { tr, nameOf } from "./core/i18n.js";
 
 export const KEY_FILL = "loomr.composer.fill";
 export function openNewLead(space = spaces().find((s) => s.active) ?? null) {
-  return openOverlay({ mod: "loomr", props: { view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, kind: "dialog", modal: true, width: 560, height: 0.86 });
+  return openDialog({ view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, { modal: true, width: 520, height: 0.86 });
 }
 export const openNewTab = (at = "pointer") => openOverlay({ mod: "new-menu", kind: "popup", at, width: 250, height: 512 });
 
@@ -53,12 +53,9 @@ export async function press(name, at = null) {
 }
 hooks.press = press;
 
-const stop = (_e, cx) => cx.stop_propagation();
-export function round(t, name, { id = `my-${name}`, tip = null, onClick = null, size = 28, child = null } = {}) {
+export function round(t, name, { id = `my-${name}`, tip = null, onClick = null, small = false, child = null, kind = "ghost", off = false } = {}) {
   const b = spec(name);
-  return div().id(id).tooltip(b.label ?? b.tip ?? tip ?? nameOf(name)).size(size).flex_none().flex().items_center().justify_center().rounded(size / 2)
-    .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_mouse_down("left", stop)
-    .on_click((e, cx) => (onClick ? onClick(e, cx) : cx.spawn(() => press(name)))).child(child ?? svg(iconPath(b.icon)).size(15));
+  return button(div().id(id).tooltip(b.label ?? b.tip ?? tip ?? nameOf(name)), t, { kind, small, off, icon: true, fn: (cx, e) => (onClick ? onClick(e, cx) : cx.spawn(() => press(name))) }).child(child ?? svg(iconPath(b.icon)).size(ICON_SIZE));
 }
 export const menuItem = (name) => ({ label: labelOf(name, nameOf(name)), act: "press", args: { name } });
 export function menuItems(place, own) {
@@ -72,16 +69,13 @@ export function menuItems(place, own) {
 }
 
 export function panelButton(t, waiting) {
-  return h_flex().id("panel-open").h(28).px(10).gap(6).items_center().rounded(14).text_size(12.5).text_color(t.muted)
-    .tooltip(waiting ? tr("{0} things in the panel wait for your decision", waiting) : tr("Open the panel")).hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => togglePanel())
+  return button(h_flex().id("panel-open").tooltip(waiting ? tr("{0} things in the panel wait for your decision", waiting) : tr("Open the panel")), t, { fn: () => togglePanel() })
     .child(labelOf("右栏", tr("Panel"))).when(waiting > 0, (el) => el.child(alertMark("panel", waiting, t, tr("{0} things wait for your decision", waiting))));
 }
 
 export function errorNote(t, id) {
   const errors = customErrors();
   if (!errors.length) return null;
-  return h_flex().id(id).w_full().px(SPACE.s3).py(SPACE.s2).gap(SPACE.s2).items_start().rounded(10).bg(t.raised).border(1).border_color(t.border)
-    .text_size(TYPE.meta.size).text_color(t.foreground).on_mouse_down("left", stop).on_click(() => showSettings())
-    .child(div().size(7).mt(5).flex_none().rounded(RADIUS.s).bg(t.blocked))
+  return hit(notice(h_flex().id(id), t), t, () => showSettings(), { lined: true }).child(dot(div().mt(6), t.blocked))
     .child(div().flex_1().min_w(0).whitespace_normal().child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow()) + " " + errorShort(errors[0])));
 }

@@ -1,6 +1,7 @@
-import { RADIUS, SPACE, TYPE } from "./core/design.js";
+import * as D from "./core/design.js";
+import { CARD, CLEAR, SPACE, TYPE } from "./core/design.js";
 import { Textarea, TextareaState } from "gpui-base";
-import { div, v_flex, h_flex } from "./ui.js";
+import { div, v_flex, h_flex, host } from "./ui.js";
 import { custom, inner } from "./custom.js";
 import { shared, setShared } from "herdr";
 import { revealTerminal } from "./terminal.js";
@@ -9,11 +10,10 @@ import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { sayAsked } from "./core/asked.js";
-import { PAGER_H, PARAM_ROWS, ROWS_WANTED, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
+import { CARD_TAKES, CHOICE_H, CHOICE_TAKES, LINE_H, PAGER_H, PARAM_ROWS, ROWS_WANTED, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
-const CORNER = 14, INSET = 14;
 const KEY_FULL = "flockbook.card.full";
 
 export function wanted(agent, rows) {
@@ -208,9 +208,9 @@ export class Cards {
     const c = e?.card, q = c?.kind === "question" ? c.question?.questions?.[0] : null, text = q ? q.command : c?.locked ? "" : c?.command;
     if (!text) return { pages: [], page: 0, all: true };
     const said = paramLines(q ? q.params : c.params, tr), cols = roomFor(this.room, 0).cols, tall = rowsOf(said, cols);
-    const taken = q ? 345 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], Math.floor(cols * 1.1)), 0) : 385;
-    const whole = commandPages(text, { cols, rows: 1 }, tr).length * 20.5 + tall * 21 <= this.room.h - taken + PAGER_H, within = tall > PARAM_ROWS || (tall > 0 && !whole && roomFor(this.room, taken + tall * 21).rows < ROWS_WANTED);
-    const room = roomFor(this.room, taken + (within ? 0 : tall * 21)), shape = `${c.request} ${room.cols}x${room.rows}`;
+    const taken = q ? CHOICE_TAKES + q.options.reduce((n, o) => n + CHOICE_H + LINE_H * rowsOf([choiceText(o.label, text)], Math.floor(cols * 1.1)), 0) : CARD_TAKES;
+    const whole = commandPages(text, { cols, rows: 1 }, tr).length * LINE_H + tall * LINE_H <= this.room.h - taken + PAGER_H, within = tall > PARAM_ROWS || (tall > 0 && !whole && roomFor(this.room, taken + tall * LINE_H).rows < ROWS_WANTED);
+    const room = roomFor(this.room, taken + (within ? 0 : tall * LINE_H)), shape = `${c.request} ${room.cols}x${room.rows}`;
     if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
     const pages = commandPages(within ? said.join("\n") + "\n" + "\u2500".repeat(12) + "\n" + text : text, room, tr);
     if (e.page >= pages.length - 1) e.saw = true;
@@ -225,53 +225,45 @@ export class Cards {
   view(address, t, id = "card") {
     const e = this.byAgent.get(address);
     const c = e?.card;
-    if (!c && !e?.note) return e?.failed ? div().id(`${id}-failed`).px(SPACE.s1).text_size(12.5).text_color(t.muted).child(tr(LAST_FAILED)) : null;
-    const button = (bid, label, primary, action, off = false) => div().id(`${id}-${bid}`).h(30).px(14).flex().items_center().rounded(RADIUS.m).text_size(TYPE.ui.size)
-      .bg(off ? t.chrome : primary ? t.accent : t.chrome).text_color(off ? t.dim : primary ? t.background : t.foreground)
-      .border(1).border_color(primary && !off ? t.accent : t.border)
-      .when(!off, (el) => el.hover((s) => s.opacity(0.9)).on_click((_e, cx) => cx.spawn((cx) => action(cx))))
-      .child(label);
-    const box = v_flex().id(id).w_full().max_w(800).p(INSET).gap(10).rounded(CORNER).bg(t.raised), nested = inner(CORNER, INSET);
+    if (!c && !e?.note) return e?.failed ? div().id(`${id}-failed`).px(SPACE.s1).text_size(TYPE.ui.size).text_color(t.muted).child(tr(LAST_FAILED)) : null;
+    const button = (bid, label, primary, action, off = false, opts = {}) => D.button(div().id(`${id}-${bid}`), t, { kind: primary ? "pri" : "sec", off, round: inner(CARD.round, CARD.inset), fn: (cx) => { this.focus?.focus(); cx.spawn((cx) => action(cx)); }, ...opts }).child(label);
+    const box = D.plate(D.card(v_flex().id(id), t), host, id, { k: custom().style.radius, fill: t.background, line: t.border }).max_w(800), nested = inner(CARD.round, CARD.inset);
     if (this.focus) box.track_focus(this.focus)
       .on_mouse_down("left", () => this.focus.focus())
       .on_key_down((ev, cx) => { if (this.key_down(ev, cx, address)) cx.stop_propagation(); });
-    const hint = (n) => div().size(18).flex_none().rounded(5).border(1).border_color(t.border).flex().items_center().justify_center()
-      .text_size(10.5).text_color(t.muted).child(String(n));
-    const head = (text) => h_flex().gap(SPACE.s2).items_center()
-      .child(div().size(8).flex_none().rounded_full().bg(t.blocked))
-      .child(div().text_size(13.5).font_semibold().text_color(t.foreground).child(text));
+    const hint = (n) => D.tag(div(), t, t.muted, t.border).min_w(18).justify_center().child(String(n));
+    const head = (text) => h_flex().px(SPACE.s2).pt(SPACE.s2).gap(SPACE.s2).items_center().child(D.dot(div(), t.blocked)).child(D.title(div().flex_1().min_w(0), t).child(text));
     const toTerminal = async () => revealTerminal(address);
-    const tail = () => e.note ? div().id(`${id}-note`).text_size(TYPE.meta.size).text_color(t.foreground).child(e.note) : null;
+    const say = (text, ink = t.muted) => D.words(div().px(SPACE.s2), t).text_color(ink).child(text);
+    const tail = () => e.note ? say(e.note, t.foreground).id(`${id}-note`) : null;
 
     if (!c) {
       return box
         .child(head(tr("The agent waits in the terminal")))
         .child(tail())
-        .child(h_flex().gap(10).items_center()
-          .child(div().flex_1())
-          .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
+        .child(h_flex().child(button("terminal", tr("Answer in terminal"), true, toTerminal)));
     }
 
     const read = this.reading(e), params = read.within ? [] : paramLines(c.kind === "approval" ? c.params : c.question?.questions?.[0]?.params, tr);
     const command = () => {
       const more = read.pages.length > 1, turn = (by) => async (cx) => { e.page = read.page + by; this.reading(e); cx.notify(); };
       return v_flex().gap(SPACE.s2)
-        .child(div().id(`${id}-command`).px(10).py(SPACE.s2).rounded(nested).bg(t.background).text_size(12.5).font_family(custom().mono).text_color(t.foreground).child(read.pages[read.page]))
-        .when(more, (el) => el.child(h_flex().id(`${id}-pages`).gap(SPACE.s2).items_center()
-          .child(div().flex_1().min_w(0).text_size(TYPE.meta.size).text_color(t.muted).child(tr("Part {0} of {1}", read.page + 1, read.pages.length) + (read.all ? "" : " \u00b7 " + tr("Read to the end before you allow it"))))
-          .when(read.page > 0, (row) => row.child(button("part-back", tr("Previous part"), false, turn(-1))))
-          .when(read.page < read.pages.length - 1, (row) => row.child(button("part-next", tr("Next part"), !read.all, turn(1))))));
+        .child(div().id(`${id}-command`).px(SPACE.s3).py(SPACE.s2).rounded(nested).bg(t.raised).text_size(TYPE.code.size).line_height(TYPE.code.line).font_family(custom().mono).text_color(t.foreground).child(read.pages[read.page]))
+        .when(more, (el) => el.child(h_flex().id(`${id}-pages`).pl(SPACE.s2).gap(SPACE.s2).items_center()
+          .child(D.small(div().flex_1().min_w(0), t, t.muted).child(tr("Part {0} of {1}", read.page + 1, read.pages.length) + (read.all ? "" : " \u00b7 " + tr("Read to the end before you allow it"))))
+          .when(read.page > 0, (row) => row.child(button("part-back", tr("Previous part"), false, turn(-1), false, { small: true })))
+          .when(read.page < read.pages.length - 1, (row) => row.child(button("part-next", tr("Next part"), !read.all, turn(1), false, { small: true })))));
     };
-    const settings = () => v_flex().id(`${id}-params`).gap(2).children(params.map((l) => div().text_size(12.5).text_color(t.foreground).child(l)));
+    const settings = () => v_flex().id(`${id}-params`).px(SPACE.s2).children(params.map((l) => D.words(div(), t).text_color(t.foreground).child(l)));
     if (c.kind === "approval" && c.locked) {
       const said = tail();
       return box.child(head(tr("The agent waits in the terminal")))
-        .child(div().id(`${id}-locked`).text_size(12.5).text_color(t.foreground).child(tr(c.title)))
+        .child(say(tr(c.title), t.foreground).id(`${id}-locked`))
         .when(params.length > 0, (el) => el.child(settings()))
         .child(h_flex().gap(SPACE.s2).items_center()
           .child(button("terminal", tr("Answer in terminal"), true, toTerminal))
           .when(c.deny === true, (el) => el.child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), held(e.sending, Date.now()) || c.answered === true)))
-          .when(c.answered === true, (el) => el.child(div().text_size(TYPE.meta.size).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))))
+          .when(c.answered === true, (el) => el.child(D.small(div(), t, t.muted).child(tr("Answer sent. Waiting for the agent.")))))
         .when(Boolean(said), (el) => el.child(said));
     }
 
@@ -281,66 +273,64 @@ export class Cards {
       if (params.length) box.child(settings());
       const off = held(e.sending, Date.now()) || c.answered === true;
       box.child(h_flex().gap(SPACE.s2).items_center()
-        .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), read.all, (cx) => this.approve(cx, address, true), off || !read.all))
+        .child(button("allow", held(e.sending, Date.now()) ? tr("Sending…") : tr("1  Allow once"), read.all, (cx) => this.approve(cx, address, true), off || !read.all, { tab: false }))
         .child(button("deny", tr("2  Deny"), false, (cx) => this.approve(cx, address, false), off))
-        .when(c.answered === true, (el) => el.child(div().text_size(TYPE.meta.size).text_color(t.muted).child(tr("Answer sent. Waiting for the agent.")))));
+        .when(c.answered === true, (el) => el.child(D.small(div(), t, t.muted).child(tr("Answer sent. Waiting for the agent.")))));
       const n = tail(); if (n) box.child(n);
       return box;
     }
 
     const q = c.question ?? { questions: [] };
     const count = q.questions.length, step = Math.min(e.step ?? 0, Math.max(0, count - 1));
-    box.child(h_flex().gap(10).items_center()
+    box.child(h_flex().gap(SPACE.s2).items_center()
       .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : q.questions[0]?.command ? q.questions[0].text : tr("The agent asks")))
-      .when(count > 1, (el) => el.child(div().flex_1()).child(h_flex().gap(5).children(q.questions.map((_x, i) =>
-        div().id(`${id}-dot-${i}`).size(7).rounded(RADIUS.s).bg(i === step ? t.accent : answered(e, i) ? t.muted : t.border)
+      .when(count > 1, (el) => el.child(div().flex_1()).child(h_flex().gap(SPACE.s1).pr(SPACE.s2).children(q.questions.map((_x, i) =>
+        D.dot(div().id(`${id}-dot-${i}`), i === step ? t.foreground : answered(e, i) ? t.dim : t.border)
           .on_click((_ev, cx) => { e.step = i; cx.notify(); }))))));
     q.questions.forEach((qq, qi) => {
       if (qi !== step) return;
       const picks = e.picks.get(qi) ?? new Set();
       const claude = q.agent === "claude";
       const own = Boolean((e.others.get(qi) ?? "").trim());
-      const sec = v_flex().gap(6);
-      if (qq.header) sec.child(div().text_size(11.5).text_color(t.muted).child(qq.header));
-      if (!qq.command) sec.child(div().text_size(13.5).text_color(t.foreground).child(qq.text || ""));
-      if (qq.command) { sec.child(command()); if (params.length) sec.child(settings()); }
+      const sec = v_flex().gap(SPACE.s1);
+      if (qq.header) sec.child(D.small(div().px(SPACE.s2), t).child(qq.header));
+      if (!qq.command) sec.child(say(qq.text || "", t.foreground).pb(SPACE.s1));
+      if (qq.command) sec.child(v_flex().gap(SPACE.s2).pb(SPACE.s2).child(command()).when(params.length > 0, (el) => el.child(settings())));
       (qq.options ?? []).forEach((o, oi) => {
         const on = picks.has(oi) && (Boolean(qq.multi) || !claude || !own);
-        sec.child(h_flex().id(`${id}-q${qi}-o${oi}`).px(10).py(7).gap(10).items_center().rounded(nested)
-          .bg(on ? t.selected : t.background).border(1).border_color(on ? t.accent : t.border).hover((s) => s.bg(on ? t.selected : t.hover))
-          .on_click((_e, cx) => { this.pick(e, q.questions, qi, oi); cx.notify(); })
-          .child(div().size(14).flex_none().rounded(qq.multi ? 3 : 7).border(1).border_color(on ? t.accent : t.muted).bg(on ? t.accent : t.background))
+        sec.child(D.option(h_flex().id(`${id}-q${qi}-o${oi}`), t, on, { round: nested, fn: (cx) => { this.focus?.focus(); this.pick(e, q.questions, qi, oi); cx.notify(); } })
+          .child(D.radio(div(), t, on, !qq.multi))
           .child(v_flex().flex_1().min_w(0)
-            .child(h_flex().w_full().min_w(0).gap(6).child(div().min_w(0).text_size(TYPE.ui.size).text_color(t.foreground).child(choiceText(o.label, qq.command)))
-              .when(Boolean(o.recommended), (el) => el.child(div().text_size(11).text_color(t.accent).child(tr("Recommended")))))
-            .when(Boolean(o.detail), (el) => el.child(div().text_size(TYPE.meta.size).text_color(t.muted).child(o.detail))))
+            .child(h_flex().w_full().min_w(0).gap(SPACE.s2).child(D.words(div().min_w(0), t).text_color(t.foreground).child(choiceText(o.label, qq.command)))
+              .when(Boolean(o.recommended), (el) => el.child(D.small(div().flex_none().py(2), t).child(tr("Recommended")))))
+            .when(Boolean(o.detail), (el) => el.child(D.small(div().whitespace_normal(), t).child(o.detail))))
           .when(oi < 9, (el) => el.child(hint(oi + 1))));
       });
       const input = this.others[qi];
       if (this.address !== address) { this.others.forEach((b, k) => b.set_value(e.others.get(k) ?? "")); this.address = address; }
       const keep = (_ev, cx) => cx.stop_propagation();
-      if (input && qq.own !== false) sec.child(h_flex().id(`${id}-q${qi}-other`).px(10).py(7).gap(10).items_center().rounded(nested)
-        .bg(own ? t.selected : t.background).border(1).border_color(own ? t.accent : t.border)
+      if (input && qq.own !== false) sec.child(h_flex().id(`${id}-q${qi}-other`).px(SPACE.s3 - 1).py(SPACE.s2 - 1).gap(SPACE.s2).items_start().rounded(nested)
+        .bg(own ? t.selected : t.raised).border(1).border_color(own ? t.foreground : CLEAR)
         .on_mouse_down("left", keep).on_key_down(keep)
-        .child(div().size(14).flex_none().rounded(qq.multi ? 3 : 7).border(1).border_color(own ? t.accent : t.muted).bg(own ? t.accent : t.background))
+        .child(D.radio(div(), t, own, !qq.multi))
         .child(div().flex_1().min_w(0).child(Textarea.new(input).w_full().text_size(TYPE.ui.size)))
         .when((qq.options ?? []).length < 9, (el) => el.child(hint((qq.options ?? []).length + 1))));
       box.child(sec);
     });
-    if (c.blocked && !(c.unread > 0)) box.child(h_flex().id(`${id}-blocked`).gap(10).items_center()
-      .child(div().flex_1().min_w(0).text_size(TYPE.meta.size).text_color(t.foreground).child(sayAsked(c.blocked, tr)))
+    if (c.blocked && !(c.unread > 0)) box.child(h_flex().id(`${id}-blocked`).gap(SPACE.s2).items_center()
+      .child(say(sayAsked(c.blocked, tr), t.foreground).flex_1().min_w(0))
       .child(button("terminal", tr("Answer in terminal"), false, toTerminal)));
     if (c.unread > 0) {
       const total = q.questions.length + c.unread;
-      box.child(h_flex().gap(10).items_center()
+      box.child(h_flex().gap(SPACE.s2).items_center()
         .child(button("all", held(e.sending, Date.now()) ? tr("Reading…") : tr("Show all {0} questions", total), true, (cx) => this.loadAll(cx, address), held(e.sending, Date.now())))
-        .child(div().text_size(12.5).text_color(t.muted)
+        .child(D.words(div().flex_1().min_w(0), t)
           .child(trn(c.unread, "{0} more question follows. Answer them all here, then send.", "{0} more questions follow. Answer them all here, then send."))));
     } else {
       const ready = !c.blocked && this.mayAnswer(e) && Boolean(answersFor(q, e.picks, e.others));
       const last = step >= count - 1;
-      box.child(h_flex().gap(10).items_center()
-        .child(div().text_size(TYPE.meta.size).text_color(t.dim).child(count ? tr(last ? "1-9 picks · Enter sends" : "1-9 picks · Enter goes on") : ""))
+      box.child(h_flex().gap(SPACE.s2).items_center()
+        .child(D.small(div().px(SPACE.s2), t).child(count ? tr(last ? "1-9 picks · Enter sends" : "1-9 picks · Enter goes on") : ""))
         .child(div().flex_1())
         .when(step > 0, (el) => el.child(button("back", tr("Back"), false, async (cx) => { e.step = step - 1; cx.notify(); })))
         .child(last

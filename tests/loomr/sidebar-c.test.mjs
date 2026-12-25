@@ -98,8 +98,8 @@ test("sideRows: workers in sibling-worktree spaces hang under their Lead, multi-
   const ids = ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh"];
   assert.deepEqual(rowIds(el), ids);
   assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [SIDE_MARK_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL]);
-  assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 26]);
-  const pill = (n) => [n._a.rounded * 2 === n._a.h, (n._a.pl ?? n._a.px) >= 8, (n._a.pr ?? n._a.px) >= 12];
+  assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [32, 32, 32, 32, 32]);
+  const pill = (n) => [n._a.rounded === 8 && n._a.h === 32, (n._a.pl ?? n._a.px) >= 8, (n._a.pr ?? n._a.px) >= 8];
   const side = new SideView(fakeCx()).render(fakeCx());
   for (const id of ["side-new", "side-loomr", "side-settings", ...fake.spaces.map((s) => `space-${s.id}`)]) assert.deepEqual(pill(byId(side, id)), [true, true, true], id);
   for (const id of ids) assert.deepEqual(pill(byId(el, id)), [true, true, true], id);
@@ -261,7 +261,7 @@ test("sidebar with a Lead squad and a lone tab: the squad, then the session righ
   assert.equal(byId(el, "side-tab-naw/9-fold"), null);
   assert.equal(byId(el, "side-tab-naw/9-count"), null);
   assert.equal(byId(el, "side-tab-naw/9")._a.pl, byId(el, "side-tab-naw/1")._a.pl);
-  assert.equal(byId(el, "side-agent-t-sh")._a.mb, SIDE_GROUP_GAP, "a gap closes the squad");
+  assert.equal(byId(el, "side-agent-t-sh")._a.mb, 4, "a gap closes the squad");
   byId(el, "side-tab-naw/1-fold")._h.on_click({}, fakeCx());
   el = render();
   assert.deepEqual(rowIds(el), ["side-tab-naw/1", "side-tab-naw/9"], "a folded Lead hides its own workers alone");

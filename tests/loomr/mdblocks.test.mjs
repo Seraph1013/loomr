@@ -34,7 +34,7 @@ test("text size: the default sets no size; another sets it on the text, code box
   assert.ok(all(markdownView("r", text, T, 600)).every((n) => n._a?.text_size !== 16), "no size at the default");
   assert.equal(all(markdownView("r", "plain", T, 600, 1))[0]._a?.text_size, undefined, "one block stays a bare view");
   const small = all(markdownView("r", text, T, 600, 14 / 16)).map((n) => n._a?.text_size).filter(Boolean);
-  assert.deepEqual(small, [14, 13 * 14 / 16, 13.5 * 14 / 16]);
+  assert.deepEqual(small, [14, 13 * 14 / 16, 13 * 14 / 16]);
   assert.equal(all(markdownView("r", "plain", T, 600, 18 / 16))[0]._a?.text_size, 18);
 });
 
@@ -62,7 +62,7 @@ test("table cells have a fixed width, so long text wraps inside the table; estim
   assert.ok(ws[1] < 100 && ws[0] > 500, "the short column stays narrow, the long one takes the rest");
   assert.ok(cells.some((c) => "text_right" in c._a), "right-aligned column");
   const short = markdownHeight("x\n| A | B |\n|---|--:|\n| a | 1 |", 602);
-  assert.ok(markdownHeight(text, 602) >= short + 3 * 22, "a wrapped row is guessed taller");
+  assert.ok(markdownHeight(text, 602) >= short + 3 * 20, "a wrapped row is guessed taller");
 });
 
 test("column widths follow the content: short columns keep their size, the space left goes by length", () => {
@@ -107,9 +107,9 @@ test("Copy text is the block as written: normal spaces and tabs, no no-break spa
   assert.ok(!codeCopyText(b).includes(" "));
 });
 
-test("a code line is guessed as tall as a TextView line at 13 px (21 px), not shorter", () => {
+test("a code line is guessed as tall as a TextView line at 13 px (20 px), not shorter", () => {
   const one = markdownHeight("```\nx\n```", 760), three = markdownHeight("```\nx\ny\nz\n```", 760);
-  assert.equal(three - one, 2 * 21);
+  assert.equal(three - one, 2 * 20);
 });
 
 test("codeBlockAt finds the code box under a point: several boxes, a box at the top and at the bottom", async () => {
@@ -117,17 +117,17 @@ test("codeBlockAt finds the code box under a point: several boxes, a box at the 
   const W = 700;
   const before = "Intro line.\n\n";
   const text = `${before}\`\`\`sh\n  first\n\`\`\`\nMiddle words here.\n\n\`\`\`\nsecond\n\tline\n\`\`\`\nEnd.`;
-  const top1 = markdownHeight(before + "x", W) - markdownHeight("x", W) + 6;
+  const top1 = markdownHeight(before + "x", W) - markdownHeight("x", W) + 8;
   assert.equal(codeBlockAt(text, W, top1 + 10), "  first");
   assert.equal(codeBlockAt(text, W, 2), null, "on the prose above");
   const total = markdownHeight(text, W);
   const endH = markdownHeight("End.", W);
   assert.equal(codeBlockAt(text, W, total - endH - 10), "second\n\tline");
   assert.equal(codeBlockAt(text, W, total - 5), null, "on the last line");
-  assert.equal(codeBlockAt(text, W, top1 + 6 + 19 + 21 + 8), null);
+  assert.equal(codeBlockAt(text, W, top1 + 2 * 12 + 20 + 8), null);
   const only = "```\na\r\nb\n```";
-  assert.equal(codeBlockAt(only, W, 7), "a\nb");
-  assert.equal(codeBlockAt(only, W, markdownHeight(only, W) - 7), "a\nb");
+  assert.equal(codeBlockAt(only, W, 9), "a\nb");
+  assert.equal(codeBlockAt(only, W, markdownHeight(only, W) - 9), "a\nb");
   assert.equal(codeBlockAt(only, W, 3), null, "in the margin");
   assert.equal(codeBlockAt("no code at all", W, 5), null);
 });

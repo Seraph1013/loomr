@@ -1,8 +1,9 @@
-import { RADIUS, SPACE } from "./core/design.js";
+import { CONTROL, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { TextView } from "gpui-base";
 import { fixed } from "./ui.js";
 import { custom } from "./custom.js";
-import { colWidths, markdownHeight, HUGE_TEXT, lineHeight } from "./estimate.js";
+import { CODE_FS, CODE_LINE, colWidths, markdownHeight, HUGE_TEXT, lineHeight } from "./estimate.js";
+import { CELL_PAD_X, CELL_PAD_Y, CODE_MARGIN, CODE_PAD_X, CODE_PAD_Y } from "./metrics.js";
 import { splitBlocks, tableCells } from "./blocks.js";
 import { MARK, MARK_CURRENT } from "./paper.js";
 
@@ -149,7 +150,6 @@ function measuredBoxes(s, width, k, zoom) {
 }
 
 export const underlay = (key) => TextView.markdown(`under-${key}`, "\u00a0").selectable(true).absolute().top(0).bottom(0).left(0).right(0);
-export const CODE_MARGIN = 6;
 export function realCodeBoxes(text, heights) {
   const blocks = splitBlocks(String(text ?? "")), out = [];
   if (heights?.length < blocks.length || blocks.some((_b, i) => !(heights?.[i] > 0))) return null;
@@ -162,22 +162,22 @@ export function codeBlockAt(text, width, y, k = 1, zoom = 1) {
   return measuredBoxes(String(text ?? ""), width, k, zoom).find((b) => y >= b.top && y <= b.bottom)?.text ?? null;
 }
 
-export const COPY_W = 72, COPY_H = 22, COPY_INSET = 5;
+export const COPY_W = 72, COPY_H = CONTROL.s, COPY_INSET = SPACE.s1;
 
 export function copyPlace(box, off, view = Infinity) {
   const y = Math.min(Math.max(box.top - off, 0) + COPY_INSET, box.bottom - off - COPY_H - COPY_INSET);
   return y < 0 || y + COPY_H > view ? null : { x: box.right - COPY_W - COPY_INSET, y };
 }
 
-function codeBox(key, b, t, k, marks) {
+function codeBox(key, b, t, k, marks, zoom) {
   const src = marks && b.start != null ? [] : null;
   const md = src ? codeMarkdown(b.text, src, b.start ?? 0) : codeText(b.text);
-  return v_flex().w_full().my(6).px(14).py(10).rounded(RADIUS.l).bg(t.raised).border(1).border_color(t.raised)
-    .font_family(custom().mono).text_size(13 * k).text_color(t.foreground)
+  return v_flex().w_full().my(CODE_MARGIN).px(CODE_PAD_X).py(CODE_PAD_Y).rounded(RADIUS.l).bg(t.raised)
+    .font_family(custom().mono).text_size(TYPE.code.size * k).line_height(`${lineHeight(CODE_FS * k, zoom, CODE_LINE)}px`).text_color(t.foreground)
     .child(marked(TextView.markdown(key, md).selectable(true), src, marks));
 }
 
-function table(id, b, t, width, k, whole = "", marks = null) {
+function table(id, b, t, width, k, whole = "", marks = null, zoom = 1) {
   const n = Math.max(b.head.length, ...b.rows.map((r) => r.length));
   const ws = tableWidths(b, width, n, k);
   const srcs = marks && b.at ? b.at.map((s) => {
@@ -186,15 +186,15 @@ function table(id, b, t, width, k, whole = "", marks = null) {
     return out.map((cs) => cs.map((x) => s + x));
   }) : null;
   const cellSrc = (r, c) => srcs?.[r === "h" ? 0 : r + 1]?.[c] ?? null;
-  const cell = (key, text, c, head, r) => div().w(ws[c]).flex_none().overflow_hidden().px(SPACE.s3).py(SPACE.s2)
+  const cell = (key, text, c, head, r) => div().w(ws[c]).flex_none().overflow_hidden().px(CELL_PAD_X).py(CELL_PAD_Y)
     .when(b.align[c] === "right", (el) => el.text_right()).when(b.align[c] === "center", (el) => el.text_center())
     .when(head, (el) => el.font_semibold())
     .child(marked(TextView.markdown(key, text ?? "").selectable(true), cellSrc(r, c), marks));
   const row = (cells, r, head) => h_flex().w_full().items_start()
-    .when(head, (el) => el.bg(t.raised).rounded_t(11))
+    .when(head, (el) => el.bg(t.raised).rounded_t(RADIUS.l - 1))
     .when(!head, (el) => el.border_t(1).border_color(t.border))
     .children(Array.from({ length: n }, (_v, c) => cell(`${id}-c${r}-${c}`, cells[c], c, head, r)));
-  return v_flex().w_full().my(6).rounded(RADIUS.l).border(1).border_color(t.border).text_size(13.5 * k).overflow_hidden()
+  return v_flex().w_full().my(CODE_MARGIN).rounded(RADIUS.l).border(1).border_color(t.border).text_size(TYPE.code.size * k).line_height(`${lineHeight(CODE_FS * k, zoom, CODE_LINE)}px`).overflow_hidden()
     .child(row(b.head, "h", true))
     .children(b.rows.map((r, i) => row(r, i, false)));
 }
@@ -206,14 +206,13 @@ export function markdownView(id, text, t, width, k = 1, links = null, marks = nu
     const src = marks ? [] : null;
     const linked = linkedMarkdown(b.text, links, b.start ?? 0, src), md = src ? lineBreaks(linked, src) : brokenLines(linked);
     const view = marked(TextView.markdown(key, md).selectable(true), src, marks);
-    const line = custom().style.line;
-    if (line !== 1) view.line_height(`${lineHeight(16 * k, zoom)}px`);
-    return k === 1 && zoom === 1 ? view : view.text_size(16 * k);
+    view.line_height(`${lineHeight(TYPE.chat.size * k, zoom)}px`);
+    return k === 1 && zoom === 1 ? view : view.text_size(TYPE.chat.size * k);
   };
   if (blocks.length === 1 && blocks[0].k === "md") return prose(`md-${id}-0`, blocks[0]);
   const drawn = blocks.map((b, i) =>
-    b.k === "code" ? codeBox(`md-${id}-k${i}`, b, t, k, marks)
-      : b.k === "table" ? table(`md-${id}-t${i}`, b, t, width, k, whole, marks)
+    b.k === "code" ? codeBox(`md-${id}-k${i}`, b, t, k, marks, zoom)
+      : b.k === "table" ? table(`md-${id}-t${i}`, b, t, width, k, whole, marks, zoom)
         : prose(`md-${id}-${i}`, b));
   return v_flex().w_full().children(sized ? drawn.map((el, i) => v_flex().id(`md-${id}-size${i}`).w_full().flex_none().on_size_change((s) => sized(i, s.height)).child(el)) : drawn);
 }

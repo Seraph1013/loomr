@@ -1,4 +1,4 @@
-import { ICON_SIZE, SPACE, TYPE } from "./core/design.js";
+import { CONTROL, ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { fixed } from "./ui.js";
 import { run, window } from "herdr";
@@ -18,9 +18,9 @@ export class WinBar {
     const t = theme(), w = window();
     const button = (id, name, tip, command) => div().id(id).w(BTN_W).h_full().flex_none().flex().items_center().justify_center().text_color(t.muted)
       .tooltip(tip).accessibility_label(tip).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_mouse_down("left", stop).on_click((_e, cx) => { stop(_e, cx); run(command); }).child(svg(icon(name)).size(12));
+      .on_mouse_down("left", stop).on_click((_e, cx) => { stop(_e, cx); run(command); }).child(svg(icon(name)).size(ICON_SIZE));
     return h_flex().id("winbar").size_full().items_center().bg(t.chrome)
-      .when(!sidebarShown(), (el) => el.child(div().id("win-side").ml(SPACE.s2).size(28).flex_none().flex().items_center().justify_center().rounded(14).text_color(t.muted)
+      .when(!sidebarShown(), (el) => el.child(div().id("win-side").ml(SPACE.s2).size(CONTROL.s).flex_none().flex().items_center().justify_center().rounded(RADIUS.s).text_color(t.muted)
         .tooltip(tr("Sidebar ({0})", sideHint())).accessibility_label(tr("Sidebar ({0})", sideHint())).hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_mouse_down("left", stop).on_click((_e, cx) => { stop(_e, cx); toggleSidebar(); }).child(svg(icon("sidebar")).size(ICON_SIZE))))
       .child(div().flex_1().min_w(0).pl(sidebarShown() ? 16 : 8).truncate().text_size(TYPE.meta.size).text_color(t.muted).child(activeSpace()?.name ?? "Loomr"))

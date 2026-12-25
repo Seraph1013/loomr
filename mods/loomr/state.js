@@ -2,6 +2,7 @@ import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, 
 import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
 import { keyHint, tr } from "./core/i18n.js";
+import { DIALOG } from "./core/design.js";
 import { gateAt, startAt, isMarked } from "./desk.js";
 
 export const KEY_AGENT = "loomr.agent";
@@ -167,13 +168,15 @@ export function showAgentAnywhere(a) {
   showScreen("chat");
 }
 
+export const openDialog = (props, { width, height, modal = false }) => openOverlay({ kind: "dialog", modal, width, height, frame: "none",
+  layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, shadow: "lg", children: [{ type: "block", content: { mod: "loomr", props } }] } });
 export const KEY_SETTINGS = "flockbook.settings";
 export const SETTINGS_W = 640, SETTINGS_H = 0.8;
 export function showSettings() {
   loadConfig();
   const open = shared(KEY_SETTINGS);
   if (open) closeOverlay(open);
-  setShared(KEY_SETTINGS, openOverlay({ mod: "loomr", props: { view: "settings" }, kind: "dialog", width: SETTINGS_W, height: SETTINGS_H }));
+  setShared(KEY_SETTINGS, openDialog({ view: "settings" }, { width: SETTINGS_W, height: SETTINGS_H }));
 }
 export function settingsClosed(id) {
   if (id && shared(KEY_SETTINGS) === id) setShared(KEY_SETTINGS, null);

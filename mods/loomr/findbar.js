@@ -1,4 +1,5 @@
-import { CONTROL, RADIUS, SPACE, TYPE } from "./core/design.js";
+import * as D from "./core/design.js";
+import { ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { Input, InputState } from "gpui-base";
 import { div, h_flex } from "./ui.js";
@@ -158,23 +159,21 @@ export class FindBar {
     if (!this.on) return null;
     const s = this.s, l = s ? label(s) : { count: "", searching: "" };
     const count = this.can === false ? tr("Update the Flockbook helper to search") : l.count;
-    const button = (id, child, act) => div().id(id).size(CONTROL.s).flex_none().flex().items_center().justify_center().rounded(RADIUS.l)
-      .text_size(TYPE.ui.size).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => act(cx)).child(child);
+    const button = (id, name, tip, act) => D.button(div().id(id).tooltip(tip), t, { kind: "ghost", small: true, icon: true, fn: act }).child(svg(icon(name)).size(ICON_SIZE));
     const col = this.floating(), pad = this.chat.columnPad();
     const wrap = col
       ? div().id("find").absolute().top(col.y - BAR_H).right(col.right).w(col.width)
       : h_flex().id("find").w_full().pl(pad).pr(pad).pt(SPACE.s2).justify_end();
     return wrap.on_mouse_down("left", stop)
-      .child(h_flex().id("find-bar").when(Boolean(col), (el) => el.w_full()).when(!col, (el) => el.w(340).max_w_full()).h(FIND_PILL_H).pl(SPACE.s3).pr(SPACE.s1).gap(SPACE.s1).items_center().rounded(RADIUS.xl)
-        .bg(t.raised).border(1).border_color(t.border).shadow_sm().text_size(TYPE.ui.size)
+      .child(h_flex().id("find-bar").when(Boolean(col), (el) => el.w_full()).when(!col, (el) => el.w(340).max_w_full()).h(FIND_PILL_H).pl(SPACE.s3).pr(SPACE.s1 - 1).gap(SPACE.s1).items_center().rounded(RADIUS.m)
+        .bg(t.background).border(1).border_color(t.border).shadow_sm().text_size(TYPE.ui.size)
         .key_context(FIND_CONTEXT).on_action(FIND_CLOSE, (_e, cx) => this.close(cx))
-        .child(svg(icon("search")).size(13).flex_none().text_color(t.muted))
+        .child(svg(icon("search")).size(ICON_SIZE).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).child(Input.new(this.input).w_full().h_full().text_size(TYPE.ui.size).text_color(t.foreground)))
-        .when(Boolean(l.searching), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(l.searching)))
+        .when(Boolean(l.searching), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.dim).child(l.searching)))
         .when(Boolean(count), (el) => el.child(div().id("find-count").flex_none().text_size(TYPE.meta.size).text_color(t.muted).child(count)))
-        .child(button("find-prev", "↑", (cx) => this.go(1, cx)))
-        .child(button("find-next", "↓", (cx) => this.go(-1, cx)))
-        .child(button("find-close", svg(icon("close")).size(12), (cx) => this.close(cx))));
+        .child(button("find-prev", "chevron-up", tr("Older match"), (cx) => this.go(1, cx)))
+        .child(button("find-next", "chevron-down", tr("Newer match"), (cx) => this.go(-1, cx)))
+        .child(button("find-close", "close", tr("Close (Esc)"), (cx) => this.close(cx))));
   }
 }
