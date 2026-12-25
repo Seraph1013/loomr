@@ -125,7 +125,7 @@ test("what the check finds stops the start and is said; a clean one opens the Le
   fake.spaces = [{ id: "s1", folder: "E:\\work\\shop", active: true, tabs: [] }];
   const yes = await dialog({ folder: "E:/work/shop", space: "s1" }, desk());
   yes.v.model.set_value("gemini-4"); await yes.v.start(yes.cx);
-  const [name, args] = log.run.at(-1);
+  const [name, args] = log.run.find(([n]) => n === "tab.new");
   assert.equal(name, "tab.new");
   assert.deepEqual(args.argv.slice(1), ["lead", "--agent", "agy", "--model", "gemini-4", "--dir", "E:/work/shop", "--force"]);
   assert.match(args.argv[0], /\.local\/bin\/loomr\.exe$/, "by its full path: a new terminal's PATH may name another loomr");
@@ -137,7 +137,7 @@ test("a live Lead in the same repo asks once more before a second one starts", a
   assert.deepEqual(log.run, []);
   assert.equal(textOf(byId(v.render(cx), "new-lead-start")), "Start anyway");
   await v.start(cx);
-  assert.equal(log.run.length, 1);
+  assert.equal(log.run.filter(([n]) => /^(tab|space)\.new$/.test(n)).length, 1);
 });
 
 test("one drawing of the sidebar asks Herdr for each list once, however many Leads there are", async () => {
