@@ -30,7 +30,7 @@ export const roomFor = ({ w, h }, taken) => ({ cols: Math.max(20, Math.floor((Ma
 const CHOICE_MOST = 120;
 export const choiceText = (label, command) => { const s = String(label ?? ""); const said = /`([^]*)`/.exec(s)?.[1], tight = (x) => String(x).replace(/\s+/g, ""); return said && command && s.length > CHOICE_MOST && tight(command).replace(/^\$/, "").startsWith(tight(said)) ? s.slice(0, CHOICE_MOST - 20) + "\u2026" + s.slice(-12) : s; };
 
-export const PARAM_ROWS = 3, ROWS_WANTED = 6;
+export const PARAM_ROWS = 3, ROWS_WANTED = 6, PAGER_H = 36;
 export const rowsOf = (lines, cols) => lines.reduce((n, l) => n + Math.max(1, Math.ceil([...l].reduce((w, c) => w + (wide(c) ? 2 : 1), 0) / cols)), 0);
 
 const LABELS = {

@@ -627,6 +627,15 @@ test("many settings are read in the parts, before the command, so the card stays
   assert.equal(byId(c.view("t1", T), "card-params"), null);
 });
 
+test("in a low window a short command and its settings stay on one card; a long one is read in parts of three lines at least", async () => {
+  const q = (command) => ({ ...question, request: "permit-" + command.length, question: { toolUseId: "p", agent: "codex", delivery: "picker", state: "pending", questions: [{ text: "Run?", multi: false, own: false, command, params: [["sandbox_permissions", "require_escalated"], ["justification", "why"]], options: [{ label: "Yes, proceed (y)" }, { label: "Yes, and don't ask again" }, { label: "No (esc)" }] }] } });
+  const cx = fakeCx(), c = new Cards(); c.room = { w: 700, h: 553 };
+  cardNow = q("$ echo hi"); await c.poll(cx, "t1", true);
+  assert.equal(byId(c.view("t1", T), "card-pages"), null); assert.ok(byId(c.view("t1", T), "card-params"));
+  cardNow = q("$ " + "x\n".repeat(20)); await c.poll(cx, "t1", true, true);
+  assert.ok(byId(c.view("t1", T), "card-pages")); assert.equal(textOf(byId(c.view("t1", T), "card-command")).split("\n").length, 3);
+});
+
 test("a Codex permission: Yes waits for the last part, No does not", async () => {
   const q = { text: "Would you like to run the following command?", multi: false, own: false, command: "$ " + "x\n".repeat(80), params: [], options: [{ label: "Yes, proceed (y)" }, { label: "No (esc)" }] };
   cardNow = { ...question, question: { toolUseId: "permit-9", agent: "codex", delivery: "picker", state: "pending", questions: [q] } };

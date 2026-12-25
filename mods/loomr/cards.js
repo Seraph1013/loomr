@@ -8,7 +8,7 @@ import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { sayAsked } from "./core/asked.js";
-import { PARAM_ROWS, ROWS_WANTED, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
+import { PAGER_H, PARAM_ROWS, ROWS_WANTED, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -206,7 +206,8 @@ export class Cards {
     const c = e?.card, q = c?.kind === "question" ? c.question?.questions?.[0] : null, text = q ? q.command : c?.locked ? "" : c?.command;
     if (!text) return { pages: [], page: 0, all: true };
     const said = paramLines(q ? q.params : c.params, tr), cols = roomFor(this.room, 0).cols, tall = rowsOf(said, cols);
-    const taken = q ? 345 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], cols), 0) : 385, within = tall > PARAM_ROWS || (tall > 0 && roomFor(this.room, taken + tall * 21).rows < ROWS_WANTED);
+    const taken = q ? 345 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], cols), 0) : 385;
+    const whole = commandPages(text, { cols, rows: 1 }, tr).length * 20.5 + tall * 21 <= this.room.h - taken + PAGER_H, within = tall > PARAM_ROWS || (tall > 0 && !whole && roomFor(this.room, taken + tall * 21).rows < ROWS_WANTED);
     const room = roomFor(this.room, taken + (within ? 0 : tall * 21)), shape = `${c.request} ${room.cols}x${room.rows}`;
     if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
     const pages = commandPages(within ? said.join("\n") + "\n" + "\u2500".repeat(12) + "\n" + text : text, room, tr);
