@@ -10,7 +10,7 @@ import { askOf as workspaceAsk } from "../core/workspace.js";
 import { pendingRelay } from "../core/bot-contract.js";
 import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
 import { writeServePid, clearServePid } from "./notify-queue.js";
-import { chatHub, REPO_RE } from "./chat.js";
+import { chatHub, defaultCwd, REPO_RE } from "./chat.js";
 import { readOrchFeed, sendToOrch, interruptOrch, sendKeysOrch, sendCode, liveTerminal, renameOrch, readOrchCard, answerOrch, approveOrch, modfeedBin, ORCH_TERMINAL_RE, FEED_LIMIT, PicRegistry, attachPics, helperCommands, readPicture, saveUpload, pasteFile, typeOfPath, IMAGE_TYPES, UPLOAD_MAX } from "./orch-bridge.js";
 import { mapTerminals, terminalRepos, listLiveOrchestrators } from "./terminals.js";
 import { isDir, scanSkills } from "./skills.js";
@@ -131,7 +131,7 @@ export const hostOk = (host) => {
   return Boolean(n) && (n === "localhost" || /^[\d.]+$/.test(n) || n.includes(":") || n === hostname().split(".")[0].toLowerCase() || n.endsWith(".ts.net"));
 };
 export const TERMINAL_RE = /^[a-zA-Z0-9_-]{1,32}$/;
-export const defaultChat = (file, env, exec) => chatHub({ dir: dirname(file) + "/chat", env, brief: async (repo) => (await executeBrief({ file, repo, env, exec })).text });
+export const defaultChat = (file, env, exec) => chatHub({ dir: dirname(file) + "/chat", env, brief: async (repo) => (await executeBrief({ file, repo, dir: defaultCwd(env)(repo), env, exec })).text });
 
 const crossOrigin = (req) => { const origin = req.headers.get("origin"); return Boolean(origin && URL.parse(origin)?.host !== req.headers.get("host")); };
 async function jsonPost(req) {

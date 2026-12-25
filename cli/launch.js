@@ -6,6 +6,8 @@ import { spawnExec } from "./runtime.js";
 import { clip, firstLine, oneLine } from "../core/view.js";
 import { coversPath } from "../core/contract.js";
 import { effortArgs } from "./config.js";
+import { workerLimits } from "../core/limits.js";
+import { wordsBlock } from "../core/words.js";
 import { SAFE_GIT, isPrivateClone } from "./confine.js";
 import WORKER_SKILL from "../skills/loomr/SKILL.md" with { type: "text" };
 
@@ -62,7 +64,7 @@ export const relatedLines = (related) => {
 };
 export const deadEndLines = (deadEnds, recalled = []) => deadEnds.length || recalled.length ? ["Dead ends (do NOT retry these failed paths):", ...deadEnds.slice(-5).map((d) => "- " + clip(d.text, 500)), ...recalled.map(recallLine)] : [];
 export const checkpointLines = (checkpoint) => checkpoint ? ["The last attempt at this thread failed. Its checkpoint, derived from its branch and the gate that ended it; skip what it already tried:", checkpoint] : [];
-export const firstPrompt = (thread, accept, related = [], deadEnds = [], checkpoint = null, owns = null) => [
+export const firstPrompt = (thread, accept, related = [], deadEnds = [], checkpoint = null, owns = null, { limits = null, words = [] } = {}) => [
   WORKER_PROTOCOL,
   "You are the worker for thread " + thread + "." + (accept && accept !== DEFAULT_ACCEPT ? " Note: " + accept : ""),
   "Run loomr show " + thread + " first. Non-blocking environment or tool fault: log it with harness-friction --tool <name> \"<symptom>\" and keep going.",
@@ -70,6 +72,8 @@ export const firstPrompt = (thread, accept, related = [], deadEnds = [], checkpo
   ...relatedLines(related),
   ...deadEndLines(deadEnds, related.filter((r) => r.rel === "dead_end")),
   ...checkpointLines(checkpoint),
+  ...(limits ? workerLimits(limits) : []),
+  ...wordsBlock(words),
 ].join("\n");
 
 const git = (dir, args) => spawnExec(["git", "-C", dir, ...args]);

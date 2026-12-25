@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isLive, isReady, isStale, isObj } from "../core/view.js";
 import { CHECKPOINT_BYTES, utf8Bytes } from "../core/checkpoint.js";
+import { wordsOf } from "../core/words.js";
 import { TOKEN_KEYS } from "../core/telemetry.js";
 import { foldThreads, isObserveWindow, isSetpoint, sameHead, shortHead, OBSERVE_WINDOW, SETPOINT_CHARS } from "../core/ledger.js";
 import { fail, foldCurrent, memoOf, openDb, readTx, recordEvents, searchFts, usage, writeTx, Exit } from "./db.js";
@@ -15,7 +16,7 @@ export const KINDS = ["intent", "dispatch", "progress", "evidence", "decision", 
   "workspace_hold", "workspace_ready", "observe_ok", "observe_drift"];
 export const BLOCKED_KINDS = ["needs_input", "awaiting_approval", "observe_timeout"];
 export const FIELDS = ["id", "ts", "thread", "parent_thread", "needs", "repo", "author", "role", "terminal", "kind", "blocked_kind", "idempotency_key", "title", "body", "body_ref", "evidence", "assignee", "successor", "options"];
-export const OPTIONAL_FIELDS = ["dead_ends", "tier", "owns", "attempt", "branch", "gate", "proof", "blocked_head", "approval_of", "approved_head", "approve", "rethink", "workspace", "to_bot", "usage", "checkpoint", "setpoint", "observe_window_s", "head", "summary", "dead_end", "witness", "url"], AUTO_TIERS = ["L0", "L1", "L2"];
+export const OPTIONAL_FIELDS = ["dead_ends", "tier", "owns", "attempt", "branch", "gate", "proof", "blocked_head", "approval_of", "approved_head", "approve", "rethink", "workspace", "to_bot", "usage", "checkpoint", "setpoint", "observe_window_s", "head", "summary", "dead_end", "witness", "url", "words", "limit"], AUTO_TIERS = ["L0", "L1", "L2"];
 export const WITNESS_BYTES = 2048, OBSERVE_SUMMARY_CHARS = 500;
 export const INLINE_BYTES = 1024, IDLE_MS = 3600e3;
 
@@ -88,6 +89,23 @@ function checkObserve(e) {
   if (no) fail(no);
 }
 
+const WORDS_REF = new Set(["sha256", "bytes"]), LIMIT_ADD = new Set(["op", "root", "text"]), LIMIT_DROP = new Set(["op", "of", "root", "text"]);
+function checkWords(e) {
+  if (e.words === undefined) return;
+  const msg = "words is {sha256, bytes} of a stored text, or {none: true}, on a human's or lead's intent and on dispatch events only";
+  if ((e.kind !== "intent" && e.kind !== "dispatch") || e.role === "bot" || !isObj(e.words)) fail(msg);
+  if (Object.keys(e.words).join() === "none" && e.words.none === true) return;
+  checkKeys(e.words, WORDS_REF, null, msg);
+  if (!SHA64.test(e.words.sha256) || !Number.isInteger(e.words.bytes) || e.words.bytes < 1) fail(msg);
+}
+function checkLimit(e) {
+  if (e.limit === undefined) return;
+  const l = e.limit, msg = "limit is {op: add, root, text, until?} or {op: drop, of, root, text}, on a lead's awaiting_approval question or a human's decision only";
+  if (!(e.kind === "blocked" && e.blocked_kind === "awaiting_approval" && e.role === LEAD_ROLE) && !(e.kind === "decision" && e.role === "human")) fail(msg);
+  checkKeys(l, l?.op === "drop" ? LIMIT_DROP : LIMIT_ADD, l?.op === "drop" ? null : new Set(["until"]), msg);
+  if (!["add", "drop"].includes(l.op) || !isText(l.root) || !isText(l.text) || (l.op === "drop" && !isText(l.of)) || (l.until !== undefined && (!isText(l.until) || Number.isNaN(Date.parse(l.until))))) fail(msg);
+}
+
 export function checkEvent(e) {
   if (!isText(e.id)) fail("id required");
   if (!isText(e.ts) || (!ISO_FAST.test(e.ts) && Number.isNaN(Date.parse(e.ts)))) fail("ts must be an ISO time");
@@ -141,6 +159,8 @@ export function checkEvent(e) {
   checkWorkspace(e);
   checkUsage(e);
   checkObserve(e);
+  checkWords(e);
+  checkLimit(e);
   if (e.checkpoint !== undefined && (e.kind !== "attempt_fail" || !isText(e.checkpoint) || utf8Bytes(e.checkpoint) > CHECKPOINT_BYTES)) fail("checkpoint is a non-empty string of at most " + CHECKPOINT_BYTES + " bytes, on attempt_fail events only");
   if (e.evidence !== null) {
     checkKeys(e.evidence, EV_REQ, EV_OPT, "evidence keys must be exactly cmd, exit, head, summary, and an optional url, tree or basis");
@@ -289,10 +309,11 @@ const viewOf = (db) => ({
   verifiesIn: (repos) => verifiesOf(db, repos),
   failedVerifies: (repo, head) => failedVerifiesOf(db, repo, head),
   threadEventsWithSeq: (thread) => db.query("SELECT seq, payload FROM events WHERE thread = ? ORDER BY seq").all(thread).map((r) => ({ seq: r.seq, event: JSON.parse(r.payload) })),
+  limitEvents: () => parsed(db.query("SELECT payload FROM events WHERE thread IN (SELECT thread FROM events WHERE kind IN ('blocked', 'decision') AND json_extract(payload, '$.limit') IS NOT NULL) ORDER BY seq").all()),
   search: (query, opts) => searchFts(db, query, opts),
 });
 const none = () => null, empty = () => [];
-const VOID = { db: null, seq: () => 0, tail: () => ({ id: null, n: 0 }), seqOf: none, idAt: none, event: none, keyed: none, events: empty, since: empty, timeline: empty, trail: empty, threads: empty, thread: none, repos: empty, repoThreads: empty, repoDeadEndCandidates: empty, lsLiveCandidates: empty, ls: () => ({ rows: [], total: 0, retiredHidden: 0 }), briefRows: empty, verifiesIn: empty, failedVerifies: empty, threadEventsWithSeq: empty, search: () => ({ hits: [], total: 0 }) };
+const VOID = { db: null, seq: () => 0, tail: () => ({ id: null, n: 0 }), seqOf: none, idAt: none, event: none, keyed: none, events: empty, since: empty, timeline: empty, trail: empty, threads: empty, thread: none, repos: empty, repoThreads: empty, repoDeadEndCandidates: empty, lsLiveCandidates: empty, ls: () => ({ rows: [], total: 0, retiredHidden: 0 }), briefRows: empty, verifiesIn: empty, failedVerifies: empty, threadEventsWithSeq: empty, limitEvents: empty, search: () => ({ hits: [], total: 0 }) };
 export const look = (path, fn) => readTx(path, (db) => fn(db ? viewOf(db) : VOID));
 export const readEvents = (path) => look(path, (feed) => feed.events());
 export const readThreads = (path) => look(path, (feed) => feed.threads());
@@ -330,20 +351,24 @@ export function preview(text, lines, chars) {
   const cut = [...text.split("\n").slice(0, lines).join("\n")].slice(0, chars).join("");
   return cut === text ? text : cut.trimEnd() + " …";
 }
-export function externalize({ db }, fields) {
-  const bytes = fields.body ? Buffer.byteLength(fields.body) : 0;
-  if (bytes <= INLINE_BYTES) return fields;
-  const sha = sha256(fields.body);
-  db.query("INSERT OR IGNORE INTO blobs(sha, body) VALUES (?, ?)").run(sha, fields.body);
-  return { ...fields, body: preview(fields.body, 6, 280), body_ref: { sha256: sha, bytes } };
+export function storeBlob({ db }, text) {
+  const sha = sha256(text);
+  db.query("INSERT OR IGNORE INTO blobs(sha, body) VALUES (?, ?)").run(sha, text);
+  return { sha256: sha, bytes: Buffer.byteLength(text) };
 }
-export function fullBody(path, e) {
-  if (!e.body_ref) return e.body;
-  const sha = e.body_ref.sha256, body = readTx(path, (db) => db?.query("SELECT body FROM blobs WHERE sha = ?").get(sha)?.body);
-  if (body === undefined) throw new Exit(1, "body of " + e.id + " is missing: no blob " + sha + " in " + path);
-  if (sha256(body) !== sha) throw new Exit(1, "body of " + e.id + " fails its sha256: blob " + sha + " in " + path);
+export function externalize(feed, fields) {
+  const bytes = fields.body ? Buffer.byteLength(fields.body) : 0;
+  return bytes <= INLINE_BYTES ? fields : { ...fields, body: preview(fields.body, 6, 280), body_ref: storeBlob(feed, fields.body) };
+}
+function readBlob(path, sha, what) {
+  const body = readTx(path, (db) => db?.query("SELECT body FROM blobs WHERE sha = ?").get(sha)?.body);
+  if (body === undefined) throw new Exit(1, what + " is missing: no blob " + sha + " in " + path);
+  if (sha256(body) !== sha) throw new Exit(1, what + " fails its sha256: blob " + sha + " in " + path);
   return body;
 }
+export const fullBody = (path, e) => (e.body_ref ? readBlob(path, e.body_ref.sha256, "body of " + e.id) : e.body);
+export const storedWords = (path, events) => wordsOf(events).map((e) => ({ text: readBlob(path, e.words.sha256, "the user's words of " + e.id), sha: e.words.sha256, event: e.id, ts: e.ts }));
+export const threadWords = (path, thread) => storedWords(path, look(path, (feed) => feed.timeline(thread)));
 export const bodyOrPreview = (path, e) => { try { return fullBody(path, e); } catch (err) { if (err instanceof Exit && err.exit === 1) return e.body; throw err; } };
 
 export const parseDuration = (s) => { const m = /^([1-9]\d*)([mhd])$/.exec(s ?? ""); return m ? Number(m[1]) * { m: 60e3, h: 3600e3, d: 86400e3 }[m[2]] : null; };

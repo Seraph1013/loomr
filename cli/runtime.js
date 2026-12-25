@@ -65,6 +65,10 @@ export async function spawnExec(cmd) {
   return { code, stdout, stderr };
 }
 
+const LINE_MOST = 32_000;
+export const lineLength = (argv) => argv.reduce((n, a) => n + 3 + a.length + [...a.matchAll(/(\\*)(?:"|$)/g)].reduce((x, m) => x + m[1].length + (m[0].endsWith('"') ? 1 : 0), 0), 0);
+export const lineProblem = (argv) => { const n = lineLength(argv); return n > LINE_MOST ? "the worker's command line would have " + n + " characters with its first prompt, and Windows takes about " + LINE_MOST + ". Shorten the note or the user's words, and put long material in a file the thread's body names" : null; };
+
 export function makeRuntime(name, { env = process.env, exec = spawnExec } = {}) {
   const spec = RUNTIMES[name];
   const call = (args) => exec([spec.bin(env), ...args]).catch((err) => ({ code: 127, stdout: "", stderr: String(err.message ?? err) }));
@@ -88,6 +92,8 @@ export function makeRuntime(name, { env = process.env, exec = spawnExec } = {}) 
     send: (id, text) => runSteps(spec.send(id, text), (r) => sendOutcome(id, r, { name, codes: spec.codes })),
     close: (id) => runSteps(spec.close(id)),
     async launch(job) {
+      const long = process.platform === "win32" ? lineProblem(spec.launch(job)) : null;
+      if (long) return { ok: false, id: null, note: long };
       const r = await call(spec.launch(job));
       let id = null;
       try { id = spec.launched(JSON.parse(r.stdout)) ?? null; } catch {}

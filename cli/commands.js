@@ -14,6 +14,7 @@ import { exitReader, holdTree } from "./win32.js";
 import { clip, firstLine } from "../core/view.js";
 import { approvesNow } from "../core/approval.js";
 import { evaluateRatchet, reworkRoundsOf, breakerRefusal, WINDOW_DAYS } from "../core/ratchet.js";
+import { closeAsk, limitsText, settledLimit } from "./limits.js";
 import { fail, usage, WITNESS_BYTES, OBSERVE_SUMMARY_CHARS, witnessProblem, appendEvents, LEAD_ROLE, storedRole, shownRole, IDLE_MS, Exit, look, makeEvent, readThread, readThreads, externalize, appendEvent, liveCandidates, selectThreads, sortThreads, relTime, repoOfCwd, staleApproval } from "./ledger.js";
 import { askedHead, awaitsObservation, withStatus, sameHead, shortHead } from "../core/ledger.js";
 
@@ -113,7 +114,7 @@ export function formatBrief(view, now = Date.now()) {
   }
   return out;
 }
-export async function executeBrief({ file, repo = null, cwd = undefined, after = null, env, exec, now = Date.now() }) {
+export async function executeBrief({ file, repo = null, cwd = undefined, dir = null, after = null, env, exec, now = Date.now() }) {
   const { seq, scope, rows, verifies, trails } = look(file, (feed) => {
     const scope = cwd === undefined ? repo : repoOfCwd(cwd, new Set(feed.repos()));
     const rows = feed.briefRows({ repo: scope, after });
@@ -131,7 +132,8 @@ export async function executeBrief({ file, repo = null, cwd = undefined, after =
   const cands = snapshots.filter((t) => t.verified && !t.retired && (!scope || t.repo === scope) && Date.parse(t.verify?.ts ?? "") >= since);
   const ratchet = ratchetRowsTargeted({ cands, verifies, trails, now, cursor });
   const view = buildBriefView(snapshots, { repo: scope, now, seq, after, cursor, ratchet });
-  return { view, text: formatBrief(view, now) };
+  const limits = dir ? limitsText(file, dir, now) : "";
+  return { view: limits ? { ...view, limits } : view, text: (limits ? limits + "\n\n" : "") + formatBrief(view, now) };
 }
 
 export const bareId = (t) => String(t ?? "").replace(/^hc:/, "");
@@ -191,6 +193,11 @@ export async function headOf(exec, dir) {
   if (!dir) return null;
   const r = await exec(["git", "-C", dir, "rev-parse", "HEAD"]).catch(() => null);
   return r?.code === 0 ? String(r.stdout ?? "").trim() || null : null;
+}
+
+export async function tellLead({ file, env, exec, thread, sender, summary, text }) {
+  if (env.LOOM_NO_NOTIFY === "1") return null;
+  try { return await noticeToLead({ file, env, exec, snap: liveSnapshot({ file, env, exec }), target: readThread(file, thread), note: { kind: "reply", lead: true, summary: clip(summary, 80), text }, sender }); } catch { return null; }
 }
 
 export const VERIFY_LIMIT_MS = 900e3, VERIFY_FAILS = 2, VERIFY_TAIL_BYTES = 1200;
@@ -350,7 +357,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     const { writeOutboxDraft } = await import("./confine.js"), path = writeOutboxDraft(caller.outbox, { kind, body, evidence, options: opts, dead_ends: dead, idempotency_key: idempotencyKey, blocked_kind: blockedKind ?? null, blocked_head: blocking ? blockedHead : null });
     return { outbox: path, thread };
   }
-  let target = null, prevUpdated = null, routine = false, unclear = false;
+  let target = null, prevUpdated = null, routine = false, unclear = false, limit = null, agreed = false;
   const foreign = rework && !takeOver ? await foreignLead(file, { caller: caller.terminal, t: readThread(file, thread), env, exec }) : null;
   if (foreign) fail(foreign);
   const says = kind === "reply" && role === "human" && approvesNow({ approve, body });
@@ -372,6 +379,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     const approves = says && target.blocked_kind === "awaiting_approval";
     if (approves && target.blocked_event_id !== asked) throw new Stale(target.thread + " asked again just now: read the new question and answer that");
     if (approve && !approves) throw new Stale("nothing in " + target.thread + " waits for an approval now");
+    limit = role === "human" && (kind === "reply" || kind === "decision") && target.blocked_event_id ? feed.event(target.blocked_event_id)?.limit ?? null : null; agreed = approves;
     unclear = !approves && kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval";
     return { kind, role, thread: target.thread, repo: target.repo, blocked_kind: blockedKind ?? null, body, evidence, options: opts, dead_ends: dead, attempt: caller.thread === target.thread ? caller.attempt : null,
       blocked_head: blocking ? blockedHead ?? askedHead(blockedKind, target) : null,
@@ -403,7 +411,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
             } else miss = `not delivered to ${wt}: ${sent.note}`;
           }
         }
-        note = role === "human" && !delivered ? { kind: "reply", lead: true, summary: clip(summary, 80), text: `human answered (${clip(summary, 80)})${miss ? " · " + miss : ""}` } : null;
+        note = role === "human" && !delivered ? { kind: "reply", lead: true, summary: clip(summary, 80), text: limit ? settledLimit(limit, agreed, clip(summary, 80), now) : `human answered (${clip(summary, 80)})${miss ? " · " + miss : ""}` } : null;
         if (miss && !note) notes.push("recorded only, " + miss);
       }
       if (note && classifyInterrupt({ kind: note.kind, auto: routine }) !== "piggyback") {
@@ -412,6 +420,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
       }
     } catch {}
   }
+  if (limit && !written.duplicate) appendAs({ file, caller, now }, () => closeAsk(target.thread, target.repo));
   if (toBot && !written.duplicate) notes.push("for the bots of " + target.repo + ": serve's webhook pushes it");
   return { event: written.event, duplicate: written.duplicate, thread: target, prevUpdated, delivered, notes };
 }

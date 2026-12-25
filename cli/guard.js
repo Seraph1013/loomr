@@ -1,4 +1,5 @@
 import { NOT_YOURS, NOT_YOUR_APPROVAL } from "../core/zh.js";
+import { NOT_YOUR_LIMIT } from "../core/limits.js";
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync, rmSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { atomicReplace } from "./modfeed/win.js";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -7,7 +8,7 @@ import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession,
 import { readFeed, repoOfCwd, ringDeliverer } from "./ledger.js";
 import { energyOf, foldAutoState, stopReason } from "../core/reconciler.js";
 import { decisionOf } from "./config.js";
-import { absolute, approvesForUser, leadingWords, spellings, under, windowsWrite } from "./guard-win.js";
+import { absolute, approvesForUser, leadingWords, limitsForUser, spellings, under, windowsWrite } from "./guard-win.js";
 import { processInfo, shortPath } from "./win32.js";
 
 const WIN = process.platform === "win32";
@@ -249,6 +250,7 @@ export function verdict(input, home, { observer = false, agent = null, env = {} 
   if (!observer && shell && leadObserveOk(shell.command, shell.dialect)) return LEAD_OBSERVE_OK_REASON;
   if (WIN && shell && UNBOXED.test(shell.command)) return NOT_YOURS("loomr dispatch <t> --launch --agent <engine> --no-sandbox --repo-dir <dir>");
   if (WIN && shell && approvesForUser(shell.command, shell.dialect)) return NOT_YOUR_APPROVAL;
+  if (WIN && shell && limitsForUser(shell.command, shell.dialect)) return NOT_YOUR_LIMIT;
   const hits = targets(tool, input.tool_input ?? {});
   const path = hits.map(abs).find((p) => isRepoCode(p, home));
   const found = path ? { path } : WIN && shell ? windowsWrite(shell.command, { dialect: shell.dialect, cwd: shell.cwd || cwd, home, env, isCode: (p) => isRepoCode(p, home), inRepo: (p) => inRepo(p, home), inTree: (p, except) => spelled(p).some((s) => { const root = repoRoot(s, home); return root !== null && !except.test(s.slice(root.length)); }) }) : null;
@@ -451,7 +453,9 @@ function inherit(text, feedFile, env) {
 export async function briefHook(text, feedFile, env, build) {
   const input = armed(text, feedFile, env) ?? inherit(text, feedFile, env);
   if (!input) return null;
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: "loomr L0 brief (reloaded after compact/clear; drill down: L1 show --since, L2 body)\n" + (await build(input.cwd)) } });
+  const fresh = input.source === "startup" || input.source === "resume", said = await build(input, fresh);
+  if (!said) return null;
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: (fresh ? "" : "loomr L0 brief (reloaded after compact/clear; drill down: L1 show --since, L2 body)\n") + said } });
 }
 
 export function setRole(feedFile, session, on, meta = {}) {
@@ -617,7 +621,7 @@ function saySession(pi: ExtensionAPI) {
 export default function (pi: ExtensionAPI) {
   if (process.platform === "win32") saySession(pi);
   let continued = false; // the Stop guard already sent this run on once
-  let reload: "compact" | "clear" | null = null; // the context was lost: the next run loads a new brief
+  let reload: "compact" | "clear" | "startup" | "resume" | null = null; // the context was lost, or a lead starts: the next run loads a new brief, or the user's limits
   let brief = "";
 
   pi.on("tool_call", async (event, ctx) => {
@@ -638,7 +642,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_compact", () => { reload = "compact"; });
-  pi.on("session_start", (event) => { if (event.reason === "new") reload = "clear"; });
+  pi.on("session_start", (event) => { if (event.reason === "new") reload = "clear"; else if (process.env.LOOMR_LEAD_GUARD && event.reason !== "fork") reload = event.reason === "resume" ? "resume" : "startup"; });
 
   // Pi builds the system prompt anew for each run, so the brief goes on every one until the next reload.
   pi.on("before_agent_start", async (event, ctx) => {

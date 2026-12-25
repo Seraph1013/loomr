@@ -339,7 +339,10 @@ const answersYes = (args) => {
   const unknown = (v) => v !== null && v.includes("$");
   return (role?.toLowerCase() === "human" || unknown(role)) && (approve || args.some((a) => /^\$|^@/.test(a) && a !== role) && /approve|\u6279\u51c6/i.test(args.join(" ")) || approvesNow({ body: said.slice(1).join(" ") }));
 };
-export function approvesForUser(command, dialect = "sh", depth = 0) {
+const setsLimit = (args) => { const said = args.filter((a, i) => !a.startsWith("--") && !/^--(?:dir|until|repo|drop)$/.test(args[i - 1] ?? "")); return /^(?:add|drop)$/i.test(said[0] ?? "") || /^[$@]/.test(said[0] ?? ""); };
+export const approvesForUser = (command, dialect = "sh") => actsForUser(command, dialect, "reply", answersYes);
+export const limitsForUser = (command, dialect = "sh") => actsForUser(command, dialect, "limit", setsLimit);
+function actsForUser(command, dialect, verb, acts, depth = 0) {
   if (depth > 4) return false;
   const vars = new Map(), cmds = commandsIn(command, dialect);
   const put = (w) => plain(w.replace(NAMES, (all, a, b) => vars.get((a ?? b).toLowerCase()) ?? all));
@@ -347,11 +350,11 @@ export function approvesForUser(command, dialect = "sh", depth = 0) {
     const w = words.map(put), set = /^\$?(?:env:)?(\w+)=(.*)$/is.exec(w.join(" ").replace(/^(\$(?:env:)?\w+)\s*=\s*/, "$1=").replace(/'?\s*\+\s*'?/g, ""));
     if (set && (words[0].startsWith("$") || words.length === 1)) { vars.set(set[1].toLowerCase(), set[2]); continue; }
     const starts = w.some((x) => /^(?:start-process|saps|start)$/i.test(x)), flat = starts ? w.filter((x) => !/^-[a-z]+$/i.test(x)).flatMap((x) => x.split(/[\s,]+/)) : w.flatMap((x, i) => (/^\$/.test(words[i]) && /\s/.test(x) ? x.split(/\s+/) : [x]));
-    for (let i = 0; i < flat.length - 1; i++) if (flat[i + 1].toLowerCase() === "reply" && (OURS.test(flat[i]) || flat[i].startsWith("$")) && answersYes(flat.slice(i + 2))) return true;
-    if (/\/api\/reply\b/.test(w.join(" ") + docs.join(" ")) && /\bapprove\b/i.test(w.join(" ") + docs.join(" "))) return true;
+    for (let i = 0; i < flat.length - 1; i++) if (flat[i + 1].toLowerCase() === verb && (OURS.test(flat[i]) || flat[i].startsWith("$")) && acts(flat.slice(i + 2))) return true;
+    if (verb === "reply" && /\/api\/reply\b/.test(w.join(" ") + docs.join(" ")) && /\bapprove\b/i.test(w.join(" ") + docs.join(" "))) return true;
     const runs = w.some((x) => RUNS.test(x));
-    if (runs && [...w.filter((x) => /\s/.test(x)), ...docs].some((x) => approvesForUser(x, /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$|^(?:iex|invoke-expression)$/i.test(w.find((y) => RUNS.test(y))) ? "ps" : dialect, depth + 1))) return true;
-    if (runs && piped && cmds.some((c) => [...c.words, ...c.docs].map(put).some((x) => /\s/.test(x) && approvesForUser(x, dialect, depth + 1)))) return true;
+    if (runs && [...w.filter((x) => /\s/.test(x)), ...docs].some((x) => actsForUser(x, /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$|^(?:iex|invoke-expression)$/i.test(w.find((y) => RUNS.test(y))) ? "ps" : dialect, verb, acts, depth + 1))) return true;
+    if (runs && piped && cmds.some((c) => [...c.words, ...c.docs].map(put).some((x) => /\s/.test(x) && actsForUser(x, dialect, verb, acts, depth + 1)))) return true;
   }
   return false;
 }

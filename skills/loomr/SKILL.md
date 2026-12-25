@@ -9,8 +9,8 @@ disable-model-invocation: true
 > You own the implementation. Aim for the best first-principles solution without legacy baggage or compat shims inside your OWNS. Raise `blocked` only for an irreversible action or conflicting requirements.
 
 ```sh
-# Read. The intent plus the latest decision or human reply is the only requirement.
-loomr show <T> [--since <cursor>] [--full]; loomr body <event_id>; loomr search <query>
+# Read. The user's own words, the intent and the latest decision or human reply are the only requirement; the user's words and answers win.
+loomr show <T> [--since <cursor>] [--full]; loomr body <event_id>; loomr words <T>; loomr limit; loomr search <query>
 # Report. Evidence notifies the lead. --summary: the delivered outcome in plain words. --url pins a link on the thread card.
 loomr reply <T> --kind progress "<one line>"
 loomr reply <T> --kind evidence --cmd "<acceptance command>" --exit 0 --head <sha> --summary "<outcome>" --url <preview|screenshot|PR> "<notes>"

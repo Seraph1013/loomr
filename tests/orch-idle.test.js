@@ -124,9 +124,10 @@ test("lead --agent codex --print-cmd: role + L0 brief as the prompt, --model as 
   const { r } = await lead(["--model", "gpt-x", "--print-cmd"], { HC_TERMINAL_ID: "t42", LOOMR_LEAD_AGENT: "codex" });
   const plan = JSON.parse(r.out);
   expect(plan).toMatchObject({ agent: "codex", cmd: "codex", guard: { session: "t42", terminal: "t42" } });
-  expect(plan.args).toHaveLength(6);
+  expect(plan.args).toHaveLength(process.platform === "win32" ? 8 : 6);
   expect(plan.args.slice(3, 5)).toEqual(["-m", "gpt-x"]);
-  expect(plan.args[5]).toContain("L0 brief · alpha");
+  if (process.platform === "win32") expect(plan.args.slice(5, 7)).toEqual(["-c", expect.stringMatching(/^hooks\.SessionStart=.*guard brief/)]);
+  expect(plan.args.at(-1)).toContain("L0 brief · alpha");
 });
 
 test("pi argv: a worker trusts its worktree for the run, a lead loses edit and write", () => {

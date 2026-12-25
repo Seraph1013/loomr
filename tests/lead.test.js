@@ -164,8 +164,8 @@ test("agy and codex leads start disarmed for this session only: source and compi
     expect([plan.cmd, ...plan.args.slice(0, 2)]).toEqual(["codex", "--no-daemon", "-c"]);
     expect(said(plan)).toStartWith("You are the Loomr lead, guard on.");
     expect(said(plan)).toEndWith("This session is the Loomr lead for repo alpha.");
-    expect(plan.args[3]).toContain("L0 brief");
-    expect(plan.args).toHaveLength(4);
+    expect(plan.args.slice(3, -1)).toEqual(process.platform === "win32" ? ["-c", expect.stringMatching(/^hooks\.SessionStart=.*loomr\.exe guard brief/)] : []);
+    expect(plan.args.at(-1)).toContain("L0 brief");
   }
   const codex = tmp();
   writeFileSync(join(codex, "config.toml"), 'developer_instructions = """\nSay "hi".\n"""\n');
@@ -187,7 +187,7 @@ test("loomr lead --resume continues a session: each CLI's own flags, the deny fl
   for (const [args, head] of [[["--resume"], ["resume", "--last"]], [["--resume", "abc-1"], ["resume", "abc-1"]]]) {
     const p = await plan({}, "--agent", "codex", "--model", "gpt-5", ...args);
     expect(p.args.slice(0, 4)).toEqual([...head, "--no-daemon", "-c"]);
-    expect(p.args.slice(5)).toEqual(["-m", "gpt-5"]);
+    expect(p.args.slice(5)).toEqual(["-m", "gpt-5", ...(process.platform === "win32" && p.guard ? ["-c", expect.stringMatching(/^hooks\.SessionStart=.*loomr\.exe guard brief/)] : [])]);
   }
   expect((await plan(hc, "--agent", "agy", "--resume", "abc-1")).guard).toEqual({ session: "t42", terminal: "t42", resumed: "abc-1" });
   expect((await plan({}, "--agent", "claude", "--resume", "abc-1")).guard).toEqual({ session: "abc-1", terminal: null });

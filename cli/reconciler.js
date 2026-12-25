@@ -22,6 +22,8 @@ import { readSessionUsage } from "./telemetry.js";
 import { formatUsage, sumUsage } from "../core/telemetry.js";
 import { priorAttemptCheckpoint } from "../core/checkpoint.js";
 import { homeOf } from "./db.js";
+import { limitsFor } from "./limits.js";
+import { wordsFor } from "./words.js";
 
 const AUTHOR = "loomr-auto", BASE = "main", MAIN = "refs/heads/" + BASE;
 const MERGE_ID = ["NAME=" + AUTHOR, "EMAIL=" + AUTHOR + "@loomr.invalid", "DATE=@0 +0000"].flatMap((v) => ["GIT_AUTHOR_" + v, "GIT_COMMITTER_" + v]);
@@ -41,7 +43,7 @@ export async function launchAttempt({ file, repoDir, thread, threads, attempt, a
     const boxed = sandbox === "winbox", slug = slugOf(name), host = boxed ? await hostSide({ file, slug, repoDir, clone }) : null;
     const outbox = prepareOutbox(outboxRoot(file), slug, { thread: thread.thread, attempt, author: worker, repo: thread.repo, role: "worker", ...host?.meta });
     const accept = "Autonomous attempt " + attempt + ". " + (boxed ? boxNote({ branch: clone.branch, bundle: host.bundle }) : "Commit your work on " + clone.branch + ", in this clone; main moves in the repo it was cloned from, so git pull --rebase origin " + BASE + " brings it in.") + " Change only the paths the intent OWNS, and keep every existing test and assertion: a gate reads the diff and refuses the branch otherwise. When it is done and committed, post evidence with --exit 0 and --head.";
-    const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + thread.thread, "FEED_ATTEMPT=" + attempt, "LOOMR_OUTBOX=" + outbox, "FEED_AUTHOR=" + worker, ...AGENTS[agent](model, firstPrompt(thread.thread, accept, relatedThreads(thread, threads), thread.dead_ends, checkpoint), clone.dir, effort)];
+    const inner = ["env", "FEED_FILE=" + resolve(file), "FEED_THREAD=" + thread.thread, "FEED_ATTEMPT=" + attempt, "LOOMR_OUTBOX=" + outbox, "FEED_AUTHOR=" + worker, ...AGENTS[agent](model, firstPrompt(thread.thread, accept, relatedThreads(thread, threads), thread.dead_ends, checkpoint, null, { limits: limitsFor(file, repoDir), words: wordsFor(file, thread.thread).all }), clone.dir, effort)];
     const tmp = sandbox === "off" ? null : boxed ? workerDir(file, slug, "tmp") : mkdtempSync(join(tmpdir(), "loomr-" + slug + "-"));
     if (boxed) checkBox({ dirs: [clone.dir, tmp, outbox], engine: agent, env: { ...env, FEED_FILE: resolve(file) } });
     const argv = sandbox === "off" ? unconfinedArgv(inner, clone.dir) : confineArgv({ argv: inner, workspace: clone.dir, tmp, outbox, engine: agent, denyPorts: [SERVE_PORT], env, mode: "clone", sandbox, stateHome: boxed ? workerDir(file, slug, "home") : null }).argv;

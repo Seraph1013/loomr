@@ -42,7 +42,7 @@ async function* linesOf(stream) {
   if (buf) yield buf;
 }
 
-const defaultCwd = (env) => (repo) => (existsSync(homeOf(env) + "/" + repo) ? homeOf(env) + "/" + repo : homeOf(env));
+export const defaultCwd = (env) => (repo) => (existsSync(homeOf(env) + "/" + repo) ? homeOf(env) + "/" + repo : homeOf(env));
 
 export function chatHub({ dir, env = process.env, spawn = spawnAgent, brief = async () => "", cwdOf = defaultCwd(env) }) {
   const sessions = new Map(), live = new Map(), subs = new Map();
