@@ -9,6 +9,7 @@ import { byId } from "./stub/ui.mjs";
 import { openMenu, MenuView } from "../../mods/loomr/menu.js";
 import { SettingsView } from "../../mods/loomr/settings.js";
 import { openTerminal } from "../../mods/loomr/terminal.js";
+import { forgetScreen, syncScreen } from "../../mods/loomr/top.js";
 import { toggleResources } from "../../mods/loomr/resources.js";
 
 beforeEach(() => { reset(); fake.spaces = [space("sp1")]; fake.agents = [agent("t1", "idle"), agent("t2", "idle")]; });
@@ -87,4 +88,16 @@ test("a menu row that goes somewhere keeps the keys it took", () => {
   const v = new MenuView(fakeCx()); byId(v.render(fakeCx()), "menu-0")._h.on_click({}, fakeCx());
   fake.shared[KEY_ASKED] = 0; v.close(fakeCx());
   assert.equal(fake.shared[KEY_ASKED], 0);
+});
+
+test("a shortcut out of a workspace that is only a terminal: the chat was off screen and saw nothing, so the title bar gives it the keys", () => {
+  const tab = (id) => ({ id, index: 1, name: "1", active: true, panes: 1, settled: false }), owner = {};
+  forgetScreen(); fake.agents = [agent("t1", "idle", { space: "sp1", tab: "a" })];
+  fake.spaces = [space("sp1", { active: false }), space("sp2", { tabs: [tab("b")] })];
+  syncScreen(owner); assert.equal(fake.shared[KEY_SCREEN], "tab"); assert.ok(!fake.shared[KEY_ASKED]);
+  fake.agents.push(agent("t2", "idle", { space: "sp2", tab: "b" })); syncScreen(owner);
+  assert.equal(fake.shared[KEY_SCREEN], "chat"); assert.ok(!fake.shared[KEY_ASKED], "an agent that starts in the terminal takes no keys");
+  fake.agents.pop(); syncScreen(owner);
+  fake.spaces = [space("sp1", { tabs: [tab("a")] }), space("sp2", { active: false })]; syncScreen(owner);
+  assert.equal(fake.shared[KEY_SCREEN], "chat"); assert.ok(fake.shared[KEY_ASKED] > 0);
 });

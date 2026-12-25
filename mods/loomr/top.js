@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { div } from "./ui.js";
 import { layout, window, settings, run, setAgentOrder, nextCommand, appHome, readTextFile, exec, checking } from "herdr";
 import { shared, setShared } from "./snap.js";
-import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, screenKey, takePick, shownScreen, icon, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
+import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, screenKey, takePick, shownScreen, icon, toggleSidebar, loadSidebar, showScreen, showSettings, keysBack, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
 import { startCustom } from "./custom.js";
@@ -115,7 +115,9 @@ export function syncScreen(owner) {
   const now = screenKey(tab), book = onWindows() ? together : owner, met = owner.met;
   owner.met = true;
   if (now === book.seen) { if (book === together && !met && tab) showScreen(shownScreen()); return; }
+  const moved = Boolean(book.seen && tab) && !book.seen.startsWith(`${tab.id}:`), hidden = shownScreen() !== "chat";
   book.seen = now;
   const chosen = takePick() === now && book === together;
   if (tab && !chosen) showScreen(screenFor(tab));
+  if (moved && hidden && shownScreen() === "chat") keysBack();
 }
