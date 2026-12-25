@@ -342,18 +342,52 @@ const answersYes = (args) => {
 const setsLimit = (args) => { const said = args.filter((a, i) => !a.startsWith("--") && !/^--(?:dir|until|repo|drop)$/.test(args[i - 1] ?? "")); return /^(?:add|drop)$/i.test(said[0] ?? "") || /^[$@]/.test(said[0] ?? ""); };
 export const approvesForUser = (command, dialect = "sh") => actsForUser(command, dialect, "reply", answersYes);
 export const limitsForUser = (command, dialect = "sh") => actsForUser(command, dialect, "limit", setsLimit);
+function resolved(command, dialect) {
+  const vars = new Map(), put = (w) => plain(w.replace(NAMES, (all, a, b) => vars.get((a ?? b).toLowerCase()) ?? all)), out = [];
+  for (const c of commandsIn(command, dialect)) {
+    const w = c.words.map(put), set = /^\$?(?:env:)?(\w+)=(.*)$/is.exec(w.join(" ").replace(/^(\$(?:env:)?\w+)\s*=\s*/, "$1=").replace(/'?\s*\+\s*'?/g, ""));
+    if (set && (c.words[0].startsWith("$") || c.words.length === 1)) vars.set(set[1].toLowerCase(), set[2]);
+    else out.push({ ...c, w });
+  }
+  return { cmds: out, put };
+}
+const nestedDialect = (w, dialect) => (/(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$|^(?:iex|invoke-expression)$/i.test(w.find((y) => RUNS.test(y))) ? "ps" : dialect);
+const HERDR = /(?:^|[\\/])herdr-app(?:\.exe)?$/i, MOST_NESTED = 4;
+const jsonOr = (text) => { for (const t of [text, text.replaceAll('\\"', '"')]) try { return JSON.parse(t); } catch {} return undefined; };
+const wordsIn = (text) => text.replace(/^[\s[]+|[\s\]]+$/g, "").split(",").map((x) => x.trim().replace(/^[\\"']+|[\\"']+$/g, "")).filter(Boolean);
+const typed = (argv) => "& " + argv.map((a) => "'" + String(a).replaceAll("'", "''") + "'").join(" ");
+function handedOver(value) {
+  if (Array.isArray(value)) return value.length && value.every((x) => typeof x === "string") ? [typed(value)] : value.flatMap(handedOver);
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([k, v]) => (typeof v !== "string" ? handedOver(v) : k === "task" ? [v] : k === "argv" ? [typed(wordsIn(v))] : /^\s*[[{]/.test(v) ? handedOver(jsonOr(v)) : []));
+}
+export function herdrRuns(command, dialect = "sh", depth = 0) {
+  if (depth > MOST_NESTED || !/herdr-app/i.test(command)) return [];
+  const { cmds, put } = resolved(command, dialect), all = cmds.flatMap((c) => [...c.w, ...c.docs.map(put)]);
+  return cmds.flatMap(({ w, docs, piped }) => {
+    const nested = w.some((x) => RUNS.test(x)) ? [...w, ...docs].filter((x) => /herdr-app/i.test(x) && /\s/.test(x)).flatMap((x) => herdrRuns(x, nestedDialect(w, dialect), depth + 1)) : [];
+    const flat = w.flatMap((x) => (/^do\b.*[\s,]/.test(x) ? x.split(/[\s,]+/) : [x])), at = flat.findIndex((x) => HERDR.test(x)), go = at < 0 ? -1 : flat.findIndex((x, i) => i > at && /^do,?$/.test(x));
+    if (go < 0) return nested;
+    const args = w.slice(Math.max(0, w.findIndex((x) => HERDR.test(x)) + 1)), out = [];
+    args.forEach((x, i) => {
+      if (/^do[\s,]/.test(x) && /[[{]/.test(x)) { const j = x.slice(x.search(/[[{]/)); out.push(...handedOver(jsonOr(j) ?? { argv: j })); return; }
+      const [, key, own] = /^-{0,2}(argv|task)(?:=([^]*))?$/i.exec(x) ?? [], given = own ?? (key ? args[i + 1] : null);
+      if (key && given != null) { const v = /argv/i.test(key) ? jsonOr(given) ?? given : null; out.push(...(v === null ? [given] : handedOver({ argv: v }))); }
+      else if (/^\s*[[{]/.test(x)) out.push(...handedOver(jsonOr(x) ?? { argv: x }));
+    });
+    for (const d of piped ? all : docs) if (/^\s*[[{]/.test(d)) out.push(...handedOver(jsonOr(d) ?? { argv: d }));
+    return [...nested, ...out];
+  });
+}
 function actsForUser(command, dialect, verb, acts, depth = 0) {
-  if (depth > 4) return false;
-  const vars = new Map(), cmds = commandsIn(command, dialect);
-  const put = (w) => plain(w.replace(NAMES, (all, a, b) => vars.get((a ?? b).toLowerCase()) ?? all));
-  for (const { words, docs, piped } of cmds) {
-    const w = words.map(put), set = /^\$?(?:env:)?(\w+)=(.*)$/is.exec(w.join(" ").replace(/^(\$(?:env:)?\w+)\s*=\s*/, "$1=").replace(/'?\s*\+\s*'?/g, ""));
-    if (set && (words[0].startsWith("$") || words.length === 1)) { vars.set(set[1].toLowerCase(), set[2]); continue; }
+  if (depth > MOST_NESTED) return false;
+  const { cmds, put } = resolved(command, dialect);
+  for (const { words, docs, piped, w } of cmds) {
     const starts = w.some((x) => /^(?:start-process|saps|start)$/i.test(x)), flat = starts ? w.filter((x) => !/^-[a-z]+$/i.test(x)).flatMap((x) => x.split(/[\s,]+/)) : w.flatMap((x, i) => (/^\$/.test(words[i]) && /\s/.test(x) ? x.split(/\s+/) : [x]));
     for (let i = 0; i < flat.length - 1; i++) if (flat[i + 1].toLowerCase() === verb && (OURS.test(flat[i]) || flat[i].startsWith("$")) && acts(flat.slice(i + 2))) return true;
     if (verb === "reply" && /\/api\/reply\b/.test(w.join(" ") + docs.join(" ")) && /\bapprove\b/i.test(w.join(" ") + docs.join(" "))) return true;
     const runs = w.some((x) => RUNS.test(x));
-    if (runs && [...w.filter((x) => /\s/.test(x)), ...docs].some((x) => actsForUser(x, /(?:^|[\\/])(?:pwsh|powershell)(?:\.exe)?$|^(?:iex|invoke-expression)$/i.test(w.find((y) => RUNS.test(y))) ? "ps" : dialect, verb, acts, depth + 1))) return true;
+    if (runs && [...w.filter((x) => /\s/.test(x)), ...docs].some((x) => actsForUser(x, nestedDialect(w, dialect), verb, acts, depth + 1))) return true;
     if (runs && piped && cmds.some((c) => [...c.words, ...c.docs].map(put).some((x) => /\s/.test(x) && actsForUser(x, dialect, verb, acts, depth + 1)))) return true;
   }
   return false;

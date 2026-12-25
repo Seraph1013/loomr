@@ -8,7 +8,7 @@ import { bare, isOrchestrator, markerOf, nameTerminal, readMarker, validSession,
 import { readFeed, repoOfCwd, ringDeliverer } from "./ledger.js";
 import { energyOf, foldAutoState, stopReason } from "../core/reconciler.js";
 import { decisionOf } from "./config.js";
-import { absolute, approvesForUser, leadingWords, limitsForUser, spellings, under, windowsWrite } from "./guard-win.js";
+import { absolute, approvesForUser, herdrRuns, leadingWords, limitsForUser, spellings, under, windowsWrite } from "./guard-win.js";
 import { processInfo, shortPath } from "./win32.js";
 
 const WIN = process.platform === "win32";
@@ -242,12 +242,16 @@ function readsRepo(tool, ti, { abs, cwd, home }) {
 
 const UNBOXED = /(?:^|[\s'"\\/;&|(])(?:loomr|loom|feed)(?:\.exe)?['"]?\s[^\n]*--no-sandbox\b|LOOMR_NO_SANDBOX(?:['"}]?\s*[=,]|\s+['"]?1)/i;
 const DISPATCH = "Dispatch a worker: loomr post --repo <r> --title <t> --launch --model <m> --repo-dir <dir> --body -. To edit it yourself, run loomr guard off first.";
-export function verdict(input, home, { observer = false, agent = null, env = {} } = {}) {
+export function verdict(input, home, { observer = false, agent = null, env = {}, within = false } = {}) {
   const tool = input.tool_name, cwd = input.cwd || "/";
   const abs = (p) => (WIN ? absolute(p, cwd, home) : resolve(cwd, p === "~" || p.startsWith("~/") ? home + p.slice(1) : p));
   if (readsRepo(tool, input.tool_input ?? {}, { abs, cwd, home })) return LEAD_READ_REASON;
   const shell = shellCall(input, agent);
   if (!observer && shell && leadObserveOk(shell.command, shell.dialect)) return LEAD_OBSERVE_OK_REASON;
+  if (WIN && shell && !within) for (const command of herdrRuns(shell.command, shell.dialect)) {
+    const no = verdict({ tool_name: "PowerShell", tool_input: { command }, cwd: shell.cwd || cwd }, home, { observer, env, within: true });
+    if (no) return no;
+  }
   if (WIN && shell && UNBOXED.test(shell.command)) return NOT_YOURS("loomr dispatch <t> --launch --agent <engine> --no-sandbox --repo-dir <dir>");
   if (WIN && shell && approvesForUser(shell.command, shell.dialect)) return NOT_YOUR_APPROVAL;
   if (WIN && shell && limitsForUser(shell.command, shell.dialect)) return NOT_YOUR_LIMIT;
