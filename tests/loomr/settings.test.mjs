@@ -252,3 +252,11 @@ test("the words: Status row names model, effort and context; Never says how to r
   assert.doesNotMatch(about.remote_helper, /Flockbook/);
   assert.match(about.remote_helper, /To remove a helper that is already there, choose Ask first\./);
 });
+
+test("a setting's words keep a readable width: with no room beside them its buttons go below", () => {
+  const line = byId(new SettingsView(fakeCx()).render(fakeCx()), "set-language");
+  assert.ok("flex_wrap" in line._a); assert.ok(line.kids[0]._a.min_w >= 160);
+  fake.props = { page: "buttons" };
+  const locked = byId(new SettingsView(fakeCx()).render(fakeCx()), "cus-locked");
+  assert.deepEqual([locked.kids[1]._a.min_w, locked.kids[1]._a.whitespace_normal === undefined && !("whitespace_normal" in locked.kids[1]._a)], [0, false]);
+});
