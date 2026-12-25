@@ -260,7 +260,7 @@ export default class Spec01Panel extends View {
     input?.set_value(""); this.refusals.delete(id); this.receipt = receiptNow(true, tr("Sending → {0}", thread.terminal ?? thread.thread)); cx.notify();
     cx.spawn(async (cx) => {
       const r = await deliverReply((a) => this.feed(a), thread, text, approve).catch((e) => ({ ok: false, step: "send", target: thread.terminal ?? thread.thread, note: String(e?.message ?? e) }));
-      if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); this.steps.delete(id); this.refusals.set(id, { at: thread.blocked_at, note: tr("Not sent: {0}", r?.note ?? "") }); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
+      if (!r?.ok) { input?.set_value(text); this.sentPicks.delete(id); this.steps.delete(id); this.refusals.set(id, { at: thread.blocked_at, note: tr("Not sent: {0}", String(r?.note ?? "").replace(/^feed: /, "")) }); } else if (this.reply === id) { this.reply = null; this.syncInputs(); }
       this.receipt = r?.ok && r.waiting ? receiptNow(false, tr("Saved, not delivered yet · {0}", unsentWhy(r.waiting))) : r?.ok ? receiptNow(true, tr("Sent → {0}", r.target)) : receiptNow(false, tr("Send failed · {0} → {1} · {2}", r.step, r.target, r.note));
       this.dirty = true; cx.notify();
     });

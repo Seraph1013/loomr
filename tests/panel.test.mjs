@@ -1283,7 +1283,7 @@ test("a refused approval says why on the card, and can be tried again", async ()
   try {
     r.refuse("feed: only a person approves, and it comes from the agent session of process 7");
     await r.click("approve-T-ask"); await later(700, () => r.click("approve-yes-T"));
-    assert.match(textOf(r.at("refused-T")), /only a person approves/);
+    assert.match(textOf(r.at("refused-T")), /^Not sent: only a person approves/);
     assert.ok(r.at("approve-T-ask"));
   } finally { await r.done(); }
 });
