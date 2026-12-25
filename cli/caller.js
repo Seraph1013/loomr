@@ -62,5 +62,7 @@ export async function notPerson({ pid = process.pid, env = process.env, file = e
   return null;
 }
 
+export const typedByPerson = async (o = {}) => process.platform === "win32" && (await notPerson(o).catch(() => "unknown")) === null;
+
 export const notYourApproval = (why) => NOT_YOUR_APPROVAL + "\n(refused: only a person approves, and " + why + ")";
 export const notYours = (why, line) => NOT_YOURS(line) + "\n(refused: only a person turns write protection off, and " + why + ")";

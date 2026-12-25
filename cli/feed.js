@@ -332,6 +332,8 @@ export async function run(argv, deps = {}) {
   };
   const written = (event, duplicate, changes = []) => ({ code: 0, out: writtenLine(event, duplicate), event, duplicate, changes });
   const write = (build, k = key) => { const { event, duplicate, changes } = appendAs({ file, caller, key: k, now }, build); return written(event, duplicate, changes); };
+  let mine;
+  const authorRole = async () => (mine ??= v.role === undefined && rethink === null && !env.FEED_THREAD && process.platform === "win32" && await (deps.byPerson ?? (await import("./caller.js")).typedByPerson)({ file, env, exec })) ? "human" : LEAD_ROLE;
   const claim = (id, k, act) => withLock(file, "claim:" + (id || usage(command + " needs <thread>")), async () => {
     const { prior, t } = look(file, (feed) => { const prior = k === null ? null : feed.keyed(k); return { prior, t: prior ? null : openIn(feed, id) }; });
     if (prior) return written(prior, true);
@@ -343,7 +345,8 @@ export async function run(argv, deps = {}) {
       reworkGate(feed.trail(id), id, rethink);
     };
     look(file, allowed);
-    return act(t, (fields, words = null) => write((feed) => { allowed(feed); return { kind: "dispatch", role: LEAD_ROLE, thread: t.thread, repo: t.repo, rethink, words: wordsField(feed, words), ...fields }; }, k));
+    const role = await authorRole();
+    return act(t, (fields, words = null) => write((feed) => { allowed(feed); return { kind: "dispatch", role, thread: t.thread, repo: t.repo, rethink, words: wordsField(feed, words), ...fields }; }, k));
   });
   const launchAgent = async (task) => {
     if (v.terminal) usage("--launch starts its own terminal; drop --terminal");
@@ -632,10 +635,10 @@ export async function run(argv, deps = {}) {
     if (observeWindow !== null && observeWindowProblem(observeWindow)) usage("--observe-window: " + observeWindowProblem(observeWindow));
     const thread = v.thread ?? "t" + newEventId(now).slice(1, 11), words = await pickedWords();
     if (words?.text) fitWords([words.text]);
-    const posted = write((feed) => {
+    const by = await authorRole(), posted = write((feed) => {
       for (const ref of [v.parent, ...needs].filter(Boolean)) if (!feed.thread(ref)) usage("unknown thread: " + ref);
       if (feed.thread(thread)) usage("thread exists: " + thread);
-      return { kind: "intent", role: pickRole("post", v.role, LEAD_ROLE), thread, repo: v.repo, title: v.title, parent_thread: v.parent ?? null, needs, body, tier, owns, setpoint, observe_window_s: observeWindow, words: wordsField(feed, words) };
+      return { kind: "intent", role: pickRole("post", v.role, by), thread, repo: v.repo, title: v.title, parent_thread: v.parent ?? null, needs, body, tier, owns, setpoint, observe_window_s: observeWindow, words: wordsField(feed, words) };
     });
     if (tier && !v.launch) posted.out += wordsLine(wordsFor(file, posted.event.thread));
     if (tier && tier !== "L2" && !scope) posted.out += "note: no OWNS declared, so the kernel will refuse every change; supersede it with one that has --owns\n";

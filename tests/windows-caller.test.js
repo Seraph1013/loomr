@@ -2,10 +2,11 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentCaller, ancestry } from "../cli/caller.js";
+import { agentCaller, ancestry, typedByPerson } from "../cli/caller.js";
 import { markerOf, writeMarker } from "../cli/registry.js";
 import { verdict } from "../cli/guard.js";
 import { run } from "../cli/feed.js";
+import { readEvents, readThread } from "../cli/ledger.js";
 
 const win = test.skipIf(process.platform !== "win32"), dir = mkdtempSync(join(tmpdir(), "caller-")), file = join(dir, "loomr.db");
 const line = (...names) => names.map((n, i) => ({ pid: 100 + i, name: n + ".exe" })), good = () => ({ ok: true });
@@ -61,4 +62,15 @@ win("the guard answers the same before the command runs, however it is spelled, 
     expect([c, no(c).includes("只能由用户本人决定")]).toEqual([c, true]);
   for (const c of ["$env:LOOMR_NO_SANDBOX = '1'; loomr dispatch T --launch", "[Environment]::SetEnvironmentVariable('LOOMR_NO_SANDBOX','1','User')"]) expect([c, no(c, "PowerShell").includes("只能由用户本人决定")]).toEqual([c, true]);
   for (const c of ["loomr dispatch T --launch --agent claude --model haiku", "rg LOOMR_NO_SANDBOX docs", "chrome --no-sandbox --headless"]) expect([c, no(c).includes("只能由用户本人决定")]).toEqual([c, false]);
+});
+
+win("a task the person posts and dispatches in a terminal of their own is theirs in the ledger; an agent's stays the Lead's, and --role still wins", async () => {
+  const own = join(dir, "own.db"), env = { HOME: dir, FEED_FILE: own, FEED_AUTHOR: "a", FEED_TERMINAL: "t9", LOOM_NO_NOTIFY: "1" }, go = (person, ...args) => run(args, { env, byPerson: async () => person, exec: async () => ({ code: 0, stdout: '{"terminals":[]}', stderr: "" }), parent: () => "hc.exe" });
+  await go(true, "post", "--repo", "app", "--title", "T", "--thread", "MINE", "--no-words"); await go(true, "dispatch", "MINE", "--worker", "w", "--terminal", "t1", "--accept", "go");
+  await go(false, "post", "--repo", "app", "--title", "T", "--thread", "LEADS", "--no-words"); await go(false, "dispatch", "LEADS", "--worker", "w", "--terminal", "t2", "--accept", "go");
+  await go(true, "post", "--repo", "app", "--title", "T", "--thread", "SAID", "--role", "lead", "--no-words");
+  expect(readEvents(own).map((e) => [e.thread, e.kind, e.role])).toEqual([["MINE", "intent", "human"], ["MINE", "dispatch", "human"], ["LEADS", "intent", "orchestrator"], ["LEADS", "dispatch", "orchestrator"], ["SAID", "intent", "orchestrator"]]);
+  expect(readThread(own, "MINE")).toMatchObject({ terminal: "t1", dispatcher_terminal: "t9" });
+  expect(await typedByPerson({ file: own, env, trust: good, line: line("loomr", "claude", "hc"), console: () => true, said: () => "" })).toBe(false);
+  expect(await typedByPerson({ file: own, env, trust: good, line: line("loomr", "pwsh", "hc"), console: () => true, said: () => "" })).toBe(true);
 });

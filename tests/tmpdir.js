@@ -17,7 +17,7 @@ clear(readdirSync(base).flatMap((name) => {
 }));
 
 const tree = WIN ? (await import("../cli/win32.js?reap")).holdTree() : null;
-if (WIN) { const path = join(import.meta.dir, "../cli/caller.js"), real = { ...(await import(path)) }; mock.module(path, () => ({ ...real, agentCaller: (o = {}) => (o.line ? real.agentCaller(o) : null), notPerson: async (o = {}) => (o.line ? real.notPerson(o) : null) })); }
+if (WIN) { const path = join(import.meta.dir, "../cli/caller.js"), real = { ...(await import(path)) }; mock.module(path, () => ({ ...real, typedByPerson: async (o = {}) => (o.line ? real.typedByPerson(o) : false), agentCaller: (o = {}) => (o.line ? real.agentCaller(o) : null), notPerson: async (o = {}) => (o.line ? real.notPerson(o) : null) })); }
 const dir = mkdtempSync(join(base, `loomr-test-${process.pid}-`));
 process.env.TMPDIR = dir;
 afterAll(() => { process.env.TMPDIR = base; tree?.kill(); clear([dir], true); });
