@@ -8,7 +8,7 @@ import { elsewhere, sayElsewhere } from "./state.js";
 import { AGENT_CHANGED, LAST_FAILED } from "./core/herd.js";
 import { tr, trn } from "./core/i18n.js";
 import { sayAsked } from "./core/asked.js";
-import { PARAM_ROWS, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
+import { PARAM_ROWS, ROWS_WANTED, choiceText, commandPages, paramLines, roomFor, rowsOf } from "./core/command.js";
 import { held } from "./core/hold.js";
 
 export const CARD_MS = 1500;
@@ -205,8 +205,9 @@ export class Cards {
   reading(e) {
     const c = e?.card, q = c?.kind === "question" ? c.question?.questions?.[0] : null, text = q ? q.command : c?.locked ? "" : c?.command;
     if (!text) return { pages: [], page: 0, all: true };
-    const said = paramLines(q ? q.params : c.params, tr), cols = roomFor(this.room, 0).cols, tall = rowsOf(said, cols), within = tall > PARAM_ROWS;
-    const room = roomFor(this.room, (q ? 380 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], cols), 0) : 385) + (within ? 0 : tall * 21)), shape = `${c.request} ${room.cols}x${room.rows}`;
+    const said = paramLines(q ? q.params : c.params, tr), cols = roomFor(this.room, 0).cols, tall = rowsOf(said, cols);
+    const taken = q ? 345 + q.options.reduce((n, o) => n + 27 + 20 * rowsOf([choiceText(o.label, text)], cols), 0) : 385, within = tall > PARAM_ROWS || (tall > 0 && roomFor(this.room, taken + tall * 21).rows < ROWS_WANTED);
+    const room = roomFor(this.room, taken + (within ? 0 : tall * 21)), shape = `${c.request} ${room.cols}x${room.rows}`;
     if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
     const pages = commandPages(within ? said.join("\n") + "\n" + "\u2500".repeat(12) + "\n" + text : text, room, tr);
     if (e.page >= pages.length - 1) e.saw = true;
@@ -287,7 +288,7 @@ export class Cards {
     const q = c.question ?? { questions: [] };
     const count = q.questions.length, step = Math.min(e.step ?? 0, Math.max(0, count - 1));
     box.child(h_flex().gap(10).items_center()
-      .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : tr("The agent asks")))
+      .child(head(count > 1 ? tr("The agent asks · question {0} of {1}", step + 1, count) : q.questions[0]?.command ? q.questions[0].text : tr("The agent asks")))
       .when(count > 1, (el) => el.child(div().flex_1()).child(h_flex().gap(5).children(q.questions.map((_x, i) =>
         div().id(`${id}-dot-${i}`).size(7).rounded(4).bg(i === step ? t.accent : answered(e, i) ? t.muted : t.border)
           .on_click((_ev, cx) => { e.step = i; cx.notify(); }))))));
@@ -298,7 +299,7 @@ export class Cards {
       const own = Boolean((e.others.get(qi) ?? "").trim());
       const sec = v_flex().gap(6);
       if (qq.header) sec.child(div().text_size(11.5).text_color(t.muted).child(qq.header));
-      sec.child(div().text_size(13.5).text_color(t.foreground).child(qq.text || ""));
+      if (!qq.command) sec.child(div().text_size(13.5).text_color(t.foreground).child(qq.text || ""));
       if (qq.command) { sec.child(command()); if (params.length) sec.child(settings()); }
       (qq.options ?? []).forEach((o, oi) => {
         const on = picks.has(oi) && (Boolean(qq.multi) || !claude || !own);

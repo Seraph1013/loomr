@@ -200,6 +200,7 @@ export const ZH = Object.freeze({
   "Pages": "页码",
   "Reads a very large file": "读取超大文件",
   "Runs in the folder": "工作目录",
+  "Site it really opens (the address is written in an unusual way)": "实际打开的网站（网址里有非英文字符或特殊写法）",
   "Sandbox": "沙箱",
   "Lasting rule the agent suggests": "agent 建议的长期放行规则",
   "Shell it uses": "使用的 shell",

@@ -26,22 +26,29 @@ function sideLogs(path) {
 }
 const parsed = (text) => { try { const v = JSON.parse(text); return v && typeof v === "object" ? v : null; } catch { return null; } };
 export function openCalls(kind, lines) {
-  const open = new Map();
+  const open = new Map(), drop = (gone) => { for (const [id, c] of open) if (gone(c)) open.delete(id); };
+  let turn = null;
   for (const line of lines) {
-    if (!/tool_use|tool_result|_call/.test(line)) continue;
+    if (!/"assistant"|tool_use|tool_result|_call|turn_aborted|task_started|task_complete/.test(line)) continue;
     const o = parsed(line);
     if (!o) continue;
     if (kind === "claude") {
+      const side = o.isSidechain === true ? String(o.agentId ?? "side") : "", reply = o.type === "assistant" && o.message?.model !== "<synthetic>" ? o.message?.id ?? null : null;
+      if (reply) drop((c) => c.side === side && c.reply !== null && c.reply !== reply);
       for (const c of Array.isArray(o.message?.content) ? o.message.content : []) {
-        if (c?.type === "tool_use" && c.id) open.set(c.id, { id: c.id, tool: String(c.name ?? ""), input: c.input ?? {} });
+        if (c?.type === "tool_use" && c.id) open.set(c.id, { id: c.id, tool: String(c.name ?? ""), input: c.input ?? {}, side, reply });
         else if (c?.type === "tool_result") open.delete(c.tool_use_id);
       }
+    } else if (o.type === "event_msg") {
+      const kindOf = o.payload?.type, id = o.payload?.turn_id ?? null;
+      if (kindOf === "task_started") { drop((c) => id === null || c.turn !== id); turn = id; }
+      else if (kindOf === "turn_aborted" || kindOf === "task_complete") drop((c) => id === null || c.turn === null || c.turn === id);
     } else if (o.type === "response_item") {
       const p = o.payload ?? {}, id = p.call_id;
       if (!id) continue;
       if (/_output$/.test(p.type)) open.delete(id);
-      else if (p.type === "function_call") open.set(id, { id, tool: String(p.name ?? ""), input: parsed(p.arguments) ?? {} });
-      else if (p.type === "custom_tool_call") open.set(id, { id, tool: String(p.name ?? ""), input: { patch: String(p.input ?? "") } });
+      else if (p.type === "function_call") open.set(id, { id, tool: String(p.name ?? ""), input: parsed(p.arguments) ?? {}, turn });
+      else if (p.type === "custom_tool_call") open.set(id, { id, tool: String(p.name ?? ""), input: { patch: String(p.input ?? "") }, turn });
     }
   }
   return [...open.values()];
@@ -51,7 +58,7 @@ export function callsIn(kind, { lines, start }) {
   const calls = openCalls(kind, lines);
   if (!start || !calls.length) return calls;
   const first = lines.findIndex((l) => l.includes(calls[0].id)), turn = kind === "claude" ? parsed(lines[first])?.message?.id : null;
-  const before = lines.slice(0, Math.max(0, first)).some((l) => { const o = parsed(l); return kind === "claude" ? Boolean(turn && o?.type === "assistant" && o.message?.id && o.message.id !== turn) : o?.type === "turn_context" || (o?.type === "response_item" && (/_output$/.test(o.payload?.type) || o.payload?.role === "user")); });
+  const before = lines.slice(0, Math.max(0, first)).some((l) => { const o = parsed(l); return kind === "claude" ? Boolean(turn && o?.type === "assistant" && o.message?.id && o.message.id !== turn) : o?.type === "turn_context" || (o?.type === "event_msg" && o.payload?.type === "task_started") || (o?.type === "response_item" && (/_output$/.test(o.payload?.type) || o.payload?.role === "user")); });
   return before ? calls : [...calls, UNREAD];
 }
 function callsFor(kind, path) {
@@ -86,10 +93,13 @@ const unsaid = (params) => params.length > PARAMS_MOST || params.some(([k, v]) =
 const PARTIAL = /doesn.?tshowall|notshown|notshowing|truncated|hidden|omitted|placesnot/i;
 const marked = (sign, text) => String(text ?? "").split("\n").map((l) => sign + " " + l).join("\n"), edit = (e, one) => (one !== true && e?.replace_all === true ? "[replace_all]\n" : "") + marked("-", e?.old_string) + "\n" + marked("+", e?.new_string);
 const SHELL = (c) => ({ says: c.command, block: [c.command] }), FILE = (path, says) => ({ says: path + "\n\n" + says, path });
+const lineSpan = (c) => (c.pages !== undefined ? " \u00b7 pages " + c.pages : c.offset !== undefined && c.limit !== undefined ? ` \u00b7 lines ${c.offset}-${c.offset + c.limit - 1}` : c.offset !== undefined ? " \u00b7 from line " + c.offset : c.limit !== undefined ? " \u00b7 lines 1-" + c.limit : "");
+const linkOf = (url) => { try { return new URL(url); } catch { return null; } };
+const siteOf = (url) => { const u = linkOf(url); return u && !new RegExp("^" + u.protocol + "//" + u.host.replace(/[.[\]]/g, "\\$&") + "(?:[/?#]|$)", "i").test(url) ? u.host : null; };
 const CLAUDE = {
   Bash: SHELL, PowerShell: SHELL,
-  Read: (c) => ({ says: c.file_path, block: ["Read(" + c.file_path + ")"] }),
-  WebFetch: (c) => ({ says: c.url + "\n\n" + (c.prompt ?? ""), block: ["url: " + c.url + "prompt: " + (c.prompt ?? "")] }),
+  Read: (c) => ({ says: c.file_path, block: ["Read(" + c.file_path + ")", "Read(" + c.file_path + lineSpan(c) + ")"] }),
+  WebFetch: (c) => ({ says: c.url + "\n\n" + (c.prompt ?? ""), block: [c.url, linkOf(c.url)?.href ?? c.url].map((u) => "url: " + u + "prompt: " + (c.prompt ?? "")) }),
   Write: (c) => FILE(c.file_path, c.content ?? ""), Edit: (c) => FILE(c.file_path, edit(c, true)),
   MultiEdit: (c) => FILE(c.file_path, (Array.isArray(c.edits) ? c.edits : []).map((e) => edit(e)).join("\n\n")),
 };
@@ -114,7 +124,7 @@ function claudeShows(all, d, call) {
     const rule = all.slice(0, open).findLastIndex((l) => RULE.test(l)), head = all.slice(rule + 1, open).filter((l) => !blank(l)), block = all.slice(open + 1, close);
     if (rule < 0 || !head.length) continue;
     const about = squash(body(head.slice(1)).join(""));
-    if (want.path === undefined && typeof call.input.command === "string" && about !== squash(call.input.description)) continue;
+    if (want.path === undefined && typeof call.input.command === "string" && about !== squash(call.input.description) && !(blank(call.input.description) && about === "Runshellcommand")) continue;
     const plain = squash(block.join("")), bare = squash(block.map((l) => l.replace(GUTTER, "")).join("")), kept = squash(body(block).join(""));
     if (want.path !== undefined ? samePath(head.slice(1).join(""), want.path) : want.block.some((b) => [plain, bare, kept].includes(squash(b)))) return { says: want.says, title: flat(head[0]), ...(want.path === undefined ? {} : { edits: showsEdit(block, call) }) };
   }
@@ -168,7 +178,7 @@ export function permitOn(kind, screen, calls) {
   const all = linesOf(screen), p = PERMITS[kind]?.(all, calls);
   if (!p) return unknownAsk(kind, all);
   const told = p.fits.length > 1 && p.fits.every((x) => x.edits !== undefined) && p.fits.some((x) => x.edits) ? p.fits.filter((x) => x.edits) : p.fits;
-  for (const x of told) x.params = paramsOf(kind, x.call.input);
+  for (const x of told) { const site = x.call.tool === "WebFetch" ? siteOf(x.call.input.url) : null; x.params = [...(site ? [["site", site]] : []), ...paramsOf(kind, x.call.input)]; }
   const fit = told.at(-1), key = (x) => JSON.stringify([x.says, [...x.params].sort()]), same = told.every((x) => key(x) === key(fit)), says = fit?.says.replace(/\r\n/g, "\n") ?? "";
   const locked = p.cut ? "cut" : !fit || !same || (calls.length > 1 && calls.some(mayPose)) || HIDDEN.test(says) || HIDDEN.test(fit.why ?? "") || unsaid(fit.params) ? "unsure" : says.length > COMMAND_MOST ? "cut" : null;
   const id = "permit-" + fnv(JSON.stringify([kind, p.labels, locked, locked ? [p.seen, calls.map((c) => c.id)] : [fit.call.id, says, fit.params]]));

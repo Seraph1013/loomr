@@ -113,3 +113,31 @@ test("an edit in every place: said when the screen shows it all, locked with the
   const said = s.screen.replace(/\n Do you want to make this edit/, "\n The diff doesn't show all of what this edit changes: 4 places in the file.$&").replace("tab to amend", "One-time Yes only: places not shown \u00b7 tab to amend");
   expect(permitOn("claude", said, [all])).toMatchObject({ locked: "cut", params: [["places", "4"]], command: "" });
 });
+
+const event = (type, turn_id) => JSON.stringify({ type: "event_msg", payload: { type, turn_id } }), run = (id, cmd = id) => JSON.stringify({ type: "response_item", payload: { type: "function_call", call_id: id, name: "exec_command", arguments: JSON.stringify({ cmd }) } }), ids = (kind, lines) => openCalls(kind, lines).map((c) => c.id);
+test("codex: a call whose result was never written ends with its turn, by the event and not by words; the turn that runs keeps its own", () => {
+  expect(ids("codex", [event("task_started", "t1"), run("a"), run("b"), event("turn_aborted", "t1")])).toEqual([]);
+  expect(ids("codex", [event("task_started", "t1"), run("a"), event("task_started", "t2"), run("b"), run("c")])).toEqual(["b", "c"]);
+  expect(ids("codex", [event("task_started", "t1"), run("a"), event("task_started", "t1"), run("b")])).toEqual(["a", "b"]);
+  expect(ids("codex", [event("task_started", "t2"), run("a"), event("turn_aborted", "t1"), event("task_complete", "t1")])).toEqual(["a"]);
+  const say = (text) => JSON.stringify({ type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] } });
+  expect(ids("codex", [event("task_started", "t1"), run("a", 'echo {"type":"turn_aborted"}'), say(event("turn_aborted", "t1")), say("task_started"), run("b", event("task_started", "t9"))])).toEqual(["a", "b"]);
+});
+test("claude: a new reply ends what an older one left open, in its own chain; one reply keeps all its calls", () => {
+  const use = (reply, id, more = {}) => JSON.stringify({ type: "assistant", message: { id: reply, content: [{ type: "tool_use", id, name: "Bash", input: { command: id } }] }, ...more }), text = (reply, more = {}) => JSON.stringify({ type: "assistant", message: { id: reply, content: [{ type: "text", text: "assistant" }], ...more } });
+  expect(ids("claude", [use("m1", "a"), use("m1", "b")])).toEqual(["a", "b"]);
+  expect(ids("claude", [use("m1", "a"), text("m2"), use("m2", "b")])).toEqual(["b"]);
+  expect(ids("claude", [use("m1", "a"), text("m2", { model: "<synthetic>" })])).toEqual(["a"]);
+  expect(ids("claude", [use("m1", "a"), use("m2", "b", { isSidechain: true, agentId: "x" })])).toEqual(["a", "b"]);
+  expect(ids("claude", [use("m1", "a"), JSON.stringify({ type: "user", message: { content: "assistant m2" } })])).toEqual(["a"]);
+});
+test("the terminal's own words are taken only when the record has none; an address in letters that are not English says the site it opens", () => {
+  const at = (n) => screens.find((x) => x.name === "r19 " + n), on = (s, over) => permitOn("claude", s.screen, [call(s, over)]);
+  expect(on(at("nodesc"), { description: "clean up" }).locked).toBe("unsure");
+  expect(on(at("rboth"), { limit: 8 }).locked).toBe("unsure");
+  expect(on(at("url")).params).toEqual([]);
+  expect(on(at("url")).command).toContain("https://example.com/\u6587\u6863/a b?q=\u4e2d\u6587#\u8282");
+  expect(on(at("idn")).params).toEqual([["site", "xn--pple-43d.com"]]);
+  expect(on(at("at")).params).toEqual([["site", "evil.com"]]);
+  expect(on(at("idn"), { url: "https://apple.com/x" }).locked).toBe("unsure");
+});
