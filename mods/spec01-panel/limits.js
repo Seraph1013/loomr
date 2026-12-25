@@ -1,7 +1,7 @@
 import * as D from "./core/design.js";
-import { CARD, RADIUS, SPACE } from "./core/design.js";
+import { RADIUS, SPACE } from "./core/design.js";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, look, inner } from "./ui.js";
+import { div, v_flex, h_flex, look } from "./ui.js";
 import { spaces } from "herdr";
 import { firstLine, scopeRepo } from "./core/view.js";
 import { LIMITS_MOST, LIMIT_CHARS, limitProblem, limitText, over, sayUntil } from "./core/limits.js";
@@ -72,17 +72,17 @@ export class LimitsBlock {
 
   entry() {
     const p = this.panel;
-    return p.repo ? p.quiet("limit-new", tr("Add a temporary limit"), (cx) => this.start(cx), { off: !this.folder() }).when(!this.folder(), (el) => el.tooltip(tr("Open this project's folder in the sidebar first"))) : null;
+    return p.repo ? p.quiet("limit-new", "", (cx) => this.start(cx), { off: !this.folder() }).child(p.icon("plus")).child(tr("Add a temporary limit")).when(!this.folder(), (el) => el.tooltip(tr("Open this project's folder in the sidebar first"))) : null;
   }
   said(text) { return text ? D.words(div().id("limit-note").w_full().px(SPACE.s1), look()).text_color(look().blocked).child(text) : null; }
   box(id) { const c = look(); return v_flex().id(id).w_full().p(SPACE.s2).gap(SPACE.s2).rounded(RADIUS.m).bg(c.raised).on_click(stopOnly); }
   sure(f) {
-    const c = look(), p = this.panel, sub = { round: inner(CARD.inset + RADIUS.s, CARD.inset) }, add = f.step === "add", line = (text, ink) => D.words(div().w_full().px(SPACE.s1), c).text_color(ink).child(text), note = this.said(f.note);
+    const c = look(), p = this.panel, add = f.step === "add", line = (text, ink) => D.words(div().w_full().px(SPACE.s1), c).text_color(ink).child(text), note = this.said(f.note);
     const box = this.box("limit-sure").child(line(add ? tr("Once confirmed, this limit takes effect right away: for the Lead and for every new worker.") : tr("Once confirmed, this limit ends right away: the Lead and new workers no longer get it."), c.foreground));
     if (add) box.child(line(f.text, c.foreground).font_semibold()).child(line(f.until ? tr("Ends after {0}", tr(SPANS.find(([k]) => k === f.until)[1])) : tr("No end: it holds until you drop it"), c.muted)).child(line(tr("Folder: {0}", f.dir), c.muted));
     return box.when(Boolean(note), (el) => el.child(note)).child(h_flex().w_full().gap(SPACE.s2)
-      .child(p.wide("limit-yes", f.busy ? tr("Saving…") : add ? tr("Confirm limit") : tr("Confirm drop"), (cx, e) => this.confirm(e, cx), { kind: "dan", off: f.busy, ...sub }))
-      .child(p.wide("limit-no", tr("Go back"), (cx) => this.back(cx), { off: f.busy, ...sub })));
+      .child(p.wide("limit-yes", f.busy ? tr("Saving…") : add ? tr("Confirm limit") : tr("Confirm drop"), (cx, e) => this.confirm(e, cx), { kind: "dan", off: f.busy }))
+      .child(p.wide("limit-no", tr("Go back"), (cx) => this.back(cx), { off: f.busy })));
   }
   write(f) {
     const c = look(), p = this.panel, note = this.said(this.problem()), ready = this.ready();

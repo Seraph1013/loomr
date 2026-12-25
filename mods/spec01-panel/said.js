@@ -3,7 +3,7 @@ import { RADIUS, SPACE } from "./core/design.js";
 import { div, v_flex, h_flex, look } from "./ui.js";
 import { tr } from "./core/i18n.js";
 
-const LINES = 12, CHARS = 600;
+const LINES = 10, CHARS = 300;
 const shasOf = (events) => [...new Set(events.map((e) => e.words?.sha256).filter(Boolean))];
 const shown = (line) => line.replace(/\t/g, "    ");
 export function saidHint(events) {
@@ -34,7 +34,7 @@ export class SaidBlock {
     }
   }
   block(id, i, text) {
-    const p = this.panel, c = look(), key = `w:${id}:${i}`, open = p.fullBodies.has(key), lines = text.split(/\r\n|\n/), n = headOf(lines), long = n < lines.length || lines[0].length > CHARS;
+    const p = this.panel, c = look(), key = `w:${id}:${i}`, open = p.fullBodies.has(key), lines = text.replace(/\r?\n$/, "").split(/\r\n|\n/), n = headOf(lines), long = n < lines.length || lines[0].length > CHARS;
     const part = open || !long ? lines : lines.slice(0, n).map((l) => (l.length > CHARS ? l.slice(0, CHARS) + "…" : l));
     return v_flex().w_full().gap(SPACE.s1)
       .child(v_flex().id(`said-${id}-${i}`).w_full().px(SPACE.s3).py(SPACE.s2).rounded(RADIUS.m).bg(c.raised)
