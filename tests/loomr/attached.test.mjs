@@ -24,10 +24,10 @@ test("only the person's own message shows them; a worker's note and an answer ke
 });
 
 test("the picture is copied into the app's own folder, never through a shell; one that is gone is said to be", async () => {
-  fake.window = { platform: "windows" }; let code = 1;
+  const was = fake.window; fake.window = { platform: "windows" }; let code = 1;
   fake.exec = () => ({ code, stdout: "", stderr: "" });
   const pic = picsOf({ k: "user", text: withFiles("x", [A]) })[0], r = await picture("log", pic, { w: 1, h: 1 });
   assert.equal(r.ok, true); assert.match(r.path, /flockbook\/pictures\/own-[0-9a-f]{16}\/\u56fe \u4e00\.png$/);
   assert.deepEqual([log.exec[0][0], log.exec[0][1][0], log.exec[0][1][2]], ["robocopy", "E:\\My Pics\\.", "\u56fe \u4e00.png"]);
-  code = 0; assert.equal(await picture("log", pic, null), null, "nothing was copied");
+  code = 0; assert.equal(await picture("log", pic, null), null, "nothing was copied"); fake.window = was;
 });
