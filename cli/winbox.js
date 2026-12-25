@@ -7,7 +7,7 @@ import { makeJob } from "./win32.js";
 const SE_LOGON = 0xc0000000, LOW_RID = 0x1000, MEDIUM_RID = 0x2000, STILL_ACTIVE = 259, WAIT_TIMEOUT = 258, WAIT_ABANDONED = 128, FOREVER = 0xffffffff;
 const TOKEN_ALL = 0xf01ff, TOKEN_QUERY = 8, QUERY_LIMITED = 0x1000, UI_ALL = 0xff;
 const SUSPENDED = 4, UNICODE_ENV = 0x400, EXTENDED_STARTUP = 0x80000, HANDLE_LIST = 0x20002, PERSISTENT_ACLS = 8;
-const UNCONFINED_JOB = "Local\\loomr-unconfined-workers", PROXY_TTL_MS = 10_000;
+const OLD_JOB = "Local\\loomr-unconfined-workers", MARKS = ["S-1-2-0", "S-1-5-15"], DENY_ONLY = 0x10, PROXY_TTL_MS = 10_000;
 let lib = null;
 
 function api() {
@@ -54,7 +54,19 @@ function tokenInfo(token, kind) {
 
 export const capOf = (path) => { const b = createHash("sha256").update("loomr-box\0" + resolve(path).toLowerCase()).digest(); return "S-1-5-21-" + [0, 4, 8, 12].map((o) => b.readUInt32LE(o)).join("-"); };
 
-export function markUnconfined() { makeJob({ name: UNCONFINED_JOB, flags: 0 }).add(api().k.GetCurrentProcess()); }
+const groupsOf = (token) => { const g = tokenInfo(token, 2); return Array.from({ length: g.readUInt32LE(0) }, (_, i) => ({ sid: g.readBigUInt64LE(8 + 16 * i), attributes: g.readUInt32LE(16 + 16 * i), g })); };
+const isMarked = (token) => groupsOf(token).some((x) => x.attributes & DENY_ONLY && MARKS.includes(sidText(x.sid)));
+function markedToken() {
+  const { a, k, ptr } = api(), own = held(), out = held();
+  must(a.OpenProcessToken(k.GetCurrentProcess(), TOKEN_ALL, ptr(own)), "OpenProcessToken");
+  try {
+    const names = groupsOf(at(own)).map((x) => sidText(x.sid)), mark = MARKS.find((s) => names.includes(s)), list = Buffer.alloc(16);
+    if (!mark) throw new Error("this session has no group that can carry the mark of an unconfined worker");
+    list.writeBigUInt64LE(sid(mark), 0);
+    must(a.CreateRestrictedToken(at(own), 0, 1, ptr(list), 0, null, 0, null, ptr(out)), "marking the worker");
+    return at(out);
+  } finally { k.CloseHandle(at(own)); }
+}
 
 export const claimWorker = (cap) => claimName("loomr-worker-" + cap);
 export function claimName(name) {
@@ -122,10 +134,10 @@ const envBlock = (env) => wide([...new Map(Object.entries(env).filter(([k, v]) =
 function rightsOf(process) {
   const { a, k, ptr } = api(), t = held();
   if (!a.OpenProcessToken(process, TOKEN_QUERY, ptr(t))) return null;
-  try { const level = sidText(at(tokenInfo(at(t), 25))); return { restricted: a.IsTokenRestricted(at(t)) !== 0, level: Number(level.slice(level.lastIndexOf("-") + 1)) }; } catch { return null; } finally { k.CloseHandle(at(t)); }
+  try { const level = sidText(at(tokenInfo(at(t), 25))); return { restricted: a.IsTokenRestricted(at(t)) !== 0, marked: isMarked(at(t)), level: Number(level.slice(level.lastIndexOf("-") + 1)) }; } catch { return null; } finally { k.CloseHandle(at(t)); }
 }
 
-export function startProcess({ argv, cwd, env, cap = null, quiet = false, waitMs = FOREVER }) {
+export function startProcess({ argv, cwd, env, cap = null, mark = false, quiet = false, waitMs = FOREVER, onStart = null }) {
   const { a, k, ptr } = api(), si = Buffer.alloc(112), pi = Buffer.alloc(24), size = held(), line = wide(commandLine(argv)), block = envBlock(env), app = wide(argv[0]), dir = wide(cwd);
   if (line.length > 65534) throw new Error("the command line is over the 32767 characters Windows takes");
   si.writeUInt32LE(112, 0); si.writeUInt32LE(0x100, 60);
@@ -138,14 +150,16 @@ export function startProcess({ argv, cwd, env, cap = null, quiet = false, waitMs
   const attrs = Buffer.alloc(Number(at(size)));
   must(k.InitializeProcThreadAttributeList(ptr(attrs), 1, 0, ptr(size)), "InitializeProcThreadAttributeList");
   if (share.length) { must(k.UpdateProcThreadAttribute(ptr(attrs), 0, HANDLE_LIST, ptr(handles), 8 * share.length, null, null), "the handle list"); si.writeBigUInt64LE(BigInt(ptr(attrs)), 104); }
-  const job = makeJob({ ui: cap === null ? 0 : UI_ALL }), token = cap === null ? null : boxToken(cap), flags = SUSPENDED | UNICODE_ENV | EXTENDED_STARTUP, inherit = share.length ? 1 : 0;
+  const job = makeJob({ ui: cap === null ? 0 : UI_ALL }), token = cap !== null ? boxToken(cap) : mark ? markedToken() : null, flags = SUSPENDED | UNICODE_ENV | EXTENDED_STARTUP, inherit = share.length ? 1 : 0;
   must(token === null ? k.CreateProcessW(ptr(app), ptr(line), null, null, inherit, flags, ptr(block), ptr(dir), ptr(si), ptr(pi)) : a.CreateProcessAsUserW(token, ptr(app), ptr(line), null, null, inherit, flags, ptr(block), ptr(dir), ptr(si), ptr(pi)), "starting " + argv[0]);
   const child = pi.readBigUInt64LE(0), thread = pi.readBigUInt64LE(8), code = Buffer.alloc(4);
   try {
     job.add(child);
     if (cap !== null) { const r = rightsOf(child); if (!r?.restricted || r.level !== LOW_RID || !job.has(child)) throw new Error("the started process is not confined, so it was ended before it ran"); }
+    if (mark && !rightsOf(child)?.marked) throw new Error("the started process does not carry the mark of an unconfined worker, so it was ended before it ran");
   } catch (e) { k.TerminateProcess(child, 1); throw e; }
   k.ResumeThread(thread); k.CloseHandle(thread);
+  onStart?.();
   if (waitMs === FOREVER) k.SetConsoleCtrlHandler(0n, 1);
   const waited = k.WaitForSingleObject(child, waitMs);
   k.GetExitCodeProcess(child, ptr(code));
@@ -184,7 +198,8 @@ export function trustOf(pid) {
     const r = rightsOf(process);
     if (!r) return no("cannot read the rights of process " + pid);
     if (r.restricted || r.level < MEDIUM_RID) return no("process " + pid + " runs in a sandbox");
-    const { ptr } = api(), job = k.OpenJobObjectW(4, 0, ptr(wide(UNCONFINED_JOB)));
+    if (r.marked) return no("process " + pid + " belongs to an unconfined worker");
+    const { ptr } = api(), job = k.OpenJobObjectW(4, 0, ptr(wide(OLD_JOB)));
     if (job) try { const yes = Buffer.alloc(4); if (!k.IsProcessInJob(process, job, ptr(yes)) || yes.readInt32LE(0)) return no("process " + pid + " belongs to an unconfined worker"); } finally { k.CloseHandle(job); }
     return { ok: true, why: null };
   } finally { k.CloseHandle(process); }

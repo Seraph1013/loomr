@@ -14,6 +14,8 @@ On Windows `loomr dispatch --launch` and the autonomous loop start each worker t
 
 There is no silent fallback. Only `--no-sandbox` or `LOOMR_NO_SANDBOX=1` starts an unconfined worker, and only a person may use them: `loomr` walks up its own process chain and refuses when it finds a `loomr lead` session, a worker, a terminal a Lead opened, or a chain whose starter is gone. The guard refuses the same command before it runs. What this cannot see: a command typed into a person's own shell with `hc send`, and one handed to another program that starts it later (Task Scheduler, or `hc run --no-parent` with a script). Its terminal opens with a red `NOT CONFINED` line, `loomr ls` shows `UNCONFINED`, and its `dispatch` event carries `assignee.unconfined`.
 
+`--launch` waits until the launcher reports that the program really runs, and only then writes the `dispatch` event. When it did not start, `loomr` says why, closes the terminal and writes nothing, so the thread can be dispatched again. When the terminal is still up after 60 seconds with no report, the worker counts as launched and the output says it is not confirmed: a slow start is no failure.
+
 ## Who speaks for a human
 
 `--role human` and every route of `loomr serve` look at the calling process on Windows. A sandboxed one is refused, one started with `--no-sandbox` is refused, and so is a local caller that cannot be identified or that comes through the local proxy. A request from another device on the tailnet is not affected.
@@ -28,7 +30,7 @@ This does not stop an agent of yours that sets out to get around it. It can:
 - call `loomr serve` through `tailscale serve` or another program that passes connections on, or with a windowed program of its own;
 - change Loomr itself, or a mod that Herdr runs.
 
-An unconfined worker runs with your own rights. It is recognized by a job object it was started in, and it can leave that job by having WMI, Explorer or the task scheduler start a process for it. It can also write the ledger file directly. Treat the ledger of a repo with unconfined workers as unproven.
+An unconfined worker runs with your own rights. It is recognized by a mark in its token: one group that every logon has (`LOCAL`, else `This Organization`) is turned to deny-only. Every process it starts inherits the mark, detached or not, whatever its environment, and Windows has no call that turns such a group back. The mark has no name, so nothing can take it first, and any number of these workers run at once. A worker that cannot be marked does not start. It can leave the mark behind by having a program that does not carry it start a process: WMI, Explorer, the task scheduler or `hc run --no-parent`. It can also write the ledger file directly. Treat the ledger of a repo with unconfined workers as unproven.
 
 ## Engines
 

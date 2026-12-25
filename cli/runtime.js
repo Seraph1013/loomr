@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { firstLine } from "../core/view.js";
 import { terminalRuntime } from "../core/ledger.js";
@@ -69,6 +70,24 @@ const LINE_MOST = 32_000;
 export const lineLength = (argv) => argv.reduce((n, a) => n + 3 + a.length + [...a.matchAll(/(\\*)(?:"|$)/g)].reduce((x, m) => x + m[1].length + (m[0].endsWith('"') ? 1 : 0), 0), 0);
 export const lineProblem = (argv) => { const n = lineLength(argv); return n > LINE_MOST ? "the worker's command line would have " + n + " characters with its first prompt, and Windows takes about " + LINE_MOST + ". Shorten the note or the user's words, and put long material in a file the thread's body names" : null; };
 
+const START_MS = 60_000, LOOK_MS = 400;
+const reported = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return null; } };
+export async function startReport({ id, ready, look, startMs = START_MS, lookMs = LOOK_MS }) {
+  const until = Date.now() + startMs, said = () => { const r = reported(ready); return r && (r.ok ? { ok: true } : { ok: false, why: r.why }); };
+  for (let next = 0, blind = 0; ;) {
+    const r = said();
+    if (r) return r;
+    if (Date.now() >= next) {
+      const t = await look(id);
+      if (t.gone) return said() ?? { ok: false, why: t.gone };
+      if (!t.known && ++blind >= 3) return { ok: true, unsure: "hc does not say whether the worker started" };
+      next = Date.now() + (t.known ? lookMs : 0);
+      if (Date.now() >= until) return { ok: true, unsure: "the worker's terminal is up, but after " + Math.round(startMs / 1000) + "s its program had not started yet. Look at the terminal; do not dispatch the thread again meanwhile" };
+    }
+    await Bun.sleep(20);
+  }
+}
+
 export function makeRuntime(name, { env = process.env, exec = spawnExec } = {}) {
   const spec = RUNTIMES[name];
   const call = (args) => exec([spec.bin(env), ...args]).catch((err) => ({ code: 127, stdout: "", stderr: String(err.message ?? err) }));
@@ -94,10 +113,23 @@ export function makeRuntime(name, { env = process.env, exec = spawnExec } = {}) 
     async launch(job) {
       const long = process.platform === "win32" ? lineProblem(spec.launch(job)) : null;
       if (long) return { ok: false, id: null, note: long };
-      const r = await call(spec.launch(job));
+      const at = process.platform === "win32" && name === "hc" ? job.argv.slice(0, 3).indexOf("confine") : -1, ready = at < 0 ? null : join(tmpdir(), "loomr-start-" + crypto.randomUUID() + ".json");
+      const r = await call(spec.launch(ready ? { ...job, argv: [...job.argv.slice(0, at + 1), "--ready", ready, ...job.argv.slice(at + 1)] } : job));
       let id = null;
       try { id = spec.launched(JSON.parse(r.stdout)) ?? null; } catch {}
-      return r.code !== 0 || !id ? { ok: false, id: null, note: errNote(r) } : { ok: true, id, note: null };
+      if (r.code !== 0 || !id) return { ok: false, id: null, note: errNote(r) };
+      if (!ready) return { ok: true, id, note: null };
+      const look = async (t) => {
+        const g = await call(["get", t, "--json"]), o = jsonOf(g.stdout) ?? jsonOf(g.stderr);
+        if (o?.error?.kind === "not_found") return { known: true, gone: "its terminal " + t + " is gone" };
+        if (g.code !== 0 || typeof o?.state !== "string") return { known: false };
+        return { known: true, gone: o.state === "live" ? null : "its terminal ended" + (Number.isInteger(o.exit_code) ? " with exit " + o.exit_code : "") + " before the program started" };
+      };
+      const start = await startReport({ id, ready, look });
+      rmSync(ready, { force: true });
+      if (start.ok) return { ok: true, id, note: null, ...(start.unsure ? { unsure: start.unsure } : {}) };
+      for (const args of spec.close(id)) await call(args);
+      return { ok: false, id: null, note: "the worker did not start: " + start.why };
     },
   };
   return runtime;

@@ -428,7 +428,7 @@ export async function run(argv, deps = {}) {
         seat = await rt.launch({ cwd: tree.worktree, argv, label: t.thread, name: nameOf(t.thread), parent: env.HC_TERMINAL_ID || null, stateDir: boxed && !v.cmd ? stateDirOf(agent, { env, home: workerDir(file, slug + "-launch", "home"), cwd: tree.worktree }) : null });
         if (!seat.ok) throw new Exit(1, `launch on ${runtime} failed: ${seat.note}`);
         const dispatched = commit({ assignee: { worker, terminal: seat.id, runtime, worktree: tree.worktree, ...(bare ? { unconfined: true } : {}) }, body }, words);
-        if (!dispatched.duplicate) started = { id: seat.id, worktree: tree.worktree };
+        if (!dispatched.duplicate) started = { id: seat.id, worktree: tree.worktree, unsure: seat.unsure ?? null };
         return dispatched;
       } finally {
         if (!started) { if (seat?.ok) await rt.close(seat.id); if (!cloned) await dropWorktree(repo, tree); else if (tree.created) dropClone(tree.worktree); }
@@ -436,7 +436,7 @@ export async function run(argv, deps = {}) {
     });
     if (started && runtime === "hc" && env.LOOM_NO_NOTIFY !== "1")
       armWatchdog(file, { thread: done.event.thread, repo: done.event.repo, terminal: started.id, eventId: done.event.id, headAtSend: await headOf(exec, started.worktree), turnAtSend: 0, sentAt: now });
-    return started ? { code: 0, out: done.out + (v.cmd ? "" : wordsLine(said) + (limits.active.length ? "limits: " + limits.active.length + " of the user go to the worker (" + limits.active.map((l) => l.id).join(", ") + ")\n" : "")) + profileLine(picked) + routedLine(picked) + `launched ${runtime} ${started.id} in ${started.worktree}${sandbox ? " · confined by " + sandbox + ", replies post through its outbox" + (serveAlive(file) ? "" : " (serve is not running: they wait there until loomr serve or loomr auto tick drains them)") : bare ? " · NOT CONFINED: this worker can change any file you can" : ""}\n` } : done;
+    return started ? { code: 0, out: done.out + (v.cmd ? "" : wordsLine(said) + (limits.active.length ? "limits: " + limits.active.length + " of the user go to the worker (" + limits.active.map((l) => l.id).join(", ") + ")\n" : "")) + profileLine(picked) + routedLine(picked) + `launched ${runtime} ${started.id} in ${started.worktree}${sandbox ? " · confined by " + sandbox + ", replies post through its outbox" + (serveAlive(file) ? "" : " (serve is not running: they wait there until loomr serve or loomr auto tick drains them)") : bare ? " · NOT CONFINED: this worker can change any file you can" : ""}\n${started.unsure ? "not confirmed: " + started.unsure + "\n" : ""}` } : done;
   };
   const reclaim = async (targets, opts = {}) => {
     const { retireOne, retireLine } = await import("./retire.js"), results = [];

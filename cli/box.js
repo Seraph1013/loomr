@@ -1,9 +1,9 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 import { Exit, DEFAULT_FILE } from "./ledger.js";
 import { isPrivateClone, readOutboxMeta, scrubbedEnv } from "./confine.js";
-import { capOf, claimWorker, markUnconfined, ownDir, ownedBy, selfConfined, selfTest, startProcess } from "./winbox.js";
+import { capOf, claimWorker, ownDir, ownedBy, selfConfined, selfTest, startProcess } from "./winbox.js";
 import { oneLine } from "../core/view.js";
 
 const refuse = (path, why) => { throw new Error("refusing to change the ACL of " + path + ": " + why); };
@@ -93,7 +93,7 @@ export function programOf(argv, env) {
   return [join(env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"), "/d", "/s", "/c", ['"' + found + '"', ...args.map((a) => '"' + a + '"')].join(" ")];
 }
 
-const ONE = { "--ws": "ws", "--tmp": "tmp", "--outbox": "outbox", "--home": "home", "--engine": "engine", "--cwd": "cwd" };
+const ONE = { "--ws": "ws", "--tmp": "tmp", "--outbox": "outbox", "--home": "home", "--engine": "engine", "--cwd": "cwd", "--ready": "ready" };
 export function runConfined(args, { env = process.env } = {}) {
   const o = { off: false, set: {}, unset: [] }, usage = (m) => { throw new Exit(2, "confine: " + m); };
   if (process.platform !== "win32") usage("this is the Windows launcher; macOS and Linux use sandbox-exec and bwrap");
@@ -112,14 +112,14 @@ export function runConfined(args, { env = process.env } = {}) {
   if (!argv.length) usage("no command after --");
   for (const k of o.unset) for (const have of Object.keys(feed)) if (have.toUpperCase() === k.toUpperCase()) delete feed[have];
   const ownFirst = (vars) => { if (/loomr[^\\/]*\.exe$/i.test(process.execPath)) { const at = Object.keys(vars).find((k) => k.toUpperCase() === "PATH") ?? "PATH"; vars[at] = dirname(process.execPath) + delimiter + (vars[at] ?? ""); } return vars; };
-  if (o.off) {
-    markUnconfined();
-    writeSync(1, "\x1b[1;37;41m loomr: NOT CONFINED \x1b[0m this worker can change or delete any file you can, your main checkout and the ledger included (--no-sandbox).\n");
-    const plain = ownFirst(Object.fromEntries(Object.entries(feed).filter(([k]) => !/^(ORCA_|CLAUDE_CODE_MESSAGING_)/i.test(k))));
-    return startProcess({ argv: programOf(argv, plain), cwd, env: plain });
-  }
+  const tell = (said) => { if (o.ready) try { writeFileSync(o.ready + ".tmp", JSON.stringify(said)); renameSync(o.ready + ".tmp", o.ready); } catch {} }, onStart = () => tell({ ok: true });
   try {
-    if (selfConfined()) return startProcess({ argv: programOf(argv, feed), cwd, env: feed });
+    if (o.off) {
+      writeSync(1, "\x1b[1;37;41m loomr: NOT CONFINED \x1b[0m this worker can change or delete any file you can, your main checkout and the ledger included (--no-sandbox).\n");
+      const plain = ownFirst(Object.fromEntries(Object.entries(feed).filter(([k]) => !/^(ORCA_|CLAUDE_CODE_MESSAGING_)/i.test(k))));
+      return startProcess({ argv: programOf(argv, plain), cwd, env: plain, mark: true, onStart });
+    }
+    if (selfConfined()) return startProcess({ argv: programOf(argv, feed), cwd, env: feed, onStart });
     if (!o.ws || !o.tmp) usage("--ws and --tmp are required");
     const cap = capOf(realpathSync.native(o.ws)), box = engineBox(o.engine ?? null, argv, { env: feed, home: o.home, cwd });
     if (o.outbox && !claimWorker(cap)) throw new Error("this worker is already running in " + realpathSync.native(o.ws) + ". Go to its terminal, or end it before you start it again");
@@ -130,8 +130,8 @@ export function runConfined(args, { env = process.env } = {}) {
     const inner = { ...boxEnv(env, { engine: o.engine ?? null }), ...o.set, ...box.vars, ...openssl(feed), TEMP: o.tmp, TMP: o.tmp, TMPDIR: o.tmp, npm_config_cache: join(o.tmp, "npm-cache"), BUN_INSTALL_CACHE_DIR: join(o.tmp, "bun-cache"), PIP_CACHE_DIR: join(o.tmp, "pip-cache"), GOCACHE: join(o.tmp, "go-cache"), ...(o.outbox ? { LOOMR_OUTBOX: o.outbox } : {}) };
     for (const k of o.unset) delete inner[k];
     ownFirst(inner);
-    return startProcess({ argv: programOf(box.argv, inner), cwd, env: inner, cap });
-  } catch (e) { throw e instanceof Exit ? e : new Exit(126, "confine: nothing was started: " + oneLine(e.message)); }
+    return startProcess({ argv: programOf(box.argv, inner), cwd, env: inner, cap, onStart });
+  } catch (e) { tell({ ok: false, why: oneLine(e.message) }); throw e instanceof Exit ? e : new Exit(126, "confine: nothing was started: " + oneLine(e.message)); }
 }
 
 export function checkBox({ dirs, engine = null, env = process.env }) {
