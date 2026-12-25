@@ -36,6 +36,7 @@ export default class Spec01Panel extends View {
     live(this, "search", () => InputState.new({ placeholder: tr("Search threads…") }), (input) => input.on("change", (_e, cx) => cx.notify()));
     this.limiter = new LimitsBlock(this); this.said = new SaidBlock(this);
     this.outliner = new OutlineTab(this, cx); this.outlinesWatched = false;
+    this.rootKeys = cx.focus_handle?.() ?? null;
     if (checking()) return;
     this.loadSnooze(cx);
     this.tick(cx);
@@ -202,7 +203,7 @@ export default class Spec01Panel extends View {
     const mine = this.loading = Date.now();
     this.dirty = false;
     cx.spawn(async (cx) => {
-      try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); this.said.sync(cx); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
+      try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads, events }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); this.said.sync(cx); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
       catch (err) { this.error = String(err?.message ?? err); }
       this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); this.limiter.look(cx); cx.notify();
     });
@@ -256,7 +257,7 @@ export default class Spec01Panel extends View {
     });
   }
   pickScope(repo, cx) { this.repo = repo; this.scopeOpen = false; this.outliner.follow(cx); cx.notify(); }
-  toggleScope(cx) { this.scopeOpen = !this.scopeOpen; this.limiter.look(cx); cx.notify(); }
+  toggleScope(cx) { this.scopeOpen = !this.scopeOpen; cx.notify(); }
   send(id, cx) { const i = this.inputs.get(id); return this.answer(id, i?.value() ?? "", cx, i); }
 
   answer(id, text, cx, input = null, approve = false) {
@@ -309,7 +310,10 @@ export default class Spec01Panel extends View {
       return D.button(div().id("ptab-my-" + n).role("button").tooltip(b.label ?? b.tip ?? n), look(), { kind: "ghost", icon: true, fn: () => run("loomr.press:" + n) }).child(svg(path).size(ICON_SIZE));
     });
   }
-  closeKey() { return this.key("panel-close", "close", tr("Close the panel"), () => { setShared("loomr.panel.peek", null); closeOverlay(props().overlay); }); }
+  slideBack() { setShared("loomr.panel.peek", null); closeOverlay(props().overlay); setShared("loomr.switch.asked", Date.now()); }
+  midway() { return Boolean(this.limiter.open() || this.steps.size || this.confirmWithdraw || this.outliner.editing) || [...this.inputs.values()].some((i) => i.value()); }
+  escape() { if (props()?.floating === true && !this.midway()) this.slideBack(); }
+  closeKey() { return this.key("panel-close", "close", tr("Close the panel"), () => this.slideBack()); }
   panelTab(id, label, count = 0, alert = false) {
     const t = look();
     return D.tab(h_flex().id("ptab-" + id).role("tab").aria_selected(this.tab === id), t, this.tab === id, (cx) => { this.tab = id; cx.notify(); }).child(label)
@@ -599,8 +603,14 @@ export default class Spec01Panel extends View {
       .child(this.key("notice-close", "close", tr("Close"), (cx) => { this.receipt = null; cx.notify(); }, { small: true }));
   }
 
-  render() {
-    skin();
+  hearEscape(cx) {
+    const at = shared("loomr.panel.escape") ?? 0, was = this.escapedAt;
+    this.escapedAt = at;
+    if (was !== undefined && at !== was) cx?.timer?.after?.(0, () => this.escape());
+  }
+
+  render(cx) {
+    skin(); this.hearEscape(cx);
     if (custom().tab !== this.firstTab) { if (this.firstTab !== undefined) this.tab = custom().tab; this.firstTab = custom().tab; }
     const t = look(), now = Date.now(), space = spaces().find((s) => s.active), key = space ? space.id ?? space.name : "";
     if (this.loaded && !this.error && key !== this.spaceKey) { this.spaceKey = key; this.repo = defaultScope(space, this.threads); this.scopeOpen = false; }
@@ -619,6 +629,7 @@ export default class Spec01Panel extends View {
     }
     const { chips, threads, pending } = this.viewCache, notice = liveReceipt(this.receipt, now), floating = props()?.floating === true;
     return v_flex().relative().size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
+      .when(floating, (el) => { if (this.rootKeys) el.track_focus(this.rootKeys); return el.on_key_down((e, cx) => { if (e?.key === "escape") { cx.stop_propagation?.(); this.escape(); } }); })
       .when(floating, (el) => el.rounded(DIALOG.round).border(1).border_color(t.border).overflow_hidden())
       .child(h_flex().flex_none().h(BAR).px(SPACE.s2).gap(SPACE.s1).items_center().children(this.tabs(pending, this.outliner.queued())).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey())))
       .when(this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))

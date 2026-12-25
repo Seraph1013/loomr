@@ -43,10 +43,10 @@ export const sameFolder = (a, b) => Boolean(folderKey(a)) && folderKey(a) === fo
 
 export const KEY_GUARDED = "loomr.guarded", KEY_GATES = "loomr.gates";
 export const KEY_WORK = "loomr.work";
-export function shareDesk({ leads, gates, threads = [] } = {}, get, set, now) {
+export function shareDesk({ leads, gates, threads = [], events = null } = {}, get, set, now) {
   if (!leads) return;
-  const work = {};
-  for (const t of threads) if (t.terminal && !t.retired && !(work[t.terminal]?.updated > t.updated)) work[t.terminal] = { title: t.title ?? t.thread, asks: String(t.status).startsWith("BLOCKED"), ...(troubleOf(t)?.kind === "failed" ? { failed: true } : {}), ...(t.unconfined ? { unconfined: true } : {}), updated: t.updated };
+  const work = {}, failed = (t) => troubleOf(t, events?.get(t.thread)?.events ?? (t.latest ? [t.latest] : []))?.kind === "failed";
+  for (const t of threads) if (t.terminal && !t.retired && !(work[t.terminal]?.updated > t.updated)) work[t.terminal] = { title: t.title ?? t.thread, asks: String(t.status).startsWith("BLOCKED"), ...(failed(t) ? { failed: true } : {}), ...(t.unconfined ? { unconfined: true } : {}), updated: t.updated };
   if (JSON.stringify(get(KEY_WORK) ?? {}) !== JSON.stringify(work)) set(KEY_WORK, work);
   const ids = Object.keys(leads), pick = (k) => Object.fromEntries(ids.filter((id) => leads[id][k]).map((id) => [id, leads[id][k]]));
   const next = { ids, names: pick("name"), cwds: pick("cwd"), agents: pick("agent") }, was = get(KEY_GUARDED), key = (g) => JSON.stringify([g?.ids, g?.names, g?.cwds, g?.agents]);

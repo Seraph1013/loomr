@@ -445,7 +445,7 @@ export class Composer {
       b.setText(raw); this.empty = !raw.trim();
       this.carry = { from: a, to: currentAgent()?.address ?? null, text: raw, files: b.files };
       cx?.notify?.();
-      return sayElsewhere();
+      return sayElsewhere(a);
     }
     const had = this.cmds.get(a);
     const blocked = b.files.length ? null : screenNote(had?.list, had?.screens, text);

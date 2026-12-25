@@ -367,4 +367,5 @@ export const ZH = Object.freeze({
   "Add a temporary limit to {0}": "给 {0} 加一条临时约束",
   "Open this project's workspace in the sidebar first": "先在侧栏切到这个项目的工作区",
   "You went to another project, so the limit you were writing for {0} was not added.": "你换了项目，给 {0} 写到一半的约束没有加上。",
+  "The agent is still starting. Send again once it is up; what you wrote is kept.": "agent 还在启动。起来后再按一次发送，你写的内容还在。",
 });

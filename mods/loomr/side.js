@@ -45,7 +45,7 @@ export class SideView {
     if (!p || !b) return;
     const on = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
     if (on) this.entered = true;
-    this.off = !on && (Boolean(this.entered) || p.x > b.x + b.width);
+    this.off = !on && (Boolean(this.entered) || (props()?.stay !== true && p.x > b.x + b.width));
     if (this.off && !shared(KEY_MENU)) this.leave();
   }
 

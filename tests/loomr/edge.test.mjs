@@ -106,3 +106,12 @@ test("a right-click in the panel opens the menu at the press, not at Herdr's las
   assert.deepEqual(log.overlays.at(-1).at, { x: 60, y: 150 });
   fake.props = undefined;
 });
+
+test("in a window with no room for it the sidebar button slides the sidebar out over the chat, and closes it again", () => {
+  reset();
+  fake.layout = { id: "root", type: "row", children: [{ id: "sidebar", type: "column", hidden: true, size: { px: 250 }, children: [{ content: { mod: "loomr", props: { view: "side" } } }] }, { id: "chat", type: "block", content: { mod: "loomr", props: { view: "chat" } } }, { id: "panel", type: "block", hidden: true, size: { px: 380 } }] };
+  fake.shared["loomr.window.width"] = 480;
+  toggleSidebar(); assert.equal(log.overlays.length, 1); assert.deepEqual(log.run, []);
+  toggleSidebar(); assert.deepEqual([log.closed, log.overlays.length, log.run], [["o1"], 1, []]);
+  fake.shared["loomr.window.width"] = 900; toggleSidebar(); assert.deepEqual(log.run, [["layout.show", { id: "sidebar" }]]);
+});

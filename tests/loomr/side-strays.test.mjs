@@ -56,3 +56,13 @@ test("the sidebar marks a worker that runs without a sandbox", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   assert.match(textOf(byId(el, "side-agent-w1")), /bare.*Not isolated/); assert.doesNotMatch(textOf(byId(el, "side-agent-w2")), /Not isolated/);
 });
+
+test("a worker whose branch the automatic check sent back is a failed one in the sidebar too, by what the right panel goes by", () => {
+  const shared = {}, bounce = { id: "2", kind: "attempt_bounce", role: "system", gate: "check", ts: "2026-01-02", evidence: { exit: 1 } }, sent = { id: "1", kind: "dispatch", ts: "2026-01-01" };
+  const share = (events) => shareDesk({ leads: {}, gates: {}, events, threads: [{ thread: "A", title: "bad", terminal: "w1", status: "OPEN", updated: "2", terminal_status: "done" }] }, (k) => shared[k], (k, v) => { shared[k] = v; }, 1);
+  share(new Map([["A", { events: [sent, bounce] }]])); assert.equal(shared[KEY_WORK].w1.failed, true);
+  fake.terminals.push(term("w1", "C:/work/app", { parent: "sh", status: "done" })); fake.shared[KEY_WORK] = shared[KEY_WORK];
+  const marks = (el, out = []) => { if (el?._a?.path) out.push(el._a.path); (el?.kids ?? []).forEach((k) => marks(k, out)); return out; };
+  const row = byId(new SideView(fakeCx()).render(fakeCx()), "side-agent-w1"); assert.ok(marks(row).some((p) => /close\.svg/.test(p))); assert.ok(!marks(row).some((p) => /check\.svg/.test(p)));
+  share(new Map([["A", { events: [sent, bounce, { ...sent, id: "3", ts: "2026-01-03" }] }]])); assert.ok(!shared[KEY_WORK].w1.failed, "sent out again");
+});

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageMod } from "./stage-mod.mjs";
-import { fake, reset } from "./loomr/stub/herdr.mjs";
+import { fake, log, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
 
@@ -180,5 +180,20 @@ test("words are said to be handed over only when a dispatch took them", async ()
     await r.cx.settle();
     assert.match(textOf(r.at("said-NEW")), /not handed to a worker yet.*text a/s); assert.doesNotMatch(textOf(r.at("said-NEW")), /exactly/);
     assert.match(textOf(r.at("said-MIX")), /exactly.*text b.*not handed to a worker yet.*text c/s);
+  } finally { await r.done(); }
+});
+
+test("Escape closes the panel that slid out, not one that is docked, and never while a limit, a card's step or a reply is open", async () => {
+  const r = await rig({ threads: [thread("A"), thread("Q", { status: "BLOCKED: x", blocked_kind: "awaiting_approval", blocked_at: "1", blocked_event_id: "q" })] });
+  const esc = () => { r.draw()._h.on_key_down?.({ key: "escape" }, r.cx); }, asked = () => { fake.shared["loomr.panel.escape"] = (fake.shared["loomr.panel.escape"] ?? 0) + 1; r.panel.render(r.cx); r.cx.timers.splice(0).filter((x) => x.once).forEach((x) => x.f(r.cx)); while (r.cx.next.length) r.cx.next.shift()(r.cx); };
+  const shut = () => log.closed?.length ?? 0;
+  try {
+    esc(); assert.equal(shut(), 0);
+    fake.props = { floating: true, overlay: "o9" }; fake.shared["loomr.panel.peek"] = "o9"; r.draw();
+    r.panel.toggleScope(r.cx); await r.click("limit-new"); esc(); asked(); assert.equal(shut(), 0);
+    await r.click("limit-cancel"); r.panel.steps.set("Q", { at: "1", step: "approve", since: 0 }); esc(); assert.equal(shut(), 0); r.panel.steps.clear();
+    r.panel.input("Q").set_value("half"); esc(); assert.equal(shut(), 0); r.panel.input("Q").set_value("");
+    esc(); assert.deepEqual([log.closed, fake.shared["loomr.panel.peek"]], [["o9"], null]); assert.ok(fake.shared["loomr.switch.asked"] > 0);
+    fake.shared["loomr.panel.peek"] = "o9"; asked(); assert.equal(shut(), 2); assert.deepEqual(r.sent, []);
   } finally { await r.done(); }
 });

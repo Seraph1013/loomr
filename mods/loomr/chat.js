@@ -8,7 +8,7 @@ import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
 import { held } from "./core/hold.js";
 import { samePath } from "./core/path.js";
-import { currentAgent, activeSpace, activeTab, tabTerminal, machineOf, icon, shownScreen, viewOnScreen, KEY_ASKED, KEY_FIND, KEY_TERM, screensSplit, typingIn, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
+import { currentAgent, activeSpace, activeTab, tabTerminal, machineOf, icon, shownScreen, viewOnScreen, KEY_ASKED, KEY_FIND, KEY_TERM, screensSplit, typingIn, windowUp, watchEdge, endPeek, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -32,7 +32,7 @@ import { visibleRows, isFoldId, foldLabel, shownIndexOf, rowQuote } from "./core
 import { sideHidden, sideButton, KEY_QUOTE } from "./loomr.js";
 import { pureOn } from "./leads.js";
 import { KEY_FILL, round, extras, listed, menuItems, errorNote, panelButton, labelOf, iconOf, iconPath } from "./buttons.js";
-import { fit, panelAway } from "./fit.js";
+import { fit, panelAway, escapePanel } from "./fit.js";
 import { custom } from "./custom.js";
 import { gateAt, startAt, onWindows, isMarked, KEY_GUARDED } from "./desk.js";
 import { gateCard, failCard, engineName } from "./gatecard.js";
@@ -1030,7 +1030,10 @@ export class ChatView {
     const asked = at !== this.askedAt && Date.now() - at <= KEYS_MS, moved = Boolean(here && this.hereWas) && here !== this.hereWas && !screensSplit(), held = this.held;
     this.askedAt = at; this.hereWas = here ?? this.hereWas; this.held = shared(KEY_TERM) ? (moved ? held : typingIn()) : null;
     if (!asked && (!moved || this.held)) return;
-    cx.timer?.after?.(KEYS_SETTLE_MS, () => { if (this.address && shownScreen() === "chat" && viewOnScreen("chat") !== false && !this.findBar.on && !this.cards.byAgent.get(this.address)?.card) this.composer.input.focus?.(); });
+    this.giveKeys(cx);
+  }
+  giveKeys(cx) {
+    cx.timer?.after?.(KEYS_SETTLE_MS, () => { if ((this.address || this.standsFor) && shownScreen() === "chat" && viewOnScreen("chat") !== false && !this.findBar.on && !this.cards.byAgent.get(this.address)?.card) this.composer.input.focus?.(); });
   }
   follows(cx, drawing = false) {
     this.takeKeys(cx);
@@ -1061,6 +1064,8 @@ export class ChatView {
     if (rhythm.line !== custom().style.line) { rhythm.line = custom().style.line; this.real = new WeakMap(); this.heights = new WeakMap(); this.boxes = new WeakMap(); }
     const f = this.feed();
     const tab = activeTab(), at = this.address ?? tabTerminal(tab), gate = gateAt(at), started = startAt(at);
+    const stands = !f && at && !gate && started && !started.failed ? at : null;
+    if (stands !== this.standsFor) { this.standsFor = stands; if (stands) this.giveKeys(cx); }
     let main;
     if (started?.failed) main = this.middle(failCard(t, started, tab));
     else if (gate && !f?.rows.length) main = this.middle(gateCard(t, gate, at));
@@ -1083,7 +1088,7 @@ export class ChatView {
     return watchEdge(v_flex().id("root").relative().size_full().min_w(0).bg(t.background))
       .on_size_change((size, cx) => { if (this.sized(size)) { if (this.owed) this.prepare(cx); cx.notify(); } })
       .on_drop((e, cx) => this.composer.addFiles(e?.paths, cx))
-      .on_key_down((e, cx) => { const go = spaceKey(e), shut = e?.key === "escape" && shared(KEY_TERM) && !typingIn(); if (go || shut) { cx.stop_propagation?.(); if (go) run(go); else openTerminal(null); } })
+      .on_key_down((e, cx) => { const go = spaceKey(e), shut = e?.key === "escape" && shared(KEY_TERM) && !typingIn(); if (go || shut) { cx.stop_propagation?.(); if (go) run(go); else openTerminal(null); } else if (e?.key === "escape" && (endPeek() || escapePanel())) cx.stop_propagation?.(); })
       .when(Boolean(top), (el) => el.child(top))
       .when(Boolean(note), (el) => el.child(div().w_full().px(SPACE.s4).py(SPACE.s2).flex_none().child(note)))
       .when(this.findBar.on && !this.findBar.floating(), (el) => el.child(this.findBar.view(t, stop)))
@@ -1098,6 +1103,7 @@ export class ChatView {
         if (card) el.child(this.appear.wrap(h_flex().w_full().px(SPACE.s4).pt(SPACE.s2).justify_center().on_mouse_down("left", stop).child(card), "chat-card-in", `${this.address}:${this.cards.key?.(this.address) ?? ""}`, cx, 10));
         return el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).on_size_change((size, cx) => { noteInputHeight(size); if (this.follow) { this.toNewest(); cx?.notify?.(); } }).child(this.composer.render(currentAgent(), t)));
       })
+      .when(Boolean(stands), (el) => el.child(div().id("composer-size").w_full().on_mouse_down("left", stop).child(this.composer.render({ address: stands }, t))))
       .when(Boolean(this.findBar.floating()), (el) => el.child(this.findBar.view(t, stop)))
       .when(sideHidden(), (el) => el.child(sideButton(t)));
   }

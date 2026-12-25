@@ -1,18 +1,12 @@
 import { layout, run, shared, setShared, openOverlay, closeOverlay } from "herdr";
-import { barTop, sidebarShown, viewOnScreen, windowUp, KEY_WIN_H } from "./state.js";
+import { barTop, findNode, sidebarShown, viewOnScreen, windowUp, CHAT_BARE, KEY_WIN_H } from "./state.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { custom } from "./custom.js";
 
-export const KEY_FIT = "loomr.fit", KEY_PANEL_PEEK = "loomr.panel.peek";
-export const CHAT_MIN = 440, CHAT_BARE = 380, PEEK = 360, GAP = 8, SLACK = 20, CHAT_LOW = 300;
+export const KEY_FIT = "loomr.fit", KEY_PANEL_PEEK = "loomr.panel.peek", KEY_PANEL_ESC = "loomr.panel.escape";
+export const CHAT_MIN = 440, PEEK = 360, GAP = 8, SLACK = 20, CHAT_LOW = 300;
 
-function find(node, id, above = null) {
-  if (!node || typeof node !== "object") return null;
-  if (node.id === id) return { node, above };
-  for (const c of node.children ?? []) { const f = find(c, id, node); if (f) return f; }
-  return null;
-}
-export const nodeOf = (id) => find(layout(), id);
+export const nodeOf = (id) => findNode(layout(), id);
 export const panelShown = () => { const f = nodeOf("panel"); return Boolean(f) && f.node.hidden !== true; };
 export const panelAway = () => Boolean(nodeOf("panel")) && !panelShown();
 const px = (id, d) => nodeOf(id)?.node.size?.px ?? d;
@@ -41,6 +35,11 @@ export function closePanelPeek() {
   const id = shared(KEY_PANEL_PEEK);
   if (!id) return false;
   setShared(KEY_PANEL_PEEK, null); closeOverlay(id);
+  return true;
+}
+export function escapePanel() {
+  if (!shared(KEY_PANEL_PEEK)) return false;
+  setShared(KEY_PANEL_ESC, Date.now());
   return true;
 }
 export function togglePanel() {

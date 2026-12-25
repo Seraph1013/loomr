@@ -18,6 +18,7 @@ export function gateAt(address) {
 
 export const KEY_STARTS = "loomr.lead.starts";
 export const starts = () => { const l = shared(KEY_STARTS); return Array.isArray(l) ? l : []; };
-export const startAt = (address) => { const id = bare(address); return id ? starts().find((s) => s.address === id) ?? null : null; };
+const NAMED_MS = 20_000;
+export const startAt = (address) => { const id = bare(address); return id ? starts().find((s) => s.address === id) ?? starts().find((s) => !s.address && !s.failed && Date.now() - s.at < NAMED_MS && !s.known?.includes(id)) ?? null : null; };
 export const loomrBin = (home) => LOOMR ?? `${home}/.local/bin/loomr${onWindows() ? ".exe" : ""}`;
 export const loomrName = (home) => (onWindows() ? loomrBin(home) : "loomr");

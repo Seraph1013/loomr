@@ -2,7 +2,6 @@ import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, 
 import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
 import { keyHint, tr } from "./core/i18n.js";
-import { DIALOG } from "./core/design.js";
 import { gateAt, startAt, isMarked } from "./desk.js";
 
 export const KEY_AGENT = "loomr.agent";
@@ -37,7 +36,7 @@ export function viewOnScreen(view) {
   return holds(root, view) ? onPath(root, view) : null;
 }
 export const elsewhere = (address, onScreen) => (currentAgent()?.address ?? null) !== address || Boolean(onScreen && onScreen() !== address);
-export const sayElsewhere = () => { notify({ title: tr("Not sent"), body: tr("The screen has not changed to this conversation yet. Send again once it shows; what you wrote is kept."), level: "warning", timeout: 6000 }); return null; };
+export const sayElsewhere = (address = null) => { notify({ title: tr("Not sent"), body: address && !currentAgent() && startAt(address) ? tr("The agent is still starting. Send again once it is up; what you wrote is kept.") : tr("The screen has not changed to this conversation yet. Send again once it shows; what you wrote is kept."), level: "warning", timeout: 6000 }); return null; };
 export const windowUp = () => window()?.visible !== false;
 export const appZoom = () => { const z = Number(settings?.()?.zoom); return z > 0 ? z : 1; };
 
@@ -52,9 +51,20 @@ export const terminalHint = () => (windows() ? `${hint("ctrl+`")} / ${hint("ctrl
 
 export const KEY_SIDEBAR = "loomr.sidebar";
 export const sidebarShown = () => viewOnScreen("side") ?? shared(KEY_SIDEBAR) === true;
+export const CHAT_BARE = 380;
+export function findNode(node, id, above = null) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return { node, above };
+  for (const c of node.children ?? []) { const f = findNode(c, id, node); if (f) return f; }
+  return null;
+}
+function sideFits() {
+  const chat = shared(KEY_WIN_W), panel = findNode(layout(), "panel"), beside = panel && panel.node.hidden !== true && panel.above?.type !== "column" ? panel.node.size?.px ?? 380 : 0;
+  return !(chat > 0) || viewOnScreen("chat") === false || chat + beside - (findNode(layout(), "sidebar")?.node.size?.px ?? 250) >= CHAT_BARE;
+}
 export function toggleSidebar() {
-  const show = !sidebarShown();
-  endPeek();
+  const show = !sidebarShown(), had = endPeek();
+  if (show && !sideFits()) { if (!had) openPeek(true); return; }
   setShared(KEY_SIDEBAR, show);
   run(show ? "layout.show" : "layout.hide", { id: "sidebar" });
 }
@@ -76,15 +86,19 @@ export function noteWindowHeight(size, above = 0) {
 
 export function peekAtEdge(e) {
   if (sidebarShown() || shared(KEY_PEEK) || (e?.position?.x ?? 99) > EDGE_PX) return;
-  const id = openOverlay({ mod: "loomr", props: { view: "side", peek: true }, kind: "window", frame: "none",
+  openPeek();
+}
+function openPeek(stay = false) {
+  const id = openOverlay({ mod: "loomr", props: { view: "side", peek: true, ...(stay ? { stay } : {}) }, kind: "window", frame: "none",
     at: { x: PEEK_GAP, y: PEEK_GAP + barTop() }, width: PEEK_W, height: (shared(KEY_WIN_H) ?? 800) - PEEK_GAP * 2 });
   setShared(KEY_PEEK, id);
 }
 export function endPeek() {
   const id = shared(KEY_PEEK);
-  if (!id) return;
+  if (!id) return false;
   setShared(KEY_PEEK, null);
   closeOverlay(id);
+  return true;
 }
 export function peekClosed(id) {
   if (shared(KEY_PEEK) === id) setShared(KEY_PEEK, null);
@@ -144,7 +158,7 @@ export function takePick() { const was = picked; picked = null; return was; }
 export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
 export const KEY_ASKED = "loomr.switch.asked";
-const asked = () => setShared(KEY_ASKED, Date.now());
+export const asked = () => setShared(KEY_ASKED, Date.now());
 export function typingIn() {
   const f = focused();
   return f?.terminal && (shownScreen() === "tab" || f.pane === null) ? f.terminal : null;

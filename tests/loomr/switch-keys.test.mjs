@@ -4,7 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { ChatView } from "../../mods/loomr/chat.js";
-import { showAgent, showSettings, KEY_ASKED, KEY_SCREEN, KEY_SETTINGS, KEY_TERM } from "../../mods/loomr/state.js";
+import { screenFor, showAgent, showSettings, KEY_ASKED, KEY_SCREEN, KEY_SETTINGS, KEY_TERM } from "../../mods/loomr/state.js";
 import { byId } from "./stub/ui.mjs";
 import { openMenu, MenuView } from "../../mods/loomr/menu.js";
 import { SettingsView } from "../../mods/loomr/settings.js";
@@ -100,4 +100,23 @@ test("a shortcut out of a workspace that is only a terminal: the chat was off sc
   fake.agents.pop(); syncScreen(owner);
   fake.spaces = [space("sp1", { tabs: [tab("a")] }), space("sp2", { active: false })]; syncScreen(owner);
   assert.equal(fake.shared[KEY_SCREEN], "chat"); assert.ok(fake.shared[KEY_ASKED] > 0);
+});
+
+test("a Lead that is starting has its reply box and the keys at once; what is typed stays when the agent comes up, and nothing is sent before", async () => {
+  const { cx, v, later, count } = await view(), tab = { id: "n1", index: 1, name: "1", active: true, panes: 1, settled: false };
+  fake.agents = []; fake.spaces = [space("sp1", { tabs: [tab] })]; fake.panes = [{ tab: "n1", terminal: "t5" }]; fake.terminals = [{ address: "t5", state: "live" }];
+  fake.shared["loomr.lead.starts"] = [{ id: "s", at: Date.now(), agent: "pi", folder: "/w/app", known: ["t1"], address: null, up: false, failed: null }];
+  assert.equal(screenFor(tab), "chat", "before its terminal has a name");
+  assert.ok(byId(v.render(cx), "composer")); later(); assert.ok(count() > 0);
+  v.composer.input.set_value("early"); v.composer.typed = ["", "early"]; await v.composer.submit(cx);
+  assert.equal(v.composer.input.value(), "early"); assert.match(log.notify.at(-1).body, /starting/);
+  fake.agents = [agent("t5", "idle", { tab: "n1" })]; v.render(cx);
+  assert.equal(v.composer.input.value(), "early"); assert.equal(v.composer.address, "t5");
+  fake.agents = []; fake.shared["loomr.lead.starts"][0].failed = { code: 1, said: "" }; assert.equal(byId(v.render(cx), "composer"), null);
+});
+
+test("Escape in the chat asks the panel that slid out to close", async () => {
+  const { cx, v } = await view(); fake.shared["loomr.panel.peek"] = "o3";
+  v.render(cx)._h.on_key_down({ key: "escape" }, { ...cx, stop_propagation() {} });
+  assert.ok(fake.shared["loomr.panel.escape"] > 0); assert.equal(log.closed?.length ?? 0, 0);
 });
