@@ -59,7 +59,7 @@ export function untilOf(raw, now) {
   return zone ? `${y}-${mo}-${d}T${h}:${mi}:${sec}${zone}` : localIso(at);
 }
 
-const newThread = (now) => "t" + newEventId(now).slice(1, 11);
+function newThread(feed, now) { for (let at = now; ; at++) { const id = "t" + newEventId(at).slice(1, 11); if (!feed.thread(id)) return id; } }
 const heldIn = (feed, root, now) => { const at = limitsAt(feed.limitEvents(), root, now); return { ...at, held: [...at.active, ...at.asked] }; };
 const inForce = (feed, id, now) => { const l = foldLimits(feed.limitEvents()).find((x) => x.id === id) ?? usage("no such limit: " + id + ". loomr limit lists them"); return l.state === "in_force" && !over(l, now) ? l : usage("limit " + id + " is not in force: " + (l.state === "in_force" ? "it ran out " + sayUntil(l.until) : l.state === "asked" ? "it still waits for the user" : l.state)); };
 function fits(feed, repo, said, now) {
@@ -69,8 +69,10 @@ function fits(feed, repo, said, now) {
 const event = (feed, who, now, fields) => makeEvent({ author: who.author, terminal: who.terminal, ...externalize(feed, { body: null, ...fields }) }, now);
 
 export function proposeLimit({ file, caller, repo, name, raw = null, until = null, drop = null, now }) {
-  const thread = newThread(now), said = limitText(raw);
+  const said = limitText(raw);
+  let thread;
   appendEvents(file, (feed) => {
+    thread = newThread(feed, now);
     let limit, card;
     if (drop) {
       const l = inForce(feed, drop, now);
@@ -88,8 +90,10 @@ export async function onlyPerson(person) { const why = await person(); if (why) 
 const DONE = "loomr: the limit is settled, so its question is closed; the limit itself lives on in loomr limit";
 export const closeAsk = (thread, repo) => ({ kind: "withdraw", role: "system", thread, repo, body: DONE });
 export function addLimit({ file, caller, repo, name, raw, until, now }) {
-  const thread = newThread(now), said = limitText(raw);
+  const said = limitText(raw);
+  let thread;
   appendEvents(file, (feed) => {
+    thread = newThread(feed, now);
     fits(feed, repo, said, now);
     return [event(feed, caller, now, { kind: "intent", role: "human", thread, repo: name, title: askToAdd({ text: said, until }, repo.dir).title }),
       event(feed, caller, now, { kind: "decision", role: "human", thread, repo: name, body: said, limit: { op: "add", root: repo.root, text: said, ...(until ? { until } : {}) } }), event(feed, caller, now, closeAsk(thread, name))];

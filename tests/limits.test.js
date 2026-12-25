@@ -116,6 +116,14 @@ test("length, number, total, time and hidden characters are refused with the rea
   expect((await s.cli(["limit", "propose", "one more"])).err).toMatch(/already has 10 limits/);
 });
 
+test("limits made in the same millisecond never share an id, so none is swallowed", async () => {
+  const r = rig(), real = crypto.getRandomValues;
+  let n = 0;
+  crypto.getRandomValues = (a) => { a.fill(7); a[a.length - 1] = n++; return a; };
+  try { for (const t of ["a", "b", "c"]) await r.ok(["limit", t === "b" ? "propose" : "add", t]); } finally { crypto.getRandomValues = real; }
+  expect([r.active(), limitsFor(r.file, r.repo, NOW).asked.map((l) => l.text)]).toEqual([["a", "c"], ["b"]]);
+});
+
 test("the longest card is kept whole in its event, so the Inbox shows all of it", async () => {
   const r = rig(), deep = newRepo(join(r.dir, "很长的目录名".repeat(8), "app")), text = "字".repeat(LIMIT_CHARS), t = r.id(await r.ok(["limit", "propose", text, "--dir", deep, "--until", "2026-12-31"])), e = readEvents(r.file).find((x) => x.thread === t && x.kind === "blocked");
   expect(e.body_ref).toBe(null);
