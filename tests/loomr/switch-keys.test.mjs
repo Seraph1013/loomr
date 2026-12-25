@@ -11,6 +11,7 @@ import { SettingsView } from "../../mods/loomr/settings.js";
 import { openTerminal } from "../../mods/loomr/terminal.js";
 import { forgetScreen, syncScreen } from "../../mods/loomr/top.js";
 import { toggleResources } from "../../mods/loomr/resources.js";
+import { startLead } from "../../mods/loomr/starts.js";
 
 beforeEach(() => { reset(); fake.spaces = [space("sp1")]; fake.agents = [agent("t1", "idle"), agent("t2", "idle")]; });
 async function view() {
@@ -119,4 +120,9 @@ test("Escape in the chat asks the panel that slid out to close", async () => {
   const { cx, v } = await view(); fake.shared["loomr.panel.peek"] = "o3";
   v.render(cx)._h.on_key_down({ key: "escape" }, { ...cx, stop_propagation() {} });
   assert.ok(fake.shared["loomr.panel.escape"] > 0); assert.equal(log.closed?.length ?? 0, 0);
+});
+
+test("starting a Lead turns to the chat at once: the bare terminal it starts in would swallow what is typed", () => {
+  fake.shared[KEY_SCREEN] = "tab"; startLead({ folder: "/w/app", agent: "pi" });
+  assert.deepEqual(log.run.at(-1), ["layout.select", { stack: "screen", child: "chat" }]); assert.ok(fake.shared[KEY_ASKED] > 0);
 });

@@ -3,7 +3,7 @@ import { bare } from "./core/herd.js";
 import { sameFolder } from "./core/gate.js";
 import { tr } from "./core/i18n.js";
 import { KEY_STARTS, isMarked, loomrBin, starts } from "./desk.js";
-import { asked } from "./state.js";
+import { asked, showScreen } from "./state.js";
 
 const FIND_MS = 20_000, CHECK_MS = 15_000, MARK_MS = 25_000, GONE_MS = 2500, KEEP_MS = 12 * 3600_000, SAID_LINES = 14;
 const put = (list) => setShared(KEY_STARTS, list);
@@ -18,6 +18,7 @@ export function startLead({ folder, agent, model = "", name = "", space = null }
   asked();
   if (here) { run("space.select", { id: here.id }); run("tab.new", { space: here.id, folder, argv }); }
   else run("space.new", { folder, name: folder.split(/[\\/]/).filter(Boolean).pop() ?? folder, argv });
+  showScreen("chat");
 }
 
 const slashed = (v) => String(v).replaceAll("\\", "/").toLowerCase();
