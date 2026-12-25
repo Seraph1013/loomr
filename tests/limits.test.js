@@ -158,7 +158,7 @@ test("view hands the window the limits in force and which open question is about
   expect(await view()).toEqual([undefined, undefined]);
   const a = r.id(await r.ok(["limit", "add", "alpha", "--until", "2d"])), b = r.id(await r.ok(["limit", "propose", "beta"])), c = r.id(await r.ok(["limit", "propose", "--drop", a]));
   const [limits, asks] = await view();
-  expect(limits).toEqual([{ id: a, repo: "app", root: repoAt(r.repo).root, text: "alpha", until: expect.stringContaining("2026-12-26T") }]);
+  expect(limits).toEqual([{ id: a, repo: "app", root: repoAt(r.repo).root, dir: repoAt(r.repo).dir, text: "alpha", until: expect.stringContaining("2026-12-26T") }]);
   expect(asks).toEqual({ [b]: { op: "add" }, [c]: { op: "drop", of: a } });
   await r.say(c, "\u6279\u51c6", true); await r.say(b, "\u4e0d\u52a0");
   expect(await view()).toEqual([undefined, undefined]);

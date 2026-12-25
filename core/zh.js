@@ -346,7 +346,6 @@ export const ZH = Object.freeze({
   "Not changed: {0}": "没有改动：{0}",
   "Limit dropped": "约束已撤销",
   "Limit in force": "约束已生效",
-  "Open this project's folder in the sidebar first": "先在侧栏打开这个项目的文件夹",
   "Once confirmed, this limit takes effect right away: for the Lead and for every new worker.": "确认后这条约束马上生效，会带给 Lead 和之后的每个 worker。",
   "Once confirmed, this limit ends right away: the Lead and new workers no longer get it.": "确认后这条约束马上失效，不再带给 Lead 和新的 worker。",
   "Ends after {0}": "{0}后到期",
@@ -364,4 +363,8 @@ export const ZH = Object.freeze({
   "Your words, handed to the worker exactly as you wrote them": "你的原话，已逐字交给 worker",
   "Your words could not be read. They are still in the ledger.": "原话没读出来，它仍在账本里。",
   "Show all of it": "显示全部",
+  "Your words, not handed to a worker yet": "你的原话，还没有交给 worker",
+  "Add a temporary limit to {0}": "给 {0} 加一条临时约束",
+  "Open this project's workspace in the sidebar first": "先在侧栏切到这个项目的工作区",
+  "You went to another project, so the limit you were writing for {0} was not added.": "你换了项目，给 {0} 写到一半的约束没有加上。",
 });

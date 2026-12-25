@@ -19,18 +19,19 @@ function commonOf(dir) {
   }
   return null;
 }
+const homeOf = (common) => (basename(common) === ".git" ? dirname(common) : common);
 const originOf = (common) => { const c = text(join(common, "config")) ?? ""; return /^\s*clone\s*=\s*true\s*$/m.test(/^\[loomr\]([^[]*)/m.exec(c)?.[1] ?? "") ? /^\s*url\s*=\s*"?(.+?)"?\s*$/m.exec(c)?.[1]?.replace(/\\\\/g, "\\") ?? null : null; };
 export function repoAt(dir) {
   const at = typeof dir === "string" && dir ? real(resolve(native(dir))) : null, found = at && commonOf(at), common = found && real(found);
   if (!common) return null;
   const from = originOf(common), main = from && real(resolve(native(from)));
   if (main && main !== at) { const up = repoAt(main); if (up) return up; }
-  const home = basename(common) === ".git" ? dirname(common) : common;
+  const home = homeOf(common);
   return { root: pathKey(common), dir: home, name: basename(home).replace(/\.git$/, "") };
 }
 
 export function deskLimits(feed, threads, now) {
-  const all = foldLimits(feed.limitEvents()), limits = all.filter((l) => l.state === "in_force" && !over(l, now)).map(({ id, repo, root, text, until }) => ({ id, repo, root, text, until }));
+  const all = foldLimits(feed.limitEvents()), limits = all.filter((l) => l.state === "in_force" && !over(l, now)).map(({ id, repo, root, text, until }) => ({ id, repo, root, dir: homeOf(real(root) ?? root), text, until }));
   const asks = all.length ? threads.map((t) => [t.thread, t.blocked_event_id && feed.event(t.blocked_event_id)?.limit]).filter(([, l]) => l).map(([id, l]) => [id, { op: l.op, ...(l.of ? { of: l.of } : {}) }]) : [];
   return { ...(limits.length ? { limits } : {}), ...(asks.length ? { limit_asks: Object.fromEntries(asks) } : {}) };
 }

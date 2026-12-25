@@ -189,6 +189,7 @@ export default class Spec01Panel extends View {
     }
     if (this.receipt && !liveReceipt(this.receipt, now)) { this.receipt = null; cx.notify(); }
     if (this.outliner.follow(cx)) cx.notify();
+    this.limiter.look(cx);
     if (this.tab === "outline" && this.outliner.stale(now) && window()?.visible !== false) this.outliner.refresh(cx);
     const states = winHost() ? agentStates() : null, moved = states !== this.states;
     this.states = states;
@@ -203,7 +204,7 @@ export default class Spec01Panel extends View {
     cx.spawn(async (cx) => {
       try { const { threads, events, limits = [], limitAsks = {}, ...desk } = await loadFeed((a) => this.feed(a), this.events, [...this.expanded], { desk: winHost() }); passOn({ ...desk, threads }); this.desk = desk; this.limits = limits; this.limitAsks = limitAsks; this.threads = threads; this.events = events; this.dataRev++; this.error = null; this.syncInputs(); this.said.sync(cx); const at = threads.map((t) => t.updated + t.events).join(); this.moved = at !== this.readTo; this.readTo = at; }
       catch (err) { this.error = String(err?.message ?? err); }
-      this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); cx.notify();
+      this.loaded = true; if (this.loading === mine) this.loading = 0; this.lastLoad = Date.now(); this.limiter.look(cx); cx.notify();
     });
   }
 
@@ -255,7 +256,7 @@ export default class Spec01Panel extends View {
     });
   }
   pickScope(repo, cx) { this.repo = repo; this.scopeOpen = false; this.outliner.follow(cx); cx.notify(); }
-  toggleScope(cx) { this.scopeOpen = !this.scopeOpen; cx.notify(); }
+  toggleScope(cx) { this.scopeOpen = !this.scopeOpen; this.limiter.look(cx); cx.notify(); }
   send(id, cx) { const i = this.inputs.get(id); return this.answer(id, i?.value() ?? "", cx, i); }
 
   answer(id, text, cx, input = null, approve = false) {
@@ -603,6 +604,7 @@ export default class Spec01Panel extends View {
     if (custom().tab !== this.firstTab) { if (this.firstTab !== undefined) this.tab = custom().tab; this.firstTab = custom().tab; }
     const t = look(), now = Date.now(), space = spaces().find((s) => s.active), key = space ? space.id ?? space.name : "";
     if (this.loaded && !this.error && key !== this.spaceKey) { this.spaceKey = key; this.repo = defaultScope(space, this.threads); this.scopeOpen = false; }
+    this.limiter.sync();
     if (this.tab !== "stream") { this.streamLimit = 25; this.showDormant = false; this.confirmWithdraw = null; }
     const vkey = `${this.dataRev}|${this.snoozeRev}|${this.repo}|${key}`;
     if (this.viewCache?.key !== vkey) {

@@ -45,6 +45,9 @@ export class SaidBlock {
     const c = look(), hint = saidHint(events), it = this.kept.get(t.thread), small = (text) => D.small(div().w_full().whitespace_normal().px(SPACE.s2), c).child(text), box = v_flex().id("said-" + t.thread).w_full().gap(SPACE.s1);
     if (hint) return box.child(small(tr(hint)));
     if (!shasOf(events).length) return null;
-    return box.child(small(tr("Your words, handed to the worker exactly as you wrote them"))).children(it?.list ? it.list.map((w, i) => this.block(t.thread, i, w.text)) : [small(it?.failed ? tr("Your words could not be read. They are still in the ledger.") : tr("Loading…"))]);
+    if (!it?.list) return box.child(small(it?.failed ? tr("Your words could not be read. They are still in the ledger.") : tr("Loading…")));
+    const sent = events.findLastIndex((e) => e.kind === "dispatch"), went = (w) => events.findIndex((e) => e.id === w.event) <= sent;
+    const part = (label, on) => { const some = it.list.map((w, i) => [w, i]).filter(([w]) => went(w) === on); return some.length ? [small(tr(label)), ...some.map(([w, i]) => this.block(t.thread, i, w.text))] : []; };
+    return box.children([...part("Your words, handed to the worker exactly as you wrote them", true), ...part("Your words, not handed to a worker yet", false)]);
   }
 }
