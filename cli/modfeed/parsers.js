@@ -2173,7 +2173,31 @@ function isPathChar(c) {
   return !(/\s/.test(c) || /[\x00-\x1f\x7f]/.test(c) || "`<>\"'|()[]{}*,;".includes(c) || CJK_PUNCT.includes(c));
 }
 
-export function detectTargets(text, { relative = false } = {}) {
+const QUOTES = { '"': '"', "'": "'", "\u201c": "\u201d", "\u2018": "\u2019", "\u300c": "\u300d", "\u300e": "\u300f" };
+const DOC_AT = new RegExp(`\\.(?:${DOC_EXT.join("|")})(?![A-Za-z0-9_/\\\\-])`, "gi"), SPACED_MAX = 300, SPACED_TRIES = 6;
+
+const RUNS = /\.(?:exe|com|cmd|bat|ps1|sh|py|m?js|ts)\s/i;
+const wholeDoc = (p) => /^(?:[A-Za-z]:[\\/]|~\/|\/(?!\/))/.test(p) && !/[\n<>"|?*`]|[A-Za-z]:[\\/]/.test(p.slice(2)) && !RUNS.test(p) && docEndIndex(p) === p.length;
+
+function quotedDoc(src, i) {
+  const shut = QUOTES[src[i]];
+  if (!shut || !startsHere(src, i)) return null;
+  const end = src.indexOf(shut, i + 1), inner = end < 0 ? "" : src.slice(i + 1, end);
+  return wholeDoc(inner) ? inner : null;
+}
+
+function spacedDoc(src, i, exists) {
+  const line = src.slice(i, i + SPACED_MAX), stop = line.slice(3).search(/[\n<>"|?*`]|(?<![A-Za-z])[A-Za-z]:[\\/]/), room = stop < 0 ? line : line.slice(0, stop + 3);
+  if (!/[ \t]/.test(room)) return null;
+  for (const m of [...room.matchAll(DOC_AT)].slice(0, SPACED_TRIES)) {
+    const path = room.slice(0, m.index + m[0].length);
+    if (!/(?:[^.\\/][.]|[ ])[\\/]/.test(path) && exists(path)) return path;
+  }
+  return null;
+}
+const isFileHere = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+
+export function detectTargets(text, { relative = false, exists = null } = {}) {
   const src = String(text ?? "");
   const taken = new Uint8Array(src.length);
   const hits = [];
@@ -2237,7 +2261,7 @@ export function detectTargets(text, { relative = false } = {}) {
     const lead = inner.length - inner.trimStart().length;
     const tok = inner.trim();
     if (tok) {
-      const w = wholeRel(tok, relative);
+      const w = wholeRel(tok, relative) ?? (wholeDoc(tok) && (/\s[^\\/]*$/.test(tok) ? Boolean(exists?.(tok)) : true) ? { kind: "doc", target: tok } : null);
       if (w && inner.trim() === tok) hits.push({ start: innerStart + lead, end: innerStart + lead + tok.length, kind: w.kind, target: w.target });
     }
     markRange(taken, i, found + n, true);
@@ -2281,6 +2305,13 @@ export function detectTargets(text, { relative = false } = {}) {
     markRange(taken, s, e, true);
   }
   for (let i = 0; i < src.length; i++) {
+    const path = taken[i] ? null : quotedDoc(src, i);
+    if (!path || taken.slice(i + 1, i + 1 + path.length).some((x) => x)) continue;
+    hits.push({ start: i + 1, end: i + 1 + path.length, kind: "doc", target: path });
+    markRange(taken, i, i + path.length + 2, true);
+    i += path.length + 1;
+  }
+  for (let i = 0; i < src.length; i++) {
     if (taken[i]) continue;
     const two = src.slice(i, i + 2);
     const begins = (src[i] === "/" && src[i + 1] !== "/" && !/\s/.test(src[i + 1] || "")) || two === "~/" || /^[A-Za-z]:[\\/]/.test(src.slice(i, i + 3));
@@ -2315,6 +2346,13 @@ export function detectTargets(text, { relative = false } = {}) {
         i = end - 1;
         continue;
       }
+    }
+    const spaced = exists && /^[A-Za-z]:[\\/]/.test(tok) ? spacedDoc(src, i, exists) : null;
+    if (spaced && !taken.slice(i, i + spaced.length).some((x) => x)) {
+      hits.push({ start: i, end: i + spaced.length, kind: "doc", target: spaced });
+      markRange(taken, i, i + spaced.length, true);
+      i += spaced.length - 1;
+      continue;
     }
     i = Math.max(i, j - 1);
   }
@@ -2662,7 +2700,7 @@ export function collectResources(items, { home = null, cwd = null, kind = null, 
     if (typeof it.cwd === "string" && it.cwd) pushBase(it.cwd);
     const text = String(it.text ?? "");
     const found = [];
-    for (const f of detectTargets(text, { relative: true })) found.push({ start: f.start, kind: f.kind, target: f.target, title: null });
+    for (const f of detectTargets(text, { relative: true, exists: isFileHere })) found.push({ start: f.start, kind: f.kind, target: f.target, title: null });
     for (const c of extractCommands(text)) found.push({ start: c.start, kind: "cmd", target: c.target, title: c.title });
     found.sort((a, b) => a.start - b.start);
     for (const f of found) add(f.kind, f.target, { row: it.id, ts: it.ts ?? null, title: f.title });
