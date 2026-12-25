@@ -73,8 +73,8 @@ export function tab(el, t, on, fn) {
 }
 
 export const MENU = Object.freeze({ width: 220, pad: SPACE.s1, row: CONTROL.m, rule: 2 * SPACE.s1 + 1, round: RADIUS.l });
-export const menuItem = (el, t, { danger = false, round = innerRadius(MENU.round, MENU.pad), fn } = {}) => press(el.h(MENU.row).px(SPACE.s3 - 2).gap(SPACE.s2).items_center().rounded(round).border(2).border_color(CLEAR)
-  .text_size(TYPE.ui.size).text_color(danger ? t.blocked : t.foreground).hover((s) => s.bg(t.selected)), t, fn);
+export const menuItem = (el, t, { round = innerRadius(MENU.round, MENU.pad), fn } = {}) => press(el.h(MENU.row).px(SPACE.s3 - 2).gap(SPACE.s2).items_center().rounded(round).border(2).border_color(CLEAR)
+  .text_size(TYPE.ui.size).text_color(t.foreground).hover((s) => s.bg(t.selected)), t, fn);
 export const menuRule = (el, t) => el.h(1).mx(SPACE.s3).my(SPACE.s1).bg(t.border);
 
 export const CARD = Object.freeze({ round: RADIUS.xl, inset: SPACE.s2 });

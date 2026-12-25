@@ -112,7 +112,7 @@ export class MenuView {
     const rows = [];
     for (const [i, item] of (p.items ?? []).entries()) {
       if (item.sep) rows.push(menuRule(div(), t));
-      rows.push(menuItem(h_flex().id(`menu-${i}`), t, { danger: item.danger === true, round: inner(MENU.round, MENU.pad), fn: (cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); } })
+      rows.push(menuItem(h_flex().id(`menu-${i}`), t, { round: inner(MENU.round, MENU.pad), fn: (cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); } })
         .child(div().truncate().child(item.label)));
     }
     return v_flex().size_full().p(MENU.pad).children(rows);
