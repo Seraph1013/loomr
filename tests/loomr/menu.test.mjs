@@ -6,7 +6,7 @@ import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { tabItems, spaceItems, act, MenuView } from "../../mods/loomr/menu.js";
 import { SideView } from "../../mods/loomr/side.js";
-import { screenFor, KEY_SCREEN } from "../../mods/loomr/state.js";
+import { screenFor, KEY_MENU, KEY_SCREEN } from "../../mods/loomr/state.js";
 
 const tab = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: null, panes: 1, settled: false, ...extra });
 
@@ -46,4 +46,15 @@ test("a split tab shows its panes; one pane with an agent shows the chat", () =>
   assert.equal(screenFor(tab("tb1", 1, { panes: 2 })), "tab");
   act({ act: "panes" });
   assert.equal(fake.shared[KEY_SCREEN], "tab");
+});
+
+test("the sidebar that slides out goes back once its menu is shut and the pointer is off it", () => {
+  fake.props = { view: "side", peek: true, overlay: "peek" };
+  const cx = fakeCx(), v = new SideView(cx), at = (x, y) => v.render(cx)._h.on_window_mouse_move({ position: { x, y }, bounds: { x: 8, y: 40, width: 260, height: 700 } });
+  const later = () => { v.render(cx); while (cx.next.length) cx.next.shift()(cx); return log.closed ?? []; };
+  at(2, 300); assert.deepEqual(later(), [], "it slides out from the edge, where the pointer is not on it yet");
+  at(100, 300); assert.deepEqual(later(), []);
+  fake.shared[KEY_MENU] = "m1"; at(700, 300); assert.deepEqual(later(), [], "its menu is open: the pointer may be on that");
+  at(100, 300); fake.shared[KEY_MENU] = null; assert.deepEqual(later(), [], "still over the sidebar");
+  fake.shared[KEY_MENU] = "m1"; at(700, 300); fake.shared[KEY_MENU] = null; assert.deepEqual(later(), ["peek"]);
 });

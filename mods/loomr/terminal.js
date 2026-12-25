@@ -1,14 +1,14 @@
 import { SPACE } from "./core/design.js";
 import { agents, shared, setShared, openOverlay, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
-import { KEY_TERM } from "./state.js";
+import { KEY_TERM, keysBack } from "./state.js";
 import { agentLabel } from "./leads.js";
 
 export function agentName(a) { return a ? agentLabel(a) : ""; }
 
 export function openTerminal(a) {
   const open = shared(KEY_TERM);
-  if (open) { setShared(KEY_TERM, null); closeOverlay(open); return; }
+  if (open) { setShared(KEY_TERM, null); closeOverlay(open); keysBack(); return; }
   if (!a) return;
   const id = openOverlay({
     kind: "window", key: "flockbook-terminal", width: 0.7, height: 0.7, frame: "none",

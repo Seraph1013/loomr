@@ -6,7 +6,7 @@ import { byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { setLang } from "../../core/i18n.js";
-import { openMenu } from "../../mods/loomr/menu.js";
+import { openMenu, MenuView } from "../../mods/loomr/menu.js";
 import { showSettings } from "../../mods/loomr/state.js";
 import { openTerminal } from "../../mods/loomr/terminal.js";
 import { SettingsView } from "../../mods/loomr/settings.js";
@@ -16,12 +16,26 @@ beforeEach(() => { reset(); setLang("en"); fake.spaces = [space("sp1")]; fake.ag
 test("an overlay as large as what it shows has no shadow: Herdr cuts it at the edge, and grey squares are left beside the round corners", () => {
   openMenu([{ label: "One", act: "copy" }]); showSettings(); openTerminal(fake.agents[0]);
   assert.equal(log.overlays.length, 3);
-  for (const o of log.overlays) assert.deepEqual([o.frame, o.layout.shadow, o.layout.radius > 0, o.layout.border.width], ["none", undefined, true, 1]);
+  assert.ok(log.overlays.every((o) => o.frame === "none"));
+  const { layout } = log.overlays[2];
+  assert.deepEqual([layout.shadow, layout.radius > 0, layout.border.width], [undefined, true, 1]);
+  fake.props = log.overlays[0].props;
+  const menu = new MenuView(fakeCx()).render(fakeCx());
+  fake.props = log.overlays[1].props;
+  const settings = byId(new SettingsView(fakeCx()).render(fakeCx()), "settings-screen");
+  for (const el of [menu, settings]) assert.deepEqual([el._a.rounded > 0, el._a.border, Boolean(el._a.bg), Boolean(el._a.border_color), el._a.shadow_lg], [true, 1, true, true, undefined]);
   for (const dir of ["loomr", "spec01-panel"]) for (const f of readdirSync(new URL(`../../mods/${dir}/`, import.meta.url)).filter((f) => f.endsWith(".js"))) {
     const src = readFileSync(new URL(`../../mods/${dir}/${f}`, import.meta.url), "utf8");
     assert.doesNotMatch(src, /shadow: "/, `${dir}/${f}`);
     for (const line of src.split("\n")) if (/size_full\(\)|if \(this\.floating\)|\.when\(floating/.test(line)) assert.doesNotMatch(line, /shadow_/, `${dir}/${f}: ${line.trim().slice(0, 80)}`);
   }
+});
+
+test("Escape closes a menu and Settings: Herdr does that for an overlay of one mod, and sends the key to the terminals of a layout", () => {
+  openMenu([{ label: "One", act: "copy" }]); showSettings();
+  for (const o of log.overlays) assert.deepEqual([o.mod, o.layout], ["loomr", undefined]);
+  const panel = readFileSync(new URL("../../mods/spec01-panel/outline-tab.js", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /layout: \{/);
 });
 
 test("the terminal's own ground is square, so it stays clear of the window's round corners", () => {

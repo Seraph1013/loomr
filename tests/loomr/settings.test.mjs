@@ -156,9 +156,9 @@ test("a narrow window: the pages at the left are icons with their name in the hi
 
 const settingsDialogs = () => log.overlays.filter((o) => overlayProps(o).view === "settings");
 function assertDialog(o) {
-  assert.equal(o.layout.children[0].content.mod, "loomr");
+  assert.equal(o.mod, "loomr");
   assert.equal(o.kind, "dialog");
-  assert.deepEqual([o.frame, o.layout.radius], ["none", 16]);
+  assert.equal(o.frame, "none");
   assert.ok(!o.modal);
 }
 

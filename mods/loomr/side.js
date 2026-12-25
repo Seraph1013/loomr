@@ -8,7 +8,7 @@ import { theme } from "./paper.js";
 import { custom } from "./custom.js";
 import { KEY_SIDE_W } from "./resources.js";
 import { openMenu, spaceItems } from "./menu.js";
-import { icon, shownScreen, sideHint, showSpace, toggleSidebar, peekClosed, PEEK_W, PEEK_GAP, layoutPx } from "./state.js";
+import { icon, shownScreen, sideHint, showSpace, toggleSidebar, peekClosed, KEY_MENU, PEEK_W, PEEK_GAP, layoutPx } from "./state.js";
 import { round, press, spec, extras, iconPath, errorNote } from "./buttons.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
@@ -39,6 +39,14 @@ export class SideView {
     if (!this.floating) return;
     const id = props()?.overlay ?? this.peek;
     if (id) { closeOverlay(id); peekClosed(id); }
+  }
+
+  track({ position: p, bounds: b } = {}) {
+    if (!p || !b) return;
+    const on = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+    if (on) this.entered = true;
+    this.off = !on && (Boolean(this.entered) || p.x > b.x + b.width);
+    if (this.off && !shared(KEY_MENU)) this.leave();
   }
 
   close(_cx) { const id = props()?.overlay ?? this.peek; if (this.floating && id) peekClosed(id); }
@@ -110,7 +118,8 @@ export class SideView {
     const root = v_flex().id("side-root").size_full().px(SPACE.s2).pb(SPACE.s2).gap(0).bg(t.chrome)
       .on_hover((h) => { if (!h) this.leave(); });
     if (!this.floating) root.on_size_change((size) => { const w = layoutPx(size?.width); if (w > 0 && shared(KEY_SIDE_W) !== w) setShared(KEY_SIDE_W, w); });
-    if (this.floating) root.on_mouse_down("left", stop).rounded(RADIUS.l).border(1).border_color(t.border)
+    if (this.floating && this.off && !shared(KEY_MENU)) cx?.timer?.after?.(0, () => this.leave());
+    if (this.floating) root.on_window_mouse_move((e) => this.track(e)).on_mouse_down("left", stop).rounded(RADIUS.l).border(1).border_color(t.border)
       .relative().left(this.slid ? 0 : -PEEK_W).when(this.slid, (el) => el.spring("left", MOTION.spring));
     return root
       .child(header)

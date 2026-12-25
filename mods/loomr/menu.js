@@ -5,7 +5,7 @@ import { agents, spaces, shared, setShared } from "./snap.js";
 import { theme } from "./paper.js";
 import { press, menuItems, openNewLead } from "./buttons.js";
 import { inner, setItem, tall } from "./custom.js";
-import { pickScreen, showScreen, shownScreen, screensSplit, showAgent, openTab, showSettings, KEY_REMOVE, machineOf } from "./state.js";
+import { pickScreen, showScreen, shownScreen, screensSplit, showAgent, openTab, showSettings, keysAt, keysBack, KEY_MENU, KEY_REMOVE, KEY_SETTINGS, machineOf } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { setting } from "./config.js";
 import { openPicture } from "./sidecar.js";
@@ -17,9 +17,10 @@ export function openMenu(items, at = "pointer") {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const seps = list.filter((i) => i.sep).length;
-  return openOverlay({ kind: "popup", at,
-    width: MENU.width, height: MENU.pad * 2 + list.length * tall(MENU.row) + seps * MENU.rule, frame: "none",
-    layout: { type: "column", background: theme().float, radius: MENU.round, border: { width: 1, color: theme().border }, children: [{ type: "block", content: { mod: "loomr", props: { view: "menu", items: list } } }] } });
+  const id = openOverlay({ mod: "loomr", props: { view: "menu", items: list, from: keysAt() }, kind: "popup", at, frame: "none",
+    width: MENU.width, height: MENU.pad * 2 + list.length * tall(MENU.row) + seps * MENU.rule });
+  setShared(KEY_MENU, id);
+  return id;
 }
 
 export function act(item) {
@@ -105,7 +106,9 @@ export function spaceItems(space) {
 }
 
 export class MenuView {
-  constructor(_cx) {}
+  constructor(_cx) { this.from = props()?.from ?? null; this.went = false; }
+
+  close(_cx) { setShared(KEY_MENU, null); if (!this.went && !shared(KEY_SETTINGS)) keysBack(this.from); }
 
   render(_cx) {
     const t = theme();
@@ -113,9 +116,9 @@ export class MenuView {
     const rows = [];
     for (const [i, item] of (p.items ?? []).entries()) {
       if (item.sep) rows.push(menuRule(div(), t));
-      rows.push(menuItem(h_flex().id(`menu-${i}`), t, { round: inner(MENU.round, MENU.pad), fn: (cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); } })
+      rows.push(menuItem(h_flex().id(`menu-${i}`), t, { round: inner(MENU.round, MENU.pad), fn: (cx) => { this.went = item.act !== "copy"; closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); } })
         .child(div().truncate().child(item.label)));
     }
-    return v_flex().size_full().p(MENU.pad).children(rows);
+    return v_flex().size_full().p(MENU.pad).bg(t.float).rounded(MENU.round).border(1).border_color(t.border).children(rows);
   }
 }

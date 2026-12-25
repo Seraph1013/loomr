@@ -1,10 +1,15 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, reset } from "./stub/herdr.mjs";
+import { fake, log, reset } from "./stub/herdr.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { ChatView } from "../../mods/loomr/chat.js";
-import { showAgent, KEY_ASKED } from "../../mods/loomr/state.js";
+import { showAgent, showSettings, KEY_ASKED, KEY_SCREEN, KEY_SETTINGS, KEY_TERM } from "../../mods/loomr/state.js";
+import { byId } from "./stub/ui.mjs";
+import { openMenu, MenuView } from "../../mods/loomr/menu.js";
+import { SettingsView } from "../../mods/loomr/settings.js";
+import { openTerminal } from "../../mods/loomr/terminal.js";
+import { toggleResources } from "../../mods/loomr/resources.js";
 
 beforeEach(() => { reset(); fake.spaces = [space("sp1")]; fake.agents = [agent("t1", "idle"), agent("t2", "idle")]; });
 async function view() {
@@ -27,4 +32,59 @@ test("the keys stay where they are: a switch nobody asked for, an old one, a car
   showAgent("t1"); v.cards.byAgent.set("t1", { card: { kind: "approval", request: "r" } }); v.address = "t1"; v.follows(cx); later();
   v.cards.byAgent.clear(); v.findBar.on = true; fake.shared[KEY_ASKED] = Date.now(); v.follows(cx); later();
   assert.equal(count(), 0);
+});
+
+test("a switch by a shortcut, which only Herdr hears of, gives the keys to the reply box too", async () => {
+  const { cx, v, later, count } = await view();
+  v.follows(cx); later(); assert.equal(count(), 0);
+  fake.spaces = [space("sp1", { active: false }), space("sp2")]; fake.agents = [agent("t3", "idle", { space: "sp2" })];
+  v.follows(cx); later(); assert.equal(count(), 1);
+  v.follows(cx); later(); assert.equal(count(), 1);
+});
+
+test("a shortcut never takes the keys from a terminal: one in a window, or panes beside the chat", async () => {
+  const { cx, v, later, count } = await view();
+  v.follows(cx); later();
+  fake.shared[KEY_TERM] = "o1"; fake.focused = { terminal: "t9", pane: null }; v.follows(cx);
+  fake.focused = { terminal: "t2", pane: "p2" };
+  fake.spaces = [space("sp1", { active: false }), space("sp2")]; v.follows(cx); later();
+  assert.deepEqual([count(), log.run], [0, []]);
+  fake.shared[KEY_TERM] = null; fake.focused = null; fake.layout = { id: "screen", type: "row", children: [] };
+  fake.spaces = [space("sp1"), space("sp2", { active: false })]; v.follows(cx); later();
+  assert.equal(count(), 0);
+});
+
+test("Escape in the chat closes the terminal window over it; with the keys in that terminal it stays the program's", async () => {
+  const { cx, v } = await view();
+  const esc = () => { let stopped = false; v.render(cx)._h.on_key_down({ key: "escape" }, { ...cx, stop_propagation() { stopped = true; } }); return stopped; };
+  assert.equal(esc(), false);
+  openTerminal(fake.agents[0]);
+  fake.focused = { terminal: "t1", pane: null }; assert.equal(esc(), false); assert.ok(fake.shared[KEY_TERM]);
+  fake.focused = null; assert.equal(esc(), true); assert.equal(fake.shared[KEY_TERM], null); assert.deepEqual(log.closed, ["o1"]);
+});
+
+test("closing the resources window gives the keys back to the reply box", () => {
+  toggleResources(); fake.shared[KEY_ASKED] = 0;
+  toggleResources();
+  assert.ok(fake.shared[KEY_ASKED] > 0);
+});
+
+test("a menu or Settings closed with Escape gives the keys back: to the reply box, or to the pane that had them; Herdr has no way to give them to a terminal in a window", () => {
+  const shut = (View, spec) => { fake.props = { ...spec.props, overlay: "o1" }; const v = new View(fakeCx()); fake.shared[KEY_ASKED] = 0; log.run = []; v.close(fakeCx()); return [fake.shared[KEY_ASKED] > 0, log.run]; };
+  const open = (f) => { f(); return log.overlays.at(-1); }, menu = () => openMenu([{ label: "Copy", act: "copy" }]);
+  assert.deepEqual(shut(MenuView, open(menu)), [true, []]);
+  fake.focused = { terminal: "t9", pane: null };
+  assert.deepEqual(shut(MenuView, open(menu)), [false, []]);
+  fake.focused = { terminal: "t9", pane: "p9" }; fake.shared[KEY_SCREEN] = "tab";
+  assert.deepEqual(shut(MenuView, open(menu)), [false, [["pane.focus", { terminal: "t9" }]]]);
+  assert.deepEqual(shut(SettingsView, open(showSettings)), [false, [["pane.focus", { terminal: "t9" }]]]);
+  fake.focused = null; assert.deepEqual(shut(SettingsView, open(showSettings)), [true, []]);
+  fake.shared[KEY_SETTINGS] = "o7"; assert.deepEqual(shut(MenuView, open(menu)), [false, []], "a list over Settings leaves the keys to Settings");
+});
+
+test("a menu row that goes somewhere keeps the keys it took", () => {
+  fake.props = { view: "menu", items: [{ label: "Rename", act: "rename-lead", args: { id: "t1" } }], overlay: "o1" };
+  const v = new MenuView(fakeCx()); byId(v.render(fakeCx()), "menu-0")._h.on_click({}, fakeCx());
+  fake.shared[KEY_ASKED] = 0; v.close(fakeCx());
+  assert.equal(fake.shared[KEY_ASKED], 0);
 });

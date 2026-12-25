@@ -59,7 +59,7 @@ export function toggleSidebar() {
   run(show ? "layout.show" : "layout.hide", { id: "sidebar" });
 }
 
-export const KEY_PEEK = "loomr.sidebar.peek";
+export const KEY_PEEK = "loomr.sidebar.peek", KEY_MENU = "loomr.menu.open";
 export const EDGE_PX = 4;
 export const PEEK_W = 260, PEEK_GAP = 8;
 export const KEY_WIN_H = "loomr.window.height";
@@ -145,6 +145,12 @@ export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
 export const KEY_ASKED = "loomr.switch.asked";
 const asked = () => setShared(KEY_ASKED, Date.now());
+export function typingIn() {
+  const f = focused();
+  return f?.terminal && (shownScreen() === "tab" || f.pane === null) ? f.terminal : null;
+}
+export const IN_WINDOW = "window", keysAt = () => { const at = typingIn(); return at && !focused()?.pane ? IN_WINDOW : at; };
+export const keysBack = (from = null) => { if (from && from !== IN_WINDOW) run("pane.focus", { terminal: from }); else if (!from && !screensSplit()) asked(); };
 export function showTab(tab, focus = null) {
   asked();
   setShared(KEY_AGENT, null);
@@ -173,8 +179,7 @@ export function showAgentAnywhere(a) {
   showScreen("chat");
 }
 
-export const openDialog = (props, { width, height, modal = false }) => openOverlay({ kind: "dialog", modal, width, height, frame: "none",
-  layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, children: [{ type: "block", content: { mod: "loomr", props } }] } });
+export const openDialog = (props, { width, height, modal = false }) => openOverlay({ mod: "loomr", props, kind: "dialog", modal, width, height, frame: "none" });
 export const KEY_SETTINGS = "flockbook.settings";
 export const SETTINGS_W = 840, SETTINGS_H = 640;
 const DIALOG_SHARE = 0.86;
@@ -183,7 +188,7 @@ export function showSettings(page = "general") {
   loadConfig();
   const open = shared(KEY_SETTINGS);
   if (open) closeOverlay(open);
-  setShared(KEY_SETTINGS, openDialog({ view: "settings", page }, { width: fitted(SETTINGS_W, shared(KEY_WIN_W)), height: fitted(SETTINGS_H, shared(KEY_WIN_H)) }));
+  setShared(KEY_SETTINGS, openDialog({ view: "settings", page, from: keysAt() }, { width: fitted(SETTINGS_W, shared(KEY_WIN_W)), height: fitted(SETTINGS_H, shared(KEY_WIN_H)) }));
 }
 export function settingsClosed(id) {
   if (id && shared(KEY_SETTINGS) === id) setShared(KEY_SETTINGS, null);
