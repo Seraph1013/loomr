@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageMod } from "./stage-mod.mjs";
-import { fake, log, reset } from "./loomr/stub/herdr.mjs";
+import { fake, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
 import { ACTION, SUMMARY_CHARS, bodyOf, cardStatus, deliverableGroups, eventLines, eventBodyText, troubleOf } from "../core/view.js";
