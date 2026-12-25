@@ -25,7 +25,7 @@ export function commandPages(text, { cols, rows }, tr) {
   for (let i = 0; i < drawn.length; i += rows) pages.push(drawn.slice(i, i + rows).join("\n"));
   return pages;
 }
-export const LINE_H = 20, CARD_TAKES = 368, CHOICE_TAKES = 328, CHOICE_H = 20;
+export const LINE_H = 20, CARD_TAKES = 328, CHOICE_TAKES = 288, CHOICE_H = 20;
 export const roomFor = ({ w, h }, taken) => ({ cols: Math.max(20, Math.floor((Math.min(800, w - 32) - 52) / 7.8)), rows: Math.min(24, Math.max(3, Math.floor((h - taken) / LINE_H))) });
 
 const CHOICE_MOST = 120;

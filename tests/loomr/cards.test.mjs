@@ -620,11 +620,11 @@ test("a long command is read to its last part before Allow works, by click or by
   await click("card-allow"); assert.ok(acts[0].includes("--allow"));
 });
 
-test("many settings are read in the parts, before the command, so the card stays inside the window", async () => {
+test("many settings are read in the parts, so the card stays inside the window; a short command is their first line", async () => {
   cardNow = { ...approval, params: [["workdir", "C:/x"], ["shell", "a.exe"], ["login", "false"], ["frob", "7"]] };
   const cx = fakeCx(), c = new Cards();
   await c.poll(cx, "t1", true);
-  assert.match(textOf(byId(c.view("t1", T), "card-command")), /C:\/x[^]*a\.exe[^]*frob[^]*rm -rf build/);
+  assert.match(textOf(byId(c.view("t1", T), "card-command")), /^[^]{0,4}rm -rf build[^]*C:\/x[^]*a\.exe[^]*frob/);
   assert.equal(byId(c.view("t1", T), "card-params"), null);
 });
 
@@ -634,7 +634,7 @@ test("in a low window a short command and its settings stay on one card; a long 
   cardNow = q("$ echo hi"); await c.poll(cx, "t1", true);
   assert.equal(byId(c.view("t1", T), "card-pages"), null); assert.ok(byId(c.view("t1", T), "card-params"));
   cardNow = q("$ " + "x\n".repeat(20)); await c.poll(cx, "t1", true, true);
-  assert.ok(byId(c.view("t1", T), "card-pages")); assert.equal(textOf(byId(c.view("t1", T), "card-command")).split("\n").length, 5);
+  assert.ok(byId(c.view("t1", T), "card-pages")); assert.equal(textOf(byId(c.view("t1", T), "card-command")).split("\n").length, 7);
 });
 
 test("a Codex permission: Yes waits for the last part, No does not", async () => {

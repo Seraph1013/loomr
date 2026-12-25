@@ -212,7 +212,7 @@ export class Cards {
     const whole = commandPages(text, { cols, rows: 1 }, tr).length * LINE_H + tall * LINE_H <= this.room.h - taken + PAGER_H, within = tall > PARAM_ROWS || (tall > 0 && !whole && roomFor(this.room, taken + tall * LINE_H).rows < ROWS_WANTED);
     const room = roomFor(this.room, taken + (within ? 0 : tall * LINE_H)), shape = `${c.request} ${room.cols}x${room.rows}`;
     if (e.shape !== shape) { if (!e.shape?.startsWith(c.request + " ")) e.saw = false; e.shape = shape; e.page = 0; }
-    const pages = commandPages(within ? said.join("\n") + "\n" + "\u2500".repeat(12) + "\n" + text : text, room, tr);
+    const pages = commandPages(within ? (commandPages(text, { cols: room.cols, rows: 1 }, tr).length < room.rows ? [text, "\u2500".repeat(12), ...said] : [...said, "\u2500".repeat(12), text]).join("\n") : text, room, tr);
     if (e.page >= pages.length - 1) e.saw = true;
     return { pages, page: Math.min(e.page, pages.length - 1), all: e.saw, within };
   }
