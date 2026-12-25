@@ -482,7 +482,7 @@ export class ResourcesView {
         .child(div().text_size(TYPE.ui.size).font_weight(600).text_color(t.foreground).child(emptyText(address, d?.error, d)[0]))
         .child(div().text_size(TYPE.meta.size).text_color(t.muted).text_center().child(emptyText(address, d?.error, d)[1]));
 
-    const root = v_flex().id("res-root").size_full().bg(t.background).border(1).border_color(t.border).shadow_lg()
+    const root = v_flex().id("res-root").size_full().bg(t.background).border(1).border_color(t.border)
       .when(props()?.drawer !== true, (el) => el.rounded(RADIUS.l))
       .on_hover((inside) => { this.inside = Boolean(inside); })
       .on_mouse_down("left", (_e, cx) => { cx?.stop_propagation?.(); this.h?.focus?.(); })

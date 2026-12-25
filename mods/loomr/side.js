@@ -110,7 +110,7 @@ export class SideView {
     const root = v_flex().id("side-root").size_full().px(SPACE.s2).pb(SPACE.s2).gap(0).bg(t.chrome)
       .on_hover((h) => { if (!h) this.leave(); });
     if (!this.floating) root.on_size_change((size) => { const w = layoutPx(size?.width); if (w > 0 && shared(KEY_SIDE_W) !== w) setShared(KEY_SIDE_W, w); });
-    if (this.floating) root.on_mouse_down("left", stop).rounded(RADIUS.l).border(1).border_color(t.border).shadow_lg()
+    if (this.floating) root.on_mouse_down("left", stop).rounded(RADIUS.l).border(1).border_color(t.border)
       .relative().left(this.slid ? 0 : -PEEK_W).when(this.slid, (el) => el.spring("left", MOTION.spring));
     return root
       .child(header)

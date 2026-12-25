@@ -63,12 +63,13 @@ export class CustomPart {
     const swatch = ([name, hex]) => D.button(div().id(`cus-accent-${name}`).role("button").accessibility_label(nameOf(name)).tooltip(nameOf(name)), t, { kind: "ghost", icon: true, off: this.off(), fn: (cx) => this.set(["外观", "强调色"], hex ?? undefined, cx) })
       .when(accent === hex, (el) => el.border_color(t.foreground)).child(div().size(ICON_SIZE).rounded_full().bg(hex ?? t.foreground));
     const named = FONTS.filter((f) => f === "Geist" || have.includes(f)), font = cfg.uiFont ?? "Geist";
-    const pickFont = () => openMenu(named.map((f) => ({ label: f === "Geist" ? tr("Geist (default)") : f, act: "set-custom", args: { path: ["外观", "界面字体"], value: f === "Geist" ? null : f } })));
+    const pickFont = () => openMenu(named.map((f) => ({ label: f === "Geist" ? tr("Geist (default)") : f, act: "set-custom", args: { path: ["外观", "界面字体"], value: f === "Geist" ? null : f } })), this.fontAt ?? "pointer");
+    const under = (e) => { const b = e?.bounds; if (b && e.position) this.fontAt = { x: b.x, y: b.y + b.height + SPACE.s1 }; };
     const chat = rawAt(["外观", "对话字号"]) ?? Math.round(16 * textScale());
     return [
       settingLine(t, "cus-accent", tr("Accent color"), tr("The send button, the current row and selection marks"), v_flex().items_end().gap(SPACE.s1).child(h_flex().gap(SPACE.s1).children(ACCENTS.map(swatch)))
         .child(h_flex().gap(SPACE.s1).child(D.field(h_flex().id("cus-accent-typed").w(112).flex_none(), t).child(D.typing(Input.new(this.hex), t))).child(this.button(t, "cus-accent-use", tr("Use this"), (cx) => this.typed(cx))))),
-      settingLine(t, "cus-font", tr("Interface font"), tr("Only fonts on this computer; write any other in the file"), D.press(D.field(h_flex().id("cus-font-open").role("button").w(200), t), t, pickFont, { lined: true }).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(font)).child(svg(icon("chevron-down")).size(ICON_SIZE))),
+      settingLine(t, "cus-font", tr("Interface font"), tr("Only fonts on this computer; write any other in the file"), D.press(D.field(h_flex().id("cus-font-open").role("button").w(200).on_mouse_move(under), t), t, pickFont, { lined: true }).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(font)).child(svg(icon("chevron-down")).size(ICON_SIZE))),
       settingLine(t, "cus-size", tr("Interface size"), tr("Sidebar, panel and menus"), this.stepper(t, "size", ["外观", "界面字号"], cfg.style.font * TYPE.ui.size, 1, 10, 20)),
       settingLine(t, "cus-chat", tr("Chat text size"), tr("Messages, code and tables"), this.stepper(t, "chat", ["外观", "对话字号"], chat, 1, 12, 24)),
       settingLine(t, "cus-gap", tr("Spacing"), tr("Every step is a multiple of 4"), this.segments(t, "gap", ["紧凑", "标准", "宽松"].map((x) => [x, nameOf(x)]), rawAt(sizes) ?? "标准", (v, cx) => this.set(sizes, v === "标准" ? undefined : v, cx))),

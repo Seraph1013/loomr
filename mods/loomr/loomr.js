@@ -6,7 +6,7 @@ import { exec, checking, home, run } from "herdr";
 import { shared, setShared, spaces } from "./snap.js";
 import { spaceTabs, activeSpace, tabAgents, showTab, showAgent, showAgentAnywhere, currentTerminal, currentAgent, tabTerminal, shownScreen, showScreen, icon, sidebarShown, toggleSidebar, barTop, hint, terminalHint, elsewhere } from "./state.js";
 import { openTerminal } from "./terminal.js";
-import { frame, termOf, isOrch, leadName, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
+import { frame, termOf, isOrch, parentOf, agentBase, leadOf, tabBase, leadById, leadTag, tabOf } from "./leads.js";
 import { statusMark, alertMark, lightsRoom } from "./top.js";
 import { openMenu, tabItems, renameItem, spaceItems } from "./menu.js";
 import { dragger, dropPlace } from "./drag.js";

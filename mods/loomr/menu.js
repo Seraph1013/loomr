@@ -19,7 +19,7 @@ export function openMenu(items, at = "pointer") {
   const seps = list.filter((i) => i.sep).length;
   return openOverlay({ kind: "popup", at,
     width: MENU.width, height: MENU.pad * 2 + list.length * tall(MENU.row) + seps * MENU.rule, frame: "none",
-    layout: { type: "column", background: theme().float, radius: MENU.round, border: { width: 1, color: theme().border }, shadow: "lg", children: [{ type: "block", content: { mod: "loomr", props: { view: "menu", items: list } } }] } });
+    layout: { type: "column", background: theme().float, radius: MENU.round, border: { width: 1, color: theme().border }, children: [{ type: "block", content: { mod: "loomr", props: { view: "menu", items: list } } }] } });
 }
 
 export function act(item) {

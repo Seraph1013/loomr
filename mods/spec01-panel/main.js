@@ -604,7 +604,7 @@ export default class Spec01Panel extends View {
     }
     const { chips, threads, pending } = this.viewCache, notice = liveReceipt(this.receipt, now), floating = props()?.floating === true;
     return v_flex().relative().size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
-      .when(floating, (el) => el.rounded(DIALOG.round).border(1).border_color(t.border).shadow_lg().overflow_hidden())
+      .when(floating, (el) => el.rounded(DIALOG.round).border(1).border_color(t.border).overflow_hidden())
       .child(h_flex().flex_none().h(BAR).px(SPACE.s2).gap(SPACE.s1).items_center().children(this.tabs(pending, this.outliner.queued())).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey())))
       .when(this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))
       .when(Boolean(this.error), (el) => el.child(D.words(div().id("read-error").w_full().px(SPACE.s4).pb(SPACE.s2), t).text_color(t.blocked).child(tr("Feed read failed · {0}", this.error))))

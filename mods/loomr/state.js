@@ -174,7 +174,7 @@ export function showAgentAnywhere(a) {
 }
 
 export const openDialog = (props, { width, height, modal = false }) => openOverlay({ kind: "dialog", modal, width, height, frame: "none",
-  layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, shadow: "lg", children: [{ type: "block", content: { mod: "loomr", props } }] } });
+  layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, children: [{ type: "block", content: { mod: "loomr", props } }] } });
 export const KEY_SETTINGS = "flockbook.settings";
 export const SETTINGS_W = 840, SETTINGS_H = 640;
 const DIALOG_SHARE = 0.86;
