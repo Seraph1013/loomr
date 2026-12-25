@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, reset } from "./stub/herdr.mjs";
 import { byId, textOf } from "./stub/ui.mjs";
 import { setLang } from "../../core/i18n.js";
 import { ACTIONS } from "../../core/custom.js";

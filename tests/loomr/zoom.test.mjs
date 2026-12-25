@@ -6,7 +6,8 @@ import { fakeCx } from "./fake-cx.mjs";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { KEY_WIN_H, KEY_WIN_W } from "../../mods/loomr/state.js";
 import { KEY_INPUT_H } from "../../mods/loomr/resources.js";
-import { colWidths, wrapLines, rhythm } from "../../mods/loomr/estimate.js";
+import { agent, space } from "./fixtures.mjs";
+import { colWidths, rowHeight, wrapLines, rhythm } from "../../mods/loomr/estimate.js";
 import { markdownView } from "../../mods/loomr/mdblocks.js";
 
 const T = { raised: "#r", border: "#b", foreground: "#f", muted: "#m", dim: "#d" };
@@ -135,4 +136,24 @@ test("a height measured at one width is there again when the window comes back t
     v.width = 500; v.range = [0, 1]; assert.notEqual(sizes()[1], h);
     v.width = 900; assert.equal(sizes()[1], h, "not guessed again");
   } finally { Date.now = clock; }
+});
+
+test("a zoom step that also folds the panel: the late answer to the old size does not put the old width back", async () => {
+  reset(); fake.spaces = [space("sp1")]; fake.agents = [agent("t1", "idle")];
+  const cx = fakeCx(), v = new ChatView(cx); await cx.settle();
+  v.sized({ width: 600, height: 700 });
+  v.raw = { ...v.raw, zoom: 0.5 }; v.draw(cx);
+  v.sized({ width: 1100, height: 700 });
+  await cx.settle();
+  assert.equal(v.width, 1100);
+});
+
+test("on Windows a row is counted as tall as it is drawn: a question, an answer with code, and one with a table", () => {
+  rhythm.whole = true;
+  try {
+    const answer = "\u7b2c 12 \u6761\u56de\u7b54\u3002\n\n```js\na\nb\n```\n\n\u9a8c\u8bc1\u529e\u6cd5\u3002";
+    assert.equal(rowHeight({ k: "user", text: "\u4e3a\u4ec0\u4e48\uff1f" }, 700), 60);
+    assert.equal(rowHeight({ k: "assistant", text: answer }, 700), 152);
+    assert.equal(rowHeight({ k: "assistant", text: answer + "\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |" }, 700), 280);
+  } finally { rhythm.whole = false; }
 });

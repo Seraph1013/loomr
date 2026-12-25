@@ -4,7 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { linkedKids, treeRows, descendantCounts, foldTree, foldIcon, sideLayout, squadRows, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL, SIDE_KID_PL } from "../../core/herd.js";
+import { linkedKids, treeRows, descendantCounts, foldTree, foldIcon, sideLayout, squadRows, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP } from "../../core/herd.js";
 import { sideRows, KEY_FOLDED, toggleFold } from "../../mods/loomr/loomr.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";

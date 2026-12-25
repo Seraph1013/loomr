@@ -8,7 +8,7 @@ import { theme } from "./paper.js";
 import { oneLook } from "./snap.js";
 import { held } from "./core/hold.js";
 import { samePath } from "./core/path.js";
-import { currentAgent, activeTab, tabTerminal, machineOf, icon, shownScreen, viewOnScreen, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
+import { currentAgent, activeTab, tabTerminal, machineOf, icon, shownScreen, viewOnScreen, KEY_ASKED, KEY_FIND, windowUp, watchEdge, noteWindowHeight, KEY_WIN_H, appZoom, layoutPx } from "./state.js";
 import { Appear } from "./motion.js";
 import { now, record, flush, loadTiming } from "./timing.js";
 import * as sidecar from "./sidecar.js";
@@ -95,6 +95,7 @@ function noteInputHeight(size) {
   if (h > 0 && shared(KEY_INPUT_H) !== h) setShared(KEY_INPUT_H, h);
 }
 
+const KEYS_MS = 2000, KEYS_SETTLE_MS = 60;
 export class ChatView {
   constructor(cx) {
     this.scroll = VirtualListScrollHandle.new();
@@ -1023,7 +1024,15 @@ export class ChatView {
     cx.timer?.after?.(0, (cx) => { this.findBar.keys(cx); this.composer.asks?.(cx); });
   }
 
+  takeKeys(cx) {
+    const at = shared(KEY_ASKED) ?? 0;
+    if (at === this.askedAt) return;
+    this.askedAt = at;
+    if (Date.now() - at > KEYS_MS) return;
+    cx.timer?.after?.(KEYS_SETTLE_MS, () => { if (this.address && shownScreen() === "chat" && viewOnScreen("chat") !== false && !this.findBar.on && !this.cards.byAgent.get(this.address)?.card) this.composer.input.focus?.(); });
+  }
   follows(cx, drawing = false) {
+    this.takeKeys(cx);
     const a = currentAgent()?.address ?? null;
     if (a === this.address) return;
     this.switchTo(a); this.lastPoll = 0; this.busy = 0; this.waitAt = null; if (!drawing) cx.notify();
@@ -1044,7 +1053,7 @@ export class ChatView {
 
   draw(cx) {
     const t = theme(), raw = this.raw;
-    if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(raw); cx.notify(); }); }
+    if (raw && raw.zoom !== appZoom()) { this.width = raw.width / appZoom(); this.raw = { ...raw, zoom: appZoom() }; cx.timer.after(0, (cx) => { this.sized(this.raw); cx.notify(); }); }
     rhythm.whole = onWindows();
     const topWas = this.topRow(), scale = textScale(), rescaled = this.scaleWas !== null && this.scaleWas !== scale;
     this.scaleWas = scale;

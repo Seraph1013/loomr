@@ -143,7 +143,10 @@ export function pickScreen(child) { picked = screenKey(activeTab()); showScreen(
 export function takePick() { const was = picked; picked = null; return was; }
 export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
+export const KEY_ASKED = "loomr.switch.asked";
+const asked = () => setShared(KEY_ASKED, Date.now());
 export function showTab(tab, focus = null) {
+  asked();
   setShared(KEY_AGENT, null);
   run("tab.select", { id: tab.id });
   if (focus) run("agent.focus", { terminal: focus });
@@ -153,6 +156,7 @@ export function closeTab(id) { run("tab.close", { id }); }
 export const closeAgent = (a) => closeTab(a.tab);
 
 export function showAgent(address, tab = null) {
+  asked();
   setShared(KEY_AGENT, address);
   if (tab && !tab.active) run("tab.select", { id: tab.id });
   run("agent.focus", { terminal: address });
@@ -160,6 +164,7 @@ export function showAgent(address, tab = null) {
 }
 
 export function showAgentAnywhere(a) {
+  asked();
   const sp = spaces().find((s) => (s.tabs ?? []).some((t) => t.id === a.tab)) ?? spaces().find((s) => s.id === a.space);
   setShared(KEY_AGENT, a.address);
   if (sp && !sp.active) run("space.select", { id: sp.id });
@@ -192,6 +197,7 @@ export function openTab(spaceId, tab) {
 }
 
 export function showSpace(id) {
+  asked();
   const tab = spaces().find((s) => s.id === id)?.tabs?.find((t) => t.active);
   setShared(KEY_AGENT, null);
   run("space.select", { id });

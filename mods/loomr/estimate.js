@@ -303,6 +303,7 @@ function countHeight(text, width, spans, k, zoom) {
       const rows = [b.head, ...b.rows];
       const n = Math.max(...rows.map((r) => r.length));
       const ws = colWidths(width, rows, n, k);
+      if (rhythm.whole) { box(); h -= 1; }
       gap = 0; h += TABLE_BOX;
       for (const r of rows) h += 2 * CELL_PAD_Y + 1 + CELL_LH * Math.max(1, ...ws.map((w, c) => cellLines(r[c] ?? "", w - 2 * CELL_PAD_X, CODE_FS * k, k)));
       prevBlank = true;
@@ -337,7 +338,7 @@ function countHeight(text, width, spans, k, zoom) {
     }
   }
   close();
-  return Math.ceil(h + p + (p > 0 ? END_PAD : 0));
+  return Math.ceil(h + p + (p > 0 && !rhythm.whole ? END_PAD : 0));
 }
 
 export { tableCells };
