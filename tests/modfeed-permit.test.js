@@ -134,6 +134,9 @@ test("claude: a new reply ends what an older one left open, in its own chain; on
 test("the terminal's own words are taken only when the record has none; an address in letters that are not English says the site it opens", () => {
   const at = (n) => screens.find((x) => x.name === "r19 " + n), on = (s, over) => permitOn("claude", s.screen, [call(s, over)]);
   expect(on(at("nodesc"), { description: "clean up" }).locked).toBe("unsure");
+  const says = (tool, about, input) => permitOn("claude", claudeScreen("ls", about, 90), [{ id: "a", tool, input: { command: "ls", ...input } }]).locked, own = "Run PowerShell command";
+  expect([says("PowerShell", own, {}), says("PowerShell", own, { description: " " }), says("PowerShell", "Run shell command", {}), says("Bash", "Run shell command", {}), says("PowerShell", own, { description: own })]).toEqual([null, null, null, null, null]);
+  expect([says("PowerShell", own, { description: "clean up" }), says("Bash", own, {}), says("PowerShell", own + " now", {})]).toEqual(["unsure", "unsure", "unsure"]);
   expect(on(at("rboth"), { limit: 8 }).locked).toBe("unsure");
   expect(on(at("url")).params).toEqual([]);
   expect(on(at("url")).command).toContain("https://example.com/\u6587\u6863/a b?q=\u4e2d\u6587#\u8282");

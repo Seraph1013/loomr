@@ -124,7 +124,7 @@ function claudeShows(all, d, call) {
     const rule = all.slice(0, open).findLastIndex((l) => RULE.test(l)), head = all.slice(rule + 1, open).filter((l) => !blank(l)), block = all.slice(open + 1, close);
     if (rule < 0 || !head.length) continue;
     const about = squash(body(head.slice(1)).join(""));
-    if (want.path === undefined && typeof call.input.command === "string" && about !== squash(call.input.description) && !(blank(call.input.description) && about === "Runshellcommand")) continue;
+    if (want.path === undefined && typeof call.input.command === "string" && about !== squash(call.input.description) && !(blank(call.input.description) && (about === "Runshellcommand" || (call.tool === "PowerShell" && about === "RunPowerShellcommand")))) continue;
     const plain = squash(block.join("")), bare = squash(block.map((l) => l.replace(GUTTER, "")).join("")), kept = squash(body(block).join(""));
     if (want.path !== undefined ? samePath(head.slice(1).join(""), want.path) : want.block.some((b) => [plain, bare, kept].includes(squash(b)))) return { says: want.says, title: flat(head[0]), ...(want.path === undefined ? {} : { edits: showsEdit(block, call) }) };
   }
