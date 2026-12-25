@@ -1,7 +1,8 @@
 import { appHome, readTextFile, writeTextFile, watchFolder, run, themes, fonts, exec, window, notify, checking } from "herdr";
 import { shared, setShared } from "./snap.js";
 import { tr, langNow } from "./core/i18n.js";
-import { LIGHT, DARK, BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, layoutFor, themeFor, dress, scaled } from "./core/custom.js";
+import { LIGHT, DARK, innerRadius } from "./core/design.js";
+import { BLANK, MINE, MINE_THEMES, readCustom, resolve, writeItem, layoutFor, themeFor, dress, scaled } from "./core/custom.js";
 
 export const KEY_CUSTOM = "loomr.custom";
 export const userDir = () => `${appHome()}/loomr-user`;
@@ -19,6 +20,7 @@ export function custom() {
 export const usingNow = () => (shared(KEY_CUSTOM)?.good ? tr("the last good settings") : tr("the default settings"));
 export const customErrors = () => shared(KEY_CUSTOM)?.errors ?? [];
 export const dressed = (el, names) => dress(el, memo.cfg.style, names);
+export const inner = (outer, inset) => (custom().style.radius === 1 ? innerRadius(outer, inset) : `${innerRadius(outer, inset, custom().style.radius)}px`);
 export const tall = (n) => scaled("h", n, custom().style);
 
 const fontNames = () => { try { return [...new Set([...(fonts() ?? []), "Geist", "Geist Mono", "JetBrains Mono"])]; } catch { return null; } };

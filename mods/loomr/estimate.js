@@ -1,7 +1,8 @@
+import { SPACE, TYPE } from "./core/design.js";
 import { splitBlocks, tableCells, isSpace, openFence, closesFence } from "./blocks.js";
 import { ROW_PAD_Y, BUBBLE_PAD_X, BUBBLE_PAD_Y, bubbleTextWidth, BUBBLE_GAP, IMAGES_LINE_H, CHIP_ROW, CHIP_H, CHIP_PAD_Y, CHIP_GAP, OPEN_INDENT, CALL_H, CALLS_PAD,
-  SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H } from "./metrics.js";
-import { showsPictures, stripLayout } from "./pictures.js";
+  SEP_H, FOOTER_H, STATUS_H, CARD_ROW_H, OTHER_H, CODE_BOX, CODE_MARGIN, CODE_PAD_X, TABLE_BOX, CELL_PAD_X, CELL_PAD_Y } from "./metrics.js";
+import { picsOf, saidText, showsPictures, stripLayout } from "./pictures.js";
 
 export const READ_W = 760;
 export const GUTTER = 24;
@@ -9,7 +10,8 @@ export const GUTTER = 24;
 const isWide = (c) => c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
   (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6));
 
-export const FS = 16, LH = 26;
+const per = (type) => parseInt(type.line, 10) / type.size;
+export const FS = TYPE.chat.size, CODE_FS = TYPE.code.size, CHAT_LINE = per(TYPE.chat), CODE_LINE = per(TYPE.code);
 const END_PAD = 6;
 const HELV = [278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
   556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015,
@@ -128,8 +130,8 @@ export function proseLines(text, width, fs = FS, k = 1) {
   return proseScan(s, width, fs, k);
 }
 
-const CELL_CODE_CH = 7.1, CELL_CODE_PAD = 5;
-export function cellLines(text, width, fs = 13.5, k = 1) {
+const CELL_CODE_CH = 6.84, CELL_CODE_PAD = 5;
+export function cellLines(text, width, fs = CODE_FS, k = 1) {
   const s = stripBold(String(text));
   scanned += s.length;
   if (fs !== cellFs) { cellFs = fs; for (let c = 33; c <= 126; c++) CELL_PX[c - 33] = latinPx(HELV[c - 33], fs); cellOther = latinPx(600, fs); }
@@ -193,8 +195,8 @@ export function wrapLines(text, width, fs = 14) {
 }
 
 export const rhythm = { line: 1, whole: false };
-export function lineHeight(size, zoom = 1) {
-  const v = size * zoom * 1.618 * rhythm.line;
+export function lineHeight(size, zoom = 1, ratio = CHAT_LINE) {
+  const v = size * zoom * ratio * rhythm.line;
   return Math.max(Math.round(v), Math.round(v * 2) / 2) / zoom;
 }
 
@@ -250,7 +252,7 @@ function sampledHeight(s, width, k, zoom) {
     at = Math.max(at, a);
     const slice = s.slice(a, b);
     let h = countHeight(fence ? fence + "\n" + slice : slice, width, null, k, zoom);
-    if (fence) h -= 34;
+    if (fence) h -= CODE_BOX;
     hs += h; chars += slice.length;
   }
   return Math.ceil(hs / Math.max(1, chars) * L * LONG_MARGIN);
@@ -272,8 +274,8 @@ function nextFence(s, from, to) {
 export const countMarkdownHeight = (text, width, k = 1, zoom = 1) => countHeight(String(text ?? ""), width, null, k, zoom);
 
 function countHeight(text, width, spans, k, zoom) {
-  const CODE_LH = lineHeight(13 * k, zoom);
-  const CELL_LH = lineHeight(13.5 * k, zoom);
+  const CODE_LH = lineHeight(CODE_FS * k, zoom, CODE_LINE);
+  const CELL_LH = lineHeight(CODE_FS * k, zoom, CODE_LINE);
   const fs = FS * k, lh = lineHeight(fs, zoom), up = Math.max(1, k);
   let h = 0, p = 0, prevBlank = true;
   let gap = 0;
@@ -286,13 +288,13 @@ function countHeight(text, width, spans, k, zoom) {
   for (const b of splitBlocks(text)) {
     if (b.k === "code") {
       close(); lastLevel = null; box();
-      if (spans) spans.push({ top: h + p + 6, bottom: 0, lines: [] });
-      h += 34;
+      if (spans) spans.push({ top: h + p + CODE_MARGIN, bottom: 0, lines: [] });
+      h += CODE_BOX;
       for (const raw of b.lines) {
         if (spans) spans.at(-1).lines.push(raw.replace(/\r$/, ""));
-        h += CODE_LH * Math.max(1, wrapLines(raw.indexOf("\t") < 0 ? raw : raw.replace(/\t/g, "    "), width - 30, 13 * k));
+        h += CODE_LH * Math.max(1, wrapLines(raw.indexOf("\t") < 0 ? raw : raw.replace(/\t/g, "    "), width - 2 * CODE_PAD_X, CODE_FS * k));
       }
-      if (spans) spans.at(-1).bottom = h + p - 6;
+      if (spans) spans.at(-1).bottom = h + p - CODE_MARGIN;
       prevBlank = true;
       continue;
     }
@@ -301,8 +303,9 @@ function countHeight(text, width, spans, k, zoom) {
       const rows = [b.head, ...b.rows];
       const n = Math.max(...rows.map((r) => r.length));
       const ws = colWidths(width, rows, n, k);
-      gap = 0; h += 14;
-      for (const r of rows) h += 17 + CELL_LH * Math.max(1, ...ws.map((w, c) => cellLines(r[c] ?? "", w - 24, 13.5 * k, k)));
+      if (rhythm.whole) { box(); h -= 1; }
+      gap = 0; h += TABLE_BOX;
+      for (const r of rows) h += 2 * CELL_PAD_Y + 1 + CELL_LH * Math.max(1, ...ws.map((w, c) => cellLines(r[c] ?? "", w - 2 * CELL_PAD_X, CODE_FS * k, k)));
       prevBlank = true;
       continue;
     }
@@ -322,7 +325,7 @@ function countHeight(text, width, spans, k, zoom) {
         if (para && !para.item) p += 10;
         else if (lastLevel !== null && level <= lastLevel) p += 4;
         lastLevel = level;
-        close(); para = { text: line.slice(m[0].length), width: width - 22 * up * (1 + level), fs, lh, extra: 0, item: true };
+        close(); para = { text: line.slice(m[0].length), width: width - SPACE.s6 * up * (1 + level), fs, lh, extra: 0, item: true };
         continue;
       }
       if (at === 0 && c0 === 62) {
@@ -335,12 +338,12 @@ function countHeight(text, width, spans, k, zoom) {
     }
   }
   close();
-  return Math.ceil(h + p + (p > 0 ? END_PAD : 0));
+  return Math.ceil(h + p + (p > 0 && !rhythm.whole ? END_PAD : 0));
 }
 
 export { tableCells };
 
-export function textWidth(text, fs = 13.5) {
+export function textWidth(text, fs = CODE_FS) {
   let s = String(text);
   if (s.indexOf("**") >= 0 || s.indexOf("__") >= 0 || s.indexOf("`") >= 0) s = s.replace(/\*\*|__|`/g, "");
   let w = 0;
@@ -356,7 +359,7 @@ const MIN_COL = 64, CELL_LEAST = 24 + 18;
 export function colWidths(width, rows, n, k = 1) {
   const least = rhythm.whole ? Math.min(MIN_COL, Math.max(CELL_LEAST, Math.floor((width - 2) / n))) : MIN_COL;
   const inner = Math.max(n * least, width - 2);
-  const want = Array.from({ length: n }, (_v, c) => Math.max(least, ...rows.map((r) => textWidth(r[c] ?? "", 13.5 * k) + 24 + 4)));
+  const want = Array.from({ length: n }, (_v, c) => Math.max(least, ...rows.map((r) => textWidth(r[c] ?? "", CODE_FS * k) + 2 * CELL_PAD_X + 4)));
   const total = want.reduce((a, b) => a + b, 0);
   let ws;
   if (total <= inner) ws = want.map((w) => w + (inner - total) * w / total);
@@ -388,12 +391,12 @@ const callCount = (row) => (row.chips || []).reduce((n, c) => n + (c.calls || []
 export function pictureBox(row, width, open = false, k = 1, zoom = 1) {
   if (!showsPictures(row) || row.from != null) return null;
   if (row.k === "user") {
-    const tw = bubbleTextWidth(width), layout = stripLayout(row.pics, tw);
-    const y = ROW_PAD_Y + BUBBLE_PAD_Y + markdownHeight(row.text || "", tw, null, k, zoom) + BUBBLE_GAP;
+    const tw = bubbleTextWidth(width), layout = stripLayout(picsOf(row), tw);
+    const y = ROW_PAD_Y + BUBBLE_PAD_Y + markdownHeight(saidText(row) || "", tw, null, k, zoom) + BUBBLE_GAP;
     return { x: width - BUBBLE_PAD_X - layout.w, y, layout };
   }
   if (row.k === "tools") {
-    const layout = stripLayout(row.pics, width, !open);
+    const layout = stripLayout(picsOf(row), width, !open);
     return { x: 0, y: CHIP_PAD_Y + CHIP_H + CHIP_GAP + (open ? callCount(row) * CALL_H + CHIP_GAP : 0), layout };
   }
   return null;
@@ -411,12 +414,12 @@ export function rowHeight(row, width, open = false, k = 1, zoom = 1) {
   switch (row.k) {
     case "user":
       if (row.from != null) return CHIP_ROW + (open ? markdownHeight(row.text || "", width - OPEN_INDENT, null, k, zoom) + CHIP_GAP : 0);
-      return markdownHeight(row.text || "", bubbleTextWidth(width), null, k, zoom)
-        + (showsPictures(row) ? BUBBLE_GAP + stripLayout(row.pics, bubbleTextWidth(width)).h : row.images ? BUBBLE_GAP + IMAGES_LINE_H : 0)
+      return markdownHeight(saidText(row) || "", bubbleTextWidth(width), null, k, zoom)
+        + (showsPictures(row) ? BUBBLE_GAP + stripLayout(picsOf(row), bubbleTextWidth(width)).h : row.images ? BUBBLE_GAP + IMAGES_LINE_H : 0)
         + 2 * BUBBLE_PAD_Y + 2 * ROW_PAD_Y;
     case "assistant": return markdownHeight(row.text || "", width, null, k, zoom) + 2 * ROW_PAD_Y;
     case "tools": {
-      const pics = showsPictures(row) ? CHIP_GAP + stripLayout(row.pics, width, !open).h : 0;
+      const pics = showsPictures(row) ? CHIP_GAP + stripLayout(picsOf(row), width, !open).h : 0;
       return CHIP_ROW + (open ? callCount(row) * CALL_H + CALLS_PAD : 0) + pics;
     }
     case "fold": return CHIP_ROW;

@@ -1,17 +1,19 @@
+import * as D from "./core/design.js";
+import { CONTROL, ICON_SIZE, MOTION, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { Textarea, TextareaState } from "gpui-base";
-import { div, v_flex, h_flex } from "./ui.js";
+import { div, v_flex, h_flex, host } from "./ui.js";
 import { agents, panes, exec, hc, run, window, pickFiles } from "herdr";
-import { icon, SPIN_MS, currentAgent, elsewhere, sayElsewhere } from "./state.js";
+import { icon, currentAgent, elsewhere, sayElsewhere } from "./state.js";
 import { revealTerminal } from "./terminal.js";
 import * as sidecar from "./sidecar.js";
 import { setting, textScale } from "./config.js";
 import { round, spec, iconPath } from "./buttons.js";
-import { custom } from "./custom.js";
+import { custom, inner } from "./custom.js";
 import { gateAt, onWindows } from "./desk.js";
 import { keepKeys } from "./keys.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
-import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
+import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks, clipAnchor } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
 import { tr, live } from "./core/i18n.js";
 import { held } from "./core/hold.js";
@@ -123,7 +125,7 @@ export function windowTop(top, pick, n, rows = SLASH_ROWS) {
   else if (pick >= t + rows) t = pick - rows + 1;
   return t;
 }
-const ROW_PX = 30;
+const ROW_PX = CONTROL.m;
 
 
 export function pastedFiles(lines) {
@@ -463,50 +465,49 @@ export class Composer {
     const all = this.receiptsOf(address);
     if (!all.length) return null;
     const shown = all.slice(-RECEIPT_ROWS);
-    const act = (id, label, fn, tip, strong = false) => div().id(id).flex_none().h(20).px(6).flex().items_center().rounded(5).text_size(11.5)
+    const act = (id, label, fn, tip, strong = false) => div().id(id).flex_none().h(CONTROL.s).px(SPACE.s2).flex().items_center().rounded(RADIUS.s).text_size(TYPE.meta.size)
       .text_color(strong ? t.foreground : t.muted).when(strong, (el) => el.bg(t.raised).font_weight(600)).when(Boolean(tip), (el) => el.tooltip(tip)).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => fn(cx)).child(label);
     const again = (r) => (cx) => cx.spawn((cx) => this.retryReceipt(address, r.id, cx));
-    const drop = (r) => act(`receipt-drop-${r.id}`, "×", (cx) => this.dropReceipt(address, r.id, cx), tr("Dismiss"));
+    const drop = (r) => act(`receipt-drop-${r.id}`, svg(icon("close")).size(ICON_SIZE), (cx) => this.dropReceipt(address, r.id, cx), tr("Dismiss"));
     const one = (r) => {
       const stuck = receiptStuck(r), full = boxFull(r), asks = agentAsks(r), wide = full || asks, files = filesLabel(r.files), text = receiptPreview(r.text);
-      return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(4).py(6)
-        .child(v_flex().max_w(bubbleWidth(w)).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(16).bg(t.raised).text_color(t.foreground)
-          .when(Boolean(text), (el) => el.child(div().text_size(16 * textScale()).child(text)))
+      return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(SPACE.s1).py(SPACE.s2)
+        .child(v_flex().max_w(bubbleWidth(w)).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(RADIUS.xl).bg(t.raised).text_color(t.foreground)
+          .when(Boolean(text), (el) => el.child(div().text_size(TYPE.chat.size * textScale()).child(text)))
           .when(Boolean(files), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(files))))
-        .child((wide ? v_flex().items_end() : h_flex().items_center()).id(`receipt-state-${r.id}`).max_w(bubbleWidth(w)).gap(4).text_size(11.5)
+        .child((wide ? v_flex().items_end() : h_flex().items_center()).id(`receipt-state-${r.id}`).max_w(bubbleWidth(w)).gap(SPACE.s1).text_size(TYPE.meta.size)
           .text_color(stuck ? t.foreground : t.muted)
-          .when(r.state === "sending" || r.state === "clearing", (el) => el.child(svg(icon("spinner")).size(10).text_color(t.dim).spin(SPIN_MS)))
-          .child(h_flex().min_w(0).gap(6).items_center()
-            .when(stuck, (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))
+          .when(r.state === "sending" || r.state === "clearing", (el) => el.child(svg(icon("spinner")).size(ICON_SIZE).text_color(t.dim).spin(MOTION.spin)))
+          .child(h_flex().min_w(0).gap(SPACE.s2).items_center()
+            .when(stuck, (el) => el.child(D.dot(div(), t.blocked)))
             .child(div().min_w(0).when(!wide, (el) => el.truncate()).child(stuck ? tr(r.note || NOT_SENT) : tr(RECEIPT_STATE[r.state] ?? ""))))
           .when(stuck && !wide, (el) => el.child(act(`receipt-retry-${r.id}`, tr("Retry"), again(r))).child(drop(r)))
-          .when(wide, (el) => el.child(h_flex().gap(4).items_center()
+          .when(wide, (el) => el.child(h_flex().gap(SPACE.s1).items_center()
             .child(full ? act(`receipt-clear-${r.id}`, tr("Clear and resend"), again(r), tr("Erases the text in the agent's box, then sends this message"), true)
               : act(`receipt-retry-${r.id}`, tr("Retry"), again(r), tr("Sends it once the agent's question is answered")))
             .child(act(`receipt-terminal-${r.id}`, tr("Open terminal"), () => revealTerminal(address)))
             .child(drop(r)))));
     };
     return v_flex().id("receipts").w_full().gap(0)
-      .when(all.length > shown.length, (el) => el.child(h_flex().id("receipts-more").w_full().justify_end().h(18).text_size(11).text_color(t.dim)
+      .when(all.length > shown.length, (el) => el.child(h_flex().id("receipts-more").w_full().justify_end().h(CONTROL.s).text_size(TYPE.meta.size).text_color(t.dim)
         .child(tr("+{0} earlier", all.length - shown.length))))
       .children(shown.map(one));
   }
 
-  tools(t, branch, empty) {
+  tools(t, branch, empty, tags = []) {
     const names = custom().buttons["输入框"], right = names.findIndex((n) => n === "分支" || n === "发送");
     const one = (n) => {
-      if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: tr("Attach files"), onClick: (_e, cx) => cx.spawn((cx) => this.attach(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(15) }) : null;
-      if (n === "分支") return branch ? h_flex().id("branch").min_w(0).gap(4).items_center().text_size(12).text_color(t.muted)
-        .child(svg(iconPath(spec(n).icon ?? "branch")).size(12).flex_none()).child(div().max_w(200).truncate().child(spec(n).label ?? branch)) : null;
-      if (n === "发送") return div().id("send").size(28).flex_none().flex().items_center().justify_center().rounded(14)
-        .bg(empty ? t.chrome : t.accent).text_color(empty ? t.dim : t.background)
-        .on_click((_e, cx) => cx.spawn((cx) => this.submit(cx)))
-        .child(svg(iconPath(spec(n).icon ?? "send")).size(14));
+      if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: tr("Attach files"), onClick: (_e, cx) => cx.spawn((cx) => this.attach(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(ICON_SIZE) }) : null;
+      if (n === "分支") return branch ? h_flex().id("branch").min_w(0).px(SPACE.s2).gap(SPACE.s2).items_center().text_size(TYPE.ui.size).text_color(t.muted)
+        .child(svg(iconPath(spec(n).icon ?? "branch")).size(ICON_SIZE).flex_none()).child(div().max_w(200).truncate().child(spec(n).label ?? branch)) : null;
+      if (n === "发送") return D.button(div().id("send").tooltip(tr("Send")), t, { kind: empty ? "sec" : "pri", icon: true, round: inner(RADIUS.xl, SPACE.s2), fn: (cx) => cx.spawn((cx) => this.submit(cx)) }).when(empty, (el) => el.text_color(t.dim))
+        .child(svg(iconPath(spec(n).icon ?? "send")).size(ICON_SIZE));
       return round(t, n);
     };
-    return h_flex().gap(8).items_center().children(names.slice(0, right).map(one).filter(Boolean))
-      .child(div().flex_1()).children(names.slice(right).map(one).filter(Boolean));
+    return h_flex().gap(SPACE.s1).items_center().children(names.slice(0, right).map(one).filter(Boolean))
+      .when(!tags.length, (el) => el.child(div().flex_1())).when(tags.length > 0, (el) => el.child(h_flex().id("tags").flex_1().min_w(0).px(SPACE.s2).gap(SPACE.s2).items_center().overflow_hidden().text_size(TYPE.ui.size).text_color(t.muted)
+        .children(tags.flatMap((x, i) => [...(i ? ["·"] : []), h_flex().min_w(0).gap(SPACE.s1).items_center().when(x.warn, (el) => el.text_color(t.foreground).child(D.dot(div(), t.blocked))).child(div().truncate().child(x.kind === "effort" ? tr("thinking {0}", x.text) : x.text))])))).children(names.slice(right).map(one).filter(Boolean));
   }
 
   render(agent, t) {
@@ -516,52 +517,46 @@ export class Composer {
     if (!b) return div();
     const s = this.slash();
     const shown = s ? s.items.slice(s.top, s.top + SLASH_ROWS) : [];
-    const row = (c, j) => h_flex().id(`slash-${s.top + j}`).w_full().h(ROW_PX).px(10).gap(10).items_center().rounded(8)
+    const row = (c, j) => h_flex().id(`slash-${s.top + j}`).w_full().h(ROW_PX).px(SPACE.s3).gap(SPACE.s2).items_center().rounded(inner(RADIUS.l, SPACE.s1))
       .when(s.top + j === s.pick, (el) => el.bg(t.hover))
       .hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => this.complete(s, c, cx))
-      .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child(s.kind === "arg" ? c.name : `/${c.name}`))
-      .when(Boolean(c.hint), (el) => el.child(div().flex_none().text_size(12).text_color(t.dim).child(c.hint)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(c.description || ""))
-      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(tr("needs a value"))));
+      .child(div().flex_none().text_size(TYPE.ui.size).font_semibold().text_color(t.foreground).child(s.kind === "arg" ? c.name : `/${c.name}`))
+      .when(Boolean(c.hint), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.dim).child(c.hint)))
+      .child(div().flex_1().min_w(0).truncate().text_size(TYPE.meta.size).text_color(t.muted).child(c.description || ""))
+      .when(Boolean(c.screen), (el) => el.child(div().flex_none().text_size(TYPE.meta.size).text_color(t.dim).child(tr("needs a value"))));
     const more = s && s.items.length > SLASH_ROWS
-      ? div().id("slash-more").w_full().px(10).pt(2).text_size(11).text_color(t.dim)
+      ? div().id("slash-more").w_full().px(SPACE.s3).py(SPACE.s1).text_size(TYPE.meta.size).text_color(t.dim)
         .child(tr("{0}–{1} of {2}", s.top + 1, s.top + shown.length, s.items.length))
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
     const quote = this.quoteOf(this.address);
-    const tag = (x) => h_flex().h(22).px(8).gap(4).items_center().rounded(11).flex_none().text_size(11.5)
-      .bg(t.raised).text_color(x.warn ? t.foreground : t.muted).border(1).border_color(t.raised)
-      .when(Boolean(x.warn), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t.blocked)))      .child(div().max_w(220).truncate().child(x.text));
-    const fileChip = (p, i) => h_flex().id(`file-${i}`).h(24).pl(8).pr(4).gap(4).items_center().rounded(8).bg(t.chrome).text_size(12).text_color(t.foreground)
+    const fileChip = (p, i) => h_flex().id(`file-${i}`).h(CONTROL.s).pl(SPACE.s2).pr(SPACE.s1).gap(SPACE.s1).items_center().rounded(RADIUS.m).bg(t.chrome).text_size(TYPE.meta.size).text_color(t.foreground)
       .child(div().max_w(180).truncate().child(base(p)))
-      .child(div().id(`file-x-${i}`).size(16).flex().items_center().justify_center().rounded(4).text_color(t.muted).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { this.files = this.files.filter((f) => f !== p); cx.notify(); }).child("×"));
-    return v_flex().id("composer").w_full().px(16).pb(14).pt(6).gap(6).items_center()
+      .child(div().id(`file-x-${i}`).size(ICON_SIZE).flex().items_center().justify_center().rounded(RADIUS.s).text_color(t.muted).hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { this.files = this.files.filter((f) => f !== p); cx.notify(); }).child(svg(icon("close")).size(ICON_SIZE)));
+    return v_flex().id("composer").w_full().px(SPACE.s4).pb(SPACE.s4).pt(SPACE.s2).gap(SPACE.s2).items_center()
       .key_context(PASTE_CONTEXT)
       .on_action(SPACE_KEYS["ctrl-alt-up"][0], () => run("space.prev")).on_action(SPACE_KEYS["ctrl-alt-down"][0], () => run("space.next"))
       .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); if (text && onWindows()) return this.putText(text, cx); cx.spawn((cx) => this.paste(cx, text)); })
-      .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(5).items_center().overflow_x_scroll().children(tags.map(tag))))
-      .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(4).gap(0).rounded(12).bg(t.raised)
+      .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(SPACE.s1).gap(0).rounded(RADIUS.l).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
-      .when(Boolean(quote), (el) => el.child(h_flex().id("quote").w_full().max_w(800).px(12).gap(6).items_center().text_size(12)
+      .when(Boolean(quote), (el) => el.child(h_flex().id("quote").w_full().max_w(800).px(SPACE.s3).gap(SPACE.s2).items_center().text_size(TYPE.meta.size)
         .child(div().flex_none().text_color(t.dim).child(tr("Re")))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`"${clipAnchor(quote.anchor, quote.selected ? 60 : 40)}"`))
-        .child(div().id("quote-x").size(18).flex_none().flex().items_center().justify_center().rounded(4).text_color(t.dim)
-          .tooltip(tr("Remove quote")).hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click((_e, cx) => this.clearQuote(this.address, cx)).child("×"))))
-      .child(v_flex().id("box").w_full().max_w(800).rounded(16).bg(t.raised).border(1).border_color(t.border).shadow_sm().px(12).pt(10).pb(8).gap(6)
-        .when(this.files.length > 0, (el) => el.child(h_flex().gap(6).flex_wrap().children(this.files.map(fileChip))))
-        .child(div().id("slash-keys").w_full()
+        .child(D.button(div().id("quote-x").tooltip(tr("Remove quote")), t, { kind: "ghost", small: true, icon: true, fn: (cx) => this.clearQuote(this.address, cx) }).child(svg(icon("close")).size(ICON_SIZE)))))
+      .child(D.plate(v_flex().id("box").w_full(), host, "composer", { k: custom().style.radius, fill: t.raised, line: t.border }).max_w(800).shadow_sm().p(SPACE.s2 - NUDGE.hair).gap(SPACE.s2)
+        .when(this.files.length > 0, (el) => el.child(h_flex().gap(SPACE.s2).flex_wrap().children(this.files.map(fileChip))))
+        .child(div().id("slash-keys").w_full().px(SPACE.s2).pt(SPACE.s2)
           .when(Boolean(s), (el) => el.key_context(SLASH_CONTEXT))
           .on_action(SLASH.up, (_e, cx) => this.slashKey("up", cx))
           .on_action(SLASH.down, (_e, cx) => this.slashKey("down", cx))
           .on_action(SLASH.complete, (_e, cx) => this.slashKey("complete", cx))
           .on_action(SLASH.close, (_e, cx) => this.slashKey("close", cx))
-          .child(Textarea.new(b.input).w_full().text_size(16)))
-        .child(this.tools(t, branch, empty)))
-      .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(12)
+          .child(Textarea.new(b.input).w_full().text_size(TYPE.chat.size)))
+        .child(this.tools(t, branch, empty, setting("status_row") === "hide" ? [] : tags)))
+      .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(TYPE.meta.size)
         .text_color(this.note.bad ? t.foreground : t.muted).child(this.note.text)));
   }
 }

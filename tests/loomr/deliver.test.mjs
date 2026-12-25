@@ -1,10 +1,12 @@
-import { test, beforeEach } from "node:test";
+import { after, test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { keepDelivering, isDraft, AGAIN_MS, SOON_MS } from "../../mods/loomr/deliver.js";
 
 beforeEach(() => reset());
-const quick = () => { const cx = { asked: [], spawn: (f) => f(cx), timer: { after: (ms, f) => { cx.asked.push(ms); setTimeout(() => f(cx), ms / 100); } } }; return cx; };
+let over = false;
+after(() => { over = true; });
+const quick = () => { const cx = { asked: [], spawn: (f) => f(cx), timer: { after: (ms, f) => { cx.asked.push(ms); setTimeout(() => { if (!over) f(cx); }, ms / 100); } } }; return cx; };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const DIR = "/home/test/loomr/.state";
 async function live(said, body) {

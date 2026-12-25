@@ -94,10 +94,25 @@ export const newer = (terminal, after, until, path, pictures = false) => read(te
 export const search = (terminal, q, before = null, path = null) => read(terminal, () => call("search", ["--terminal", terminal, "--q", String(q),
   ...(before != null ? ["--before", String(before)] : []), ...(path ? ["--path", path] : []), "--cache", cachePath()]), (a) => !a.error && (a.end?.path ?? null) === null);
 export const picturesDir = () => `${appHome()}/flockbook/pictures`;
+async function copied(pic) {
+  const cut = Math.max(pic.file.lastIndexOf("/"), pic.file.lastIndexOf("\\")), name = pic.file.slice(cut + 1), dir = pic.file.slice(0, cut + 1), to = `${picturesDir()}/own-${pic.digest}`;
+  try {
+    if (window()?.platform === "windows") {
+      const r = await exec("robocopy", [`${dir.replace(/\//g, "\\")}.`, to.replace(/\//g, "\\"), name, "/is", "/r:0", `/max:${COPY_MOST}`, "/njh", "/njs", "/ndl", "/nfl", "/np"], { timeout: 20_000 });
+      if (r.code !== 1 && r.code !== 3) return null;
+    } else {
+      await exec("mkdir", ["-p", to]);
+      if ((await exec("cp", [pic.file.replace(/^~/, home()), `${to}/${name}`], { timeout: 20_000 })).code !== 0) return null;
+    }
+  } catch { return null; }
+  return { type: "picture", ok: true, path: `${to}/${name}` };
+}
 export async function picture(log, pic, box = null) {
+  if (pic?.attached) return copied(pic);
   const a = await call("picture", ["--log", log, "--pic", JSON.stringify(pic), "--dir", picturesDir(), ...(box === "view" ? ["--view"] : box ? ["--box", `${box.w}x${box.h}`] : ["--full"])]);
   return a.error ? null : a.lines.find((l) => l.type === "picture") ?? null;
 }
+const COPY_MOST = 50 * 1024 * 1024;
 const PICTURE_FILE = /^[a-z]:[\\/][^"<>|?*\0-\x1f]*\.(?:png|jpe?g|gif|webp|bmp)$/i;
 export async function openPictureOnWindows(path, run = exec) {
   if (!PICTURE_FILE.test(String(path ?? ""))) return { why: tr("The picture could not be opened.") };

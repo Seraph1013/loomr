@@ -1,9 +1,8 @@
+import { MARKED } from "./core/design.js";
 import { theme as herdrTheme } from "herdr";
-import { LIGHT, DARK } from "./core/custom.js";
 import { custom } from "./custom.js";
 
-export { LIGHT, DARK };
-export const MARK = "#8080804d", MARK_CURRENT = "#808080a6";
+export const MARK = MARKED.found, MARK_CURRENT = MARKED.current;
 
 export function isLight(color) {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i.exec(String(color ?? ""));

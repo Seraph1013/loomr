@@ -1,3 +1,4 @@
+import { CONTROL, ICON_SIZE, MARKED, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, appHome } from "herdr";
@@ -11,7 +12,7 @@ import { held } from "./core/hold.js";
 export const KEY_VIEWER = "flockbook.viewer";
 export const VIEW_SIDE = 2048;
 export const SIDE = 64, TOP = 56, BOTTOM = 56;
-const BTN = 36;
+const BTN = CONTROL.m;
 export const layoutSize = (sz, zoom = 1) => ({ w: Math.round((sz?.width ?? 0) / zoom), h: Math.round((sz?.height ?? 0) / zoom) });
 
 export const step = (i, n, d) => Math.max(0, Math.min(n - 1, i + d));
@@ -113,20 +114,20 @@ export class ViewerView {
     const { w, h } = this.size;
     const keep = (_e, cx) => cx?.stop_propagation?.();
     const pic = this.v.pic, fit = pic && w > 0 ? viewFit(pic, w, h) : null, s = this.v.shown();
-    const pill = (id, child) => div().id(id).h(28).px(12).flex().items_center().rounded(14).bg(t.chrome).border(1).border_color(t.border)
-      .text_size(12.5).text_color(t.foreground).child(child);
-    const btn = (id, name, tip, off, action) => div().id(id).size(BTN).flex().items_center().justify_center().rounded(BTN / 2)
+    const pill = (id, child) => div().id(id).h(CONTROL.m).px(SPACE.s3).flex().items_center().rounded(RADIUS.m).bg(t.chrome).border(1).border_color(t.border)
+      .text_size(TYPE.ui.size).text_color(t.foreground).child(child);
+    const btn = (id, name, tip, off, action) => div().id(id).size(BTN).flex().items_center().justify_center().rounded(RADIUS.m)
       .bg(t.chrome).border(1).border_color(t.border).text_color(off ? t.dim : t.foreground).tooltip(tip)
       .when(off, (el) => el.opacity(0.4))
       .when(!off, (el) => el.hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx?.stop_propagation?.(); action(cx); }))
-      .on_mouse_down("left", keep).child(svg(icon(name)).size(16));
-    const kids = [div().absolute().inset_0().bg("#000000").opacity(0.82)];
+      .on_mouse_down("left", keep).child(svg(icon(name)).size(ICON_SIZE));
+    const kids = [div().absolute().inset_0().bg(MARKED.behind).opacity(0.82)];
     if (fit) {
-      const box = div().id("viewer-pic").absolute().left(fit.x).top(fit.y).w(fit.w).h(fit.h).rounded(6).overflow_hidden()
+      const box = div().id("viewer-pic").absolute().left(fit.x).top(fit.y).w(fit.w).h(fit.h).rounded(RADIUS.s).overflow_hidden()
         .on_mouse_down("left", keep).on_click((_e, cx) => cx?.stop_propagation?.());
       kids.push(s.src ? box.child(image(s.src).w(fit.w).h(fit.h))
-        : box.bg(t.chrome).border(1).border_color(t.border).flex().items_center().justify_center().text_size(13).text_color(t.muted)
-          .child(s.failed ? div().px(12).text_center().child(s.why ? tr("Picture not available. {0}", s.why) : tr("Picture not available")) : tr("Loading…")));
+        : box.bg(t.chrome).border(1).border_color(t.border).flex().items_center().justify_center().text_size(TYPE.ui.size).text_color(t.muted)
+          .child(s.failed ? div().px(SPACE.s3).text_center().child(s.why ? tr("Picture not available. {0}", s.why) : tr("Picture not available")) : tr("Loading…")));
     }
     if (this.v.n > 1 && w > 0) {
       const mid = Math.round(h / 2 - BTN / 2);

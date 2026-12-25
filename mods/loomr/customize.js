@@ -1,11 +1,18 @@
+import * as D from "./core/design.js";
+import { CONTROL, ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
 import { shared, fonts } from "herdr";
 import { div, h_flex, v_flex } from "./ui.js";
 import { PLACES, ACCENTS } from "./core/custom.js";
-import { custom, customErrors, usingNow, errorLine, KEY_CUSTOM, setItem, restoreDefaults, useExample, openUserFile, userFile } from "./custom.js";
+import { custom, customErrors, inner, usingNow, errorLine, KEY_CUSTOM, setItem, useExample } from "./custom.js";
+import { textScale } from "./config.js";
+import { openMenu } from "./menu.js";
 import { spec } from "./buttons.js";
+import { icon } from "./state.js";
 import { tr, nameOf } from "./core/i18n.js";
 
+const SPARE = { "侧栏上方": ["新标签"], "侧栏下方": ["Herdr 设置"] };
 const FONTS = ["Geist", "Microsoft YaHei UI", "Segoe UI", "DengXian", "PingFang SC", "Helvetica Neue"];
 const EXAMPLES = [["upstream", "上游原样"], ["compact", "紧凑"], ["green-panel", "灰绿右栏"]];
 const PLACED = ["侧栏顶部", "侧栏上方", "工作区标题", "侧栏下方", "输入框", "右栏页签", "右栏卡片", "消息悬停", "消息菜单"];
@@ -36,24 +43,44 @@ export class CustomPart {
     cx.spawn(async (cx) => { this.note = (await run()) ? tr("Changed. Your old file is saved as custom.backup-date.json.") : tr("Not changed; the file is as it was."); cx.notify(); });
   }
 
-  view(t) {
-    const cfg = custom(), errors = customErrors(), off = errors.length > 0;
-    const pill = (id, label, on, fn) => div().id(id).h(26).px(11).flex().items_center().rounded(13).text_size(12.5).flex_none()
-      .bg(on ? t.selected : t.raised).text_color(on ? t.foreground : off ? t.dim : t.muted).when(on, (el) => el.font_semibold())
-      .when(!off, (el) => el.hover((s) => s.bg(t.hover)).on_click((_e, cx) => fn(cx))).child(label);
-    const row = (id, title, about, body) => v_flex().id(id).w_full().py(11).gap(8)
-      .child(h_flex().w_full().gap(10).items_center().child(div().flex_none().text_size(13.5).text_color(t.foreground).child(title))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(about)))
-      .child(h_flex().w_full().gap(6).flex_wrap().items_center().children(body));
-    const step = (key, title, about, path, now, by, min, max, unit = "") => row(`cus-${key}`, title, about, [
-      pill(`cus-${key}-less`, "−", false, (cx) => this.set(path, Math.max(min, now - by), cx)),
-      div().id(`cus-${key}-now`).min_w(54).flex_none().flex().justify_center().text_size(12.5).text_color(t.foreground).child(`${now}${unit}`),
-      pill(`cus-${key}-more`, "+", false, (cx) => this.set(path, Math.min(max, now + by), cx)),
-      pill(`cus-${key}-default`, nameOf("默认"), rawAt(path) === undefined, (cx) => this.set(path, undefined, cx)),
-    ]);
-    const have = (() => { try { return fonts() ?? []; } catch { return []; } })();
-    const accent = rawAt(["外观", "强调色"]) ?? null;
-    const where = !cfg.panel.shown ? "隐藏" : cfg.below ? "下边" : cfg.order.indexOf("右栏") > cfg.order.indexOf("对话") ? "右" : "左";
+  errors(t) {
+    const errors = customErrors();
+    return errors.length ? [v_flex().id("cus-errors").w_full().mt(SPACE.s2).px(SPACE.s4).py(SPACE.s3).gap(SPACE.s1).rounded(RADIUS.l).bg(t.raised)
+      .child(D.words(div().font_semibold(), t).text_color(t.foreground).child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow())))
+      .children(errors.slice(0, 8).map((e, i) => D.words(div().id(`cus-error-${i}`).w_full(), t).text_color(t.foreground).child(`${i + 1}. ${errorLine(e)}`)))] : [];
+  }
+  off() { return customErrors().length > 0; }
+  button(t, id, label, fn, opts = {}) { return D.button(div().id(id), t, { off: this.off(), fn, ...opts }).child(label); }
+  segments(t, key, list, now, fn) { return D.segments(h_flex(), t).children(list.map(([value, label]) => D.segment(div().id(`cus-${key}-${value}`).role("button"), t, now === value, { off: this.off(), round: inner(RADIUS.m, SPACE.s1), fn: (cx) => fn(value, cx) }).child(label))); }
+  stepper(t, key, path, now, by, min, max) {
+    const to = (v) => (cx) => this.set(path, Math.max(min, Math.min(max, v)), cx), side = (id, label, fn) => D.segment(div().id(`cus-${key}-${id}`).role("button"), t, false, { off: this.off(), round: inner(RADIUS.m, SPACE.s1), fn }).child(label);
+    return h_flex().gap(SPACE.s1).items_center().when(rawAt(path) !== undefined, (el) => el.child(this.button(t, `cus-${key}-default`, nameOf("默认"), (cx) => this.set(path, undefined, cx), { kind: "ghost" })))
+      .child(D.segments(h_flex(), t).child(side("less", "\u2212", to(now - by))).child(D.segment(div().id(`cus-${key}-now`).min_w(56).justify_center(), t, true).child(String(now))).child(side("more", "+", to(now + by))));
+  }
+
+  look(t) {
+    const cfg = custom(), accent = rawAt(["外观", "强调色"]) ?? null, have = (() => { try { return fonts() ?? []; } catch { return []; } })(), sizes = ["外观", "间距"], corner = ["外观", "圆角"];
+    const swatch = ([name, hex]) => D.button(div().id(`cus-accent-${name}`).role("button").accessibility_label(nameOf(name)).tooltip(nameOf(name)), t, { kind: "ghost", icon: true, off: this.off(), fn: (cx) => this.set(["外观", "强调色"], hex ?? undefined, cx) })
+      .when(accent === hex, (el) => el.border_color(t.foreground)).child(div().size(ICON_SIZE).rounded_full().bg(hex ?? t.foreground));
+    const named = FONTS.filter((f) => f === "Geist" || have.includes(f)), font = cfg.uiFont ?? "Geist";
+    const pickFont = () => openMenu(named.map((f) => ({ label: f === "Geist" ? tr("Geist (default)") : f, act: "set-custom", args: { path: ["外观", "界面字体"], value: f === "Geist" ? null : f } })), this.fontAt ?? "pointer");
+    const under = (e) => { const b = e?.bounds; if (b && e.position) this.fontAt = { x: b.x, y: b.y + b.height + SPACE.s1 }; };
+    const chat = rawAt(["外观", "对话字号"]) ?? Math.round(16 * textScale());
+    return [
+      settingLine(t, "cus-accent", tr("Accent color"), tr("The send button, the current row and selection marks"), v_flex().items_end().gap(SPACE.s1).child(h_flex().gap(SPACE.s1).children(ACCENTS.map(swatch)))
+        .child(h_flex().gap(SPACE.s1).child(D.field(h_flex().id("cus-accent-typed").w(112).flex_none(), t).child(D.typing(Input.new(this.hex), t))).child(this.button(t, "cus-accent-use", tr("Use this"), (cx) => this.typed(cx))))),
+      settingLine(t, "cus-font", tr("Interface font"), tr("Only fonts on this computer; write any other in the file"), D.press(D.field(h_flex().id("cus-font-open").role("button").w(200).on_mouse_move(under), t), t, pickFont, { lined: true }).child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(font)).child(svg(icon("chevron-down")).size(ICON_SIZE))),
+      settingLine(t, "cus-size", tr("Interface size"), tr("Sidebar, panel and menus"), this.stepper(t, "size", ["外观", "界面字号"], cfg.style.font * TYPE.ui.size, 1, 10, 20)),
+      settingLine(t, "cus-chat", tr("Chat text size"), tr("Messages, code and tables"), this.stepper(t, "chat", ["外观", "对话字号"], chat, 1, 12, 24)),
+      settingLine(t, "cus-gap", tr("Spacing"), tr("Every step is a multiple of 4"), this.segments(t, "gap", ["紧凑", "标准", "宽松"].map((x) => [x, nameOf(x)]), rawAt(sizes) ?? "标准", (v, cx) => this.set(sizes, v === "标准" ? undefined : v, cx))),
+      settingLine(t, "cus-round", tr("Corners"), tr("Changes the outermost shape; the inner ones follow"), this.segments(t, "round", ["直角", "小", "标准", "大"].map((x) => [x, nameOf(x)]), rawAt(corner) ?? "标准", (v, cx) => this.set(corner, v === "标准" ? undefined : v, cx))),
+      settingLine(t, "cus-examples", tr("Ready-made looks"), tr("Replaces the whole file; yours is backed up first"), h_flex().gap(SPACE.s1).children(EXAMPLES.map(([id, name]) => this.button(t, `cus-ex-${id}`, this.sure === id ? tr("Click again to switch to {0}", nameOf(name)) : nameOf(name), (cx) => this.twice(id, () => useExample(id), cx), { kind: this.sure === id ? "dan" : "sec", off: false })))),
+    ];
+  }
+
+  layout(t) {
+    const cfg = custom(), where = !cfg.panel.shown ? "隐藏" : cfg.below ? "下边" : cfg.order.indexOf("右栏") > cfg.order.indexOf("对话") ? "右" : "左", set = (path, plain) => (v, cx) => this.set(path, v === plain ? undefined : v, cx);
+    const screen = rawAt(["布局", "对话和终端"]) ?? "切换", tab = rawAt(["布局", "右栏", "默认页签"]) ?? "收件箱";
     const move = (to, cx) => cx.spawn(async (cx) => {
       if (to === "隐藏") await setItem(["布局", "右栏", "显示"], false);
       else {
@@ -63,44 +90,36 @@ export class CustomPart {
       }
       cx.notify();
     });
-    const toggles = PLACED.map((place) => {
-      const p = PLACES[place], shown = cfg.buttons[place], all = [...new Set([...p.list, ...shown])];
-      return h_flex().id(`cus-at-${place}`).w_full().gap(6).flex_wrap().items_center()
-        .child(div().w(84).flex_none().text_size(12).text_color(t.muted).child(nameOf(place)))
-        .children(all.map((n) => {
-          const on = shown.includes(n), must = p.must?.includes(n);
-          return pill(`cus-b-${place}-${n}`, `${on ? "✓ " : ""}${spec(n).label ?? nameOf(n)}`, on, (cx) => {
-            if (must) { this.note = tr("\"{0}\" cannot be hidden.", nameOf(n)); cx.notify(); return; }
-            const next = on ? shown.filter((x) => x !== n) : all.filter((x) => x === n || shown.includes(x));
-            this.set(["按钮", place], next, cx);
-          });
-        }));
-    });
-    return v_flex().w_full()
-      .child(div().pt(18).pb(2).text_size(11.5).text_color(t.muted).child(tr("Customize")))
-      .when(off, (el) => el.child(v_flex().id("cus-errors").w_full().my(8).p(12).gap(6).rounded(10).bg(t.raised).border(1).border_color(t.border).text_size(12.5).text_color(t.foreground)
-        .child(div().font_semibold().child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow())))
-        .children(errors.slice(0, 8).map((e, i) => div().id(`cus-error-${i}`).w_full().whitespace_normal().child(`${i + 1}. ${errorLine(e)}`)))))
-      .child(row("cus-accent", tr("Accent color"), tr("The send button, Lead marks and selection marks, in light and dark"), [
-        ...ACCENTS.map(([name, hex]) => pill(`cus-accent-${name}`, h_flex().gap(6).items_center().when(Boolean(hex), (el) => el.child(div().size(10).rounded(5).bg(hex ?? t.accent))).child(nameOf(name)), accent === hex, (cx) => this.set(["外观", "强调色"], hex ?? undefined, cx))),
-        div().id("cus-accent-typed").w(110).flex_none().rounded(13).px(10).bg(t.raised).child(Input.new(this.hex).h(26).bg("#00000000").border_0().text_size(12.5).text_color(t.foreground)),
-        pill("cus-accent-use", tr("Use this"), false, (cx) => this.typed(cx)),
-      ]))
-      .child(row("cus-font", tr("Interface font"), tr("Only fonts on this computer; write any other in the file"), FONTS.filter((f) => f === "Geist" || have.includes(f))
-        .map((f) => pill(`cus-font-${f}`, f === "Geist" ? tr("Geist (default)") : f, (cfg.uiFont ?? "Geist") === f, (cx) => this.set(["外观", "界面字体"], f === "Geist" ? undefined : f, cx)))))
-      .child(step("size", tr("Interface size"), tr("Sidebar, panel and menus; the chat uses Text size above"), ["外观", "界面字号"], rawAt(["外观", "界面字号"]) ?? 13, 1, 10, 20))
-      .child(step("side", tr("Sidebar width"), tr("You can also drag its edge"), ["布局", "侧栏", "宽"], cfg.side.width ?? 250, 20, 180, 480))
-      .child(step("panel", tr("Panel width"), tr("In a narrow window the panel folds away; open it with Panel above the chat"), ["布局", "右栏", "宽"], cfg.panel.width ?? 380, 20, 260, 800))
-      .child(row("cus-where", tr("Panel place"), tr("When hidden, the Panel button shows how many things wait for you"), ["右", "左", "下边", "隐藏"].map((x) => pill(`cus-where-${x}`, nameOf(x), where === x, (cx) => move(x, cx)))))
-      .child(v_flex().id("cus-buttons").w_full().py(11).gap(8)
-        .child(div().text_size(13.5).text_color(t.foreground).child(tr("Buttons")))
-        .child(div().text_size(12).text_color(t.muted).child(tr("Click to show or hide. Order, names, icons and your own buttons are set in the file.")))
-        .children(toggles))
-      .child(row("cus-examples", tr("Ready-made looks"), tr("Replaces the whole file; yours is backed up first"), EXAMPLES.map(([id, name]) => pill(`cus-ex-${id}`, this.sure === id ? tr("Click again to switch to {0}", nameOf(name)) : nameOf(name), this.sure === id, (cx) => this.twice(id, () => useExample(id), cx)))))
-      .child(row("cus-file", tr("Custom file"), userFile(), [
-        div().id("cus-open").h(26).px(11).flex().items_center().rounded(13).bg(t.raised).text_size(12.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.spawn(() => openUserFile())).child(tr("Open the file")),
-        div().id("cus-reset").h(26).px(11).flex().items_center().rounded(13).bg(t.raised).text_size(12.5).text_color(t.foreground).when(this.sure === "reset", (el) => el.font_semibold()).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.twice("reset", restoreDefaults, cx)).child(this.sure === "reset" ? tr("Click again to restore") : tr("Restore defaults")),
-      ]));
+    return [
+      settingLine(t, "cus-side", tr("Sidebar width"), tr("You can also drag its edge"), this.stepper(t, "side", ["布局", "侧栏", "宽"], cfg.side.width ?? 250, 20, 180, 480)),
+      settingLine(t, "cus-panel", tr("Panel width"), tr("In a narrow window the panel folds away; open it with Panel above the chat"), this.stepper(t, "panel", ["布局", "右栏", "宽"], cfg.panel.width ?? 380, 20, 260, 800)),
+      settingLine(t, "cus-where", tr("Panel place"), tr("When hidden, the Panel button shows how many things wait for you"), this.segments(t, "where", ["右", "左", "下边", "隐藏"].map((x) => [x, nameOf(x)]), where, move)),
+      settingLine(t, "cus-tab", tr("The panel opens on"), tr("The tab it shows first"), this.segments(t, "tab", ["收件箱", "线程", "大纲"].map((x) => [x, nameOf(x)]), tab, set(["布局", "右栏", "默认页签"], "收件箱"))),
+      settingLine(t, "cus-screen", tr("Chat and terminals"), tr("One at a time, side by side, or one above the other"), this.segments(t, "screen", ["切换", "左右", "上下"].map((x) => [x, nameOf(x)]), screen, set(["布局", "对话和终端"], "切换"))),
+      settingLine(t, "cus-line", tr("Lines between areas"), tr("0 is none; the areas are told apart by their ground"), this.stepper(t, "line", ["外观", "分隔线"], cfg.rule ?? 0, 1, 0, 6)),
+    ];
   }
+
+  buttons(t) {
+    const cfg = custom(), chip = (place, n, shown, all) => {
+      const on = shown.includes(n), must = PLACES[place].must?.includes(n), label = spec(n).label ?? nameOf(n), id = `cus-b-${place}-${n}`;
+      return D.button(div().id(id).when(must, (el) => el.tooltip(tr("Always shown"))), t, { small: true, kind: on ? "sec" : "ghost", off: must || this.off(), fn: (cx) => this.set(["按钮", place], on ? shown.filter((x) => x !== n) : all.filter((x) => x === n || shown.includes(x)), cx) })
+        .when(!on, (el) => el.border(1).border_color(t.border)).child(svg(icon(must ? "lock" : on ? "check" : "plus")).size(ICON_SIZE)).child(label);
+    };
+    return [
+      D.small(h_flex().id("cus-locked").pt(SPACE.s1).pb(SPACE.s2).gap(SPACE.s2).items_center(), t).child(svg(icon("lock")).size(ICON_SIZE)).child(tr("Always shown. Order, names, icons and your own buttons are set in the file.")),
+      ...PLACED.map((place) => {
+        const shown = cfg.buttons[place], all = [...new Set([...PLACES[place].list, ...(SPARE[place] ?? []), ...shown])];
+        return h_flex().id(`cus-at-${place}`).w_full().min_h(CONTROL.m + SPACE.s2).py(SPACE.s1).gap(SPACE.s4).items_center().border_b(1).border_color(t.border)
+          .child(D.words(div().w(88).flex_none(), t).child(nameOf(place))).child(h_flex().flex_1().min_w(0).gap(SPACE.s1).flex_wrap().children(all.map((n) => chip(place, n, shown, all))));
+      }),
+    ];
+  }
+}
+
+export function settingLine(t, id, title, about, body) {
+  return h_flex().id(id).w_full().min_h(CONTROL.m + SPACE.s8).py(SPACE.s3).gap(SPACE.s6).items_center().border_b(1).border_color(t.border)
+    .child(v_flex().flex_1().min_w(0).child(div().text_size(TYPE.ui.size).line_height(TYPE.ui.line).font_medium().text_color(t.foreground).child(title))
+      .children(String(about ?? "").split("\n").filter(Boolean).map((l) => D.small(div().whitespace_normal(), t).child(l))))
+    .child(div().flex_none().child(body));
 }

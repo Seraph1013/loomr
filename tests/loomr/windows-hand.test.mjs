@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset } from "./stub/herdr.mjs";
-import { byId, textOf } from "./stub/ui.mjs";
+import { byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { setLang } from "../../core/i18n.js";
@@ -10,7 +10,8 @@ import { SideView } from "../../mods/loomr/side.js";
 import { ChatView, ROW_STEP } from "../../mods/loomr/chat.js";
 import { spaceItems } from "../../mods/loomr/menu.js";
 import { terminalTakes } from "../../mods/loomr/keys.js";
-import { realCodeBoxes, CODE_MARGIN } from "../../mods/loomr/mdblocks.js";
+import { realCodeBoxes } from "../../mods/loomr/mdblocks.js";
+import { CODE_MARGIN } from "../../mods/loomr/metrics.js";
 import { openPictureOnWindows } from "../../mods/loomr/sidecar.js";
 import { KEY_SCREEN, KEY_SIDEBAR } from "../../mods/loomr/state.js";
 

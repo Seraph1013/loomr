@@ -19,6 +19,7 @@ import {
   LED_COLOR, TERMINAL_STATES, terminalState, leadState, lru, compactThread, withLive, isPending, isSettled,
 } from "../core/view.js";
 import { SKINS, inkOf, nativeTheme } from "../mods/spec01-kit/skins.js";
+import { LIGHT } from "../core/design.js";
 import { fake, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
@@ -362,8 +363,7 @@ test("the scope button is a menu button: every click opens or closes the drawer,
     toggle.call(view, cx); assert.deepEqual([view.repo, view.scopeOpen, drawn], [repo, false, 2]);
   }
   const control = src.match(/^  scopeControl\(\) \{([\s\S]*?)^  \}/m)[1];
-  assert.equal(control.match(/on_click/g).length, 1, "one button, arrow included");
-  assert.match(control, /id\("scope-toggle"\).*[\s\S]*on_click\(\(_e, cx\) => this\.toggleScope\(cx\)\)/);
+  assert.match(control, /this\.btn\("scope-toggle", .*\(cx\) => this\.toggleScope\(cx\)/, "one button, arrow included");
   assert.doesNotMatch(src, /nextScope|lastRepo|switchScope/);
 });
 
@@ -384,17 +384,10 @@ test("minimal clean panel regressions: no half-line body clip, no avatar/quote b
   const src = english("../mods/spec01-panel/main.js");
   const block = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   assert.doesNotMatch(src, /\.max_h\([^)]*\)\.overflow_hidden\(\)/);
-  const cleanTaskCard = block("cleanTaskCard");
-  assert.ok(cleanTaskCard.length > 0, "cleanTaskCard method exists");
-  assert.ok(!cleanTaskCard.includes("this.avatar("), "cleanTaskCard has no avatar");
-  assert.ok(!cleanTaskCard.includes("this.quote("), "cleanTaskCard has no nested quote box");
-  const cleanTab = block("cleanTab");
-  assert.ok(cleanTab.length > 0, "cleanTab method exists");
-  assert.ok(!cleanTab.includes("rounded_full()"), "cleanTab has no alert dot");
-  assert.doesNotMatch(src, /cleanTab\("pending",\s*`待决 \(/);
+  const card = block("taskCard");
+  assert.ok(card.length > 0 && !card.includes("this.avatar(") && !card.includes("this.quote("), "no avatar, no nested quote box");
   const choices = block("choices");
-  assert.ok(choices.includes("min_h(") && choices.includes("whitespace_normal()"));
-  assert.ok(!choices.includes(".h(clean ? 30") && !choices.includes(".truncate()"));
+  assert.ok(choices.includes("D.option(") && choices.includes("D.words(") && !choices.includes(".truncate()"), "a choice wraps");
   assert.doesNotMatch(src, /okr/i);
 });
 
@@ -431,33 +424,16 @@ test("Flockbook-native calmText, summaryOf and fullPostText: quiet summaries wit
   assert.ok(summaryOf(full).clipped && [...summaryOf(full).text].length <= SUMMARY_CHARS);
 });
 
-test("Flockbook-native geometry regressions: 56px borderless bar, capsule tabs, borderless rounded choices/inputs, INK.chrome symmetry", () => {
-  const src = english("../mods/spec01-panel/main.js");
-  const block = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
-  assert.match(src, /const BAR_H = 56;/);
-  const render = block("render");
-  const cleanHead = render.match(/const head = clean\s*\?([\s\S]*?):\s*h_flex/)?.[1] ?? "";
-  assert.ok(cleanHead.includes(".h(BAR_H)") && cleanHead.includes(".bg(INK.chrome)"), "clean head uses 56px + INK.chrome");
-  assert.ok(!cleanHead.includes(".border_b("), "clean head has no bottom border");
-  const cleanTab = block("cleanTab");
-  assert.ok(cleanTab.includes(".rounded(14)") && cleanTab.includes(".bg(INK.well)") && cleanTab.includes(".bg(INK.hover)"));
-  assert.ok(!cleanTab.includes(".border_b("), "cleanTab has no 2px bottom underline");
-  const choices = block("choices");
-  const cleanChoices = choices.slice(choices.indexOf("const fill = softFill()"));
-  assert.ok(cleanChoices.includes(".rounded(12)") && cleanChoices.includes("INK.well") && cleanChoices.includes("INK.hover"));
-  assert.ok(!cleanChoices.includes("border_color(rec ?"), "clean choices drop solid dark borders");
-  const replyBox = block("cleanReplyBox");
-  assert.ok(replyBox.includes(".rounded(14)") && replyBox.includes(".bg(softFill())"));
-  const body = block("body");
-  assert.ok(body.includes(".h(34).pl(14).pr(7).gap(8).items_center().rounded(17).bg(softFill())"), "clean search box is a 34px pill on softFill");
-  assert.ok(body.includes('.id("search-clear").size(20).rounded(10)'), "its round × keeps 7px to the cap on every side");
-  const bodyText = block("cleanBodyText");
-  assert.ok(bodyText.includes("summaryOf(") && bodyText.includes('"Show more"') && bodyText.includes('"Show less"'));
-  assert.ok(block("pendingCard").includes("this.cleanBodyText("));
-  assert.ok(block("cleanTaskCard").includes("this.cleanBodyText("));
-  assert.ok(render.includes(".bg(INK.chrome)"), "root uses INK.chrome");
-  assert.ok(body.includes(".bg(INK.chrome)"), "pending/stream body uses INK.chrome");
-  assert.ok(block("scopeDrawer").includes(".bg(INK.chrome)"), "scopeDrawer uses INK.chrome");
+test("one set of components on every skin: no second geometry, no shape of its own, and every click goes through a component the keyboard reaches", () => {
+  const main = english("../mods/spec01-panel/main.js"), outline = english("../mods/spec01-panel/outline-tab.js");
+  for (const [f, src] of [["main.js", main], ["outline-tab.js", outline]]) {
+    assert.doesNotMatch(src, /INK\.clean|\bclean \?/, f + ": one geometry");
+    const clicks = [...src.matchAll(/\.on_click\(([^\r\n]{0,40})/g)].map((m) => m[1]).filter((x) => !/^stopOnly/.test(x));
+    assert.deepEqual(clicks, f === "main.js" ? [] : ["stop((cx) => this.append(cx))))));"], f + ": only the empty space under an outline, which New line above it also does");
+  }
+  const block = (name) => main.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
+  assert.ok(block("panelTab").includes("D.tab(") && block("replyBox").includes("D.field(") && block("cardBox").includes("D.plate(") && block("notice").includes("D.toast("));
+  assert.match(main, /\.h\(BAR\)/);
 });
 
 test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {
@@ -594,7 +570,7 @@ export default class Harness extends View {
     const chips = [{ repo: null, label: "All", blocked: 2 }, { repo: "roubao", label: "roubao", blocked: 2 }, { repo: "loomr", label: "loomr", blocked: 0 }];
     for (const s of [inkOf(flock, "linear-light", fbLight), inkOf(flock, "linear-light", fbDark), SKINS["linear-light"], SKINS["linear-dark"], SKINS.spec01].slice(skin, skin + 1)) {
       Object.assign(INK, s);
-      if (INK.clean) out.child(h_flex().h(56).bg(INK.chrome).child(this.panel.cleanTab("pending", "待决", 2, true)).child(this.panel.cleanTab("stream", "交付物")).child(this.panel.scopeControl("roubao", chips))).child(this.panel.scopeDrawer(chips));
+      out.child(h_flex().h(56).bg(INK.chrome).child(this.panel.panelTab("pending", "待决", 2, true)).child(this.panel.panelTab("stream", "交付物")).child(this.panel.scopeControl())).child(this.panel.scopeDrawer(chips));
       this.panel.tab = view === 0 ? "pending" : "stream";
       if (view === 2) this.panel.search.set_value("Safari 黑屏");
       out.child(this.panel.body(nowMs, threads));
@@ -868,21 +844,20 @@ test("property: deliverableGroups partitions every non-retired thread by flag, t
 test("Spec01Panel UI 回归：顶栏精简为 Inbox + Threads 两 Tab，支持 Snooze 1d/3d/Unsnooze、一键 Quote 与 Unverified Withdraw", () => {
   const src = english("../mods/spec01-panel/main.js");
   const render = src.match(/^  render\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
-  const cleanHead = render.match(/const head = clean\s*\?([\s\S]*?):\s*h_flex/)?.[1] ?? "";
   const tabs = src.match(/^  tabs\(pending, queued\) \{([\s\S]*?)^  \}/m)?.[1] ?? "";
-  assert.ok(cleanHead.includes("this.tabs(pending, queued)"), "clean head draws the listed tabs");
-  assert.ok(tabs.includes('cleanTab("pending", this.word("收件箱", "Inbox")'), "clean head has Inbox tab");
-  assert.ok(tabs.includes('cleanTab("stream", this.word("线程", "Threads"))'), "clean head has Threads tab");
-  assert.ok(!cleanHead.includes('cleanTab("okr"'), "clean head trims OKR tab to 2 core tabs");
+  assert.ok(render.includes("this.tabs(pending, this.outliner.queued())"), "the head draws the listed tabs");
+  assert.ok(tabs.includes('panelTab("pending", this.word("收件箱", "Inbox")'), "the head has Inbox tab");
+  assert.ok(tabs.includes('panelTab("stream", this.word("线程", "Threads"))'), "the head has Threads tab");
+  assert.ok(!render.includes('"okr"'), "no OKR tab");
   assert.ok(src.includes("Search threads…"));
   assert.ok(src.includes('"1d"') && src.includes('"3d"') && src.includes('"Unsnooze"'));
-  for (const g of ['["needsYou", "Inbox"]', '["live", "Live"]', '["unverified", "Unverified"]', '["verified", "Verified"]', '["snoozed", "Snoozed"]']) assert.ok(src.includes(g), g);
+  for (const g of ['needsYou: "Inbox"', 'live: "Live"', 'unverified: "Unverified"', 'verified: "Verified"', 'snoozed: "Snoozed"']) assert.ok(src.includes(g), g);
   for (const old of ["Stalled", "Recent", '"Older"', "Queued", '"Active"', '"Done"', "inProgress"]) assert.ok(!src.includes(old), "no " + old);
   assert.ok(src.includes('"Quote"') && src.includes('"Reply · Enter to send"') && src.includes('"Recommended"') && src.includes('"Send"'));
   assert.ok(src.includes('"No pending decisions"') && src.includes('"No threads yet"'));
   assert.ok(src.includes('"Withdraw"') && src.includes('"withdraw"') && !src.includes('"Resume"'));
   const blk = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
-  for (const card of ["cleanTaskCard", "taskCard"]) {
+  for (const card of ["taskCard"]) {
     const b = blk(card);
     assert.ok(b.length > 0 && b.includes('"Quote"'), card + " has Quote");
     assert.ok(!b.includes('"Reply"') && !b.includes("toggleReply") && !b.includes("ReplyBox") && !b.includes('"Send'), card + " has no Reply");
@@ -960,7 +935,7 @@ test("terminal_status blocked: a worker stuck on a terminal prompt badges as a l
 test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a click toggles in place; statusBadge flags a blocked terminal", () => {
   const src = english("../mods/spec01-panel/main.js");
   const blk = (name) => src.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
-  for (const card of ["cleanTaskCard", "taskCard"]) {
+  for (const card of ["taskCard"]) {
     const b = blk(card);
     assert.match(b, /if \(compact && !this\.unfolded\.has\(t\.thread\)\) return this\.foldedRow\(/, card + " folds non-Live groups");
     assert.ok(b.includes("compact ? this.toggleUnfold(t.thread, cx) : this.toggleExpand(t.thread, cx)"), card + " folds back on a second click");
@@ -971,11 +946,10 @@ test("Spec01Panel source: non-Live cards render foldedRow until unfolded, a clic
   for (const s of ['"Quote"', "evidenceBar", "artifactLinks", "cleanBodyText", '"Unsnooze"', '"Withdraw"']) assert.ok(!row.includes(s), "row has no " + s);
   assert.ok(blk("toggleUnfold").includes("this.unfolded.delete(") && blk("toggleUnfold").includes("this.unfolded.add("));
   const badge = blk("statusBadge");
-  assert.ok(badge.includes("taskStatus(t)") && badge.includes("TERM_ALERT") && badge.includes("terminalAlert(t)"));
-  assert.match(src, /const TERM_ALERT = "#[0-9a-f]{6}";/);
+  assert.ok(badge.includes("taskStatus(t)") && badge.includes("c.blocked") && badge.includes("terminalAlert(t)"));
 });
 
-test("statusBadge: Live is a green dot pill on monochrome clean skins, in the web's green; Unverified an amber one; blocked keeps its own ink", async () => {
+test("statusBadge: one outlined tag on every skin; Live green, Unverified amber, blocked red, each said in words", async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-badge-"));
   try {
@@ -983,25 +957,17 @@ test("statusBadge: Live is a green dot pill on monochrome clean skins, in the we
     const { default: Panel } = await import(join(dir, "main.js"));
     const { INK } = await import(join(dir, "kit/tokens.js"));
     const badge = (status, extra) => Panel.prototype.statusBadge.call(Panel.prototype, snap("B", status, extra));
-    const css = readFileSync(join(root, "web/src/index.css"), "utf8");
-    const [light, dark] = [...css.matchAll(/--green: (#[0-9a-f]{6});/g)].map((m) => m[1]);
-    const mono = (foreground, muted, base) => ({ ...SKINS[base], foreground, blocked: foreground, working: muted, muted });
-    const skins = [
-      ["mono light", mono("#111111", "#6b6b6b", "linear-light"), light], ["mono dark", mono("#ededed", "#9a9a9a", "linear-dark"), dark],
-      ["linear-light", SKINS["linear-light"], light], ["linear-dark", SKINS["linear-dark"], dark],
-    ];
-    for (const [name, ink, green] of skins) {
-      Object.assign(INK, ink);
-      const live = badge("LIVE:t1", { terminal_status: "working" }), [led, label] = live.kids;
-      assert.deepEqual([live._a.h, live._a.px, live._a.gap, live._a.rounded, live._a.bg], [20, 7, 5, 10, green + "16"], name + " pill");
-      assert.deepEqual([led._a.size, "rounded_full" in led._a, led._a.bg], [6, true, green], name + " dot");
-      assert.deepEqual([label._a.text_color, "font_medium" in label._a, label.kids[0]], [green, true, "Live"], name + " text");
-      assert.notEqual(label._a.text_color, INK.muted, name + " is not grey");
-      const unv = badge("STALE"), blocked = badge("BLOCKED:needs_input"), [udot, ulabel] = unv.kids;
-      assert.deepEqual([udot._a.bg, ulabel._a.text_color, ulabel.kids[0]], [INK.unverified, INK.unverified, "Unverified"], name + " unverified is an amber dot pill");
-      assert.deepEqual([blocked._a.text_color, blocked.kids], [INK.blocked, ["Blocked"]], name + " blocked");
-      assert.equal(badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" }).kids[0]._a.bg, "#e5484d", name + " stuck terminal stays red");
+    for (const name of Object.keys(SKINS)) {
+      Object.assign(INK, { live: null, alert: null }, SKINS[name]);
+      const inkOfTag = (b) => [b.kids.join(""), b._a.text_color, b._a.border_color];
+      assert.deepEqual(inkOfTag(badge("LIVE:t1", { terminal_status: "working" })), ["Live", INK.working, INK.working], name);
+      assert.deepEqual(inkOfTag(badge("STALE")), ["Unverified", INK.unverified, INK.unverified], name);
+      assert.deepEqual(inkOfTag(badge("BLOCKED:needs_input")), ["Blocked", INK.blocked, INK.blocked], name);
+      const stuck = badge("LIVE:t1", { terminal: "t1", terminal_status: "blocked" });
+      assert.ok(stuck._a.text_color === INK.blocked && stuck._a.tooltip, name + ": a stuck terminal is red and says why");
     }
+    Object.assign(INK, { live: LIGHT.done, alert: LIGHT.blocked });
+    assert.equal(badge("LIVE:t1", { terminal_status: "working" })._a.text_color, LIGHT.done, "the design's green goes before the skin's");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -1022,7 +988,7 @@ test("verified/retired rows drop their dead @terminal link (row meta and Quote);
   const now = Date.parse("2026-12-09T12:00:00Z");
   assert.equal(compactRow({ thread: { ...verified, updated: new Date(now - 3600e3).toISOString() } }, "verified", now).mark, "✓");
   const src = english("../mods/spec01-panel/main.js");
-  assert.equal(src.split("terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events)").length - 1, 2);
+  assert.equal(src.split("terminal = rowTerminal(t, e), past = terminal ? null : pastWorker(t, e, events)").length - 1, 1);
   assert.ok(!src.includes("verifiedMark"), "no card draws its own ✓");
   assert.ok(!/terminal = t\.terminal \|\| \(e\?\.role === "worker"/.test(src), "no card reads the raw terminal");
   const web = english("../web/src/work.jsx");
@@ -1057,8 +1023,8 @@ test("an unfolded verified card on every skin: the footer names the past worker 
       panel.init({}, cx);
       await cx.settle();
       const now = Date.parse("2026-12-07T01:00:00Z");
-      const card = (status, group, extra) => panel.taskCard({ thread: snap("V", status, { terminal: "t2db", ...extra }), event: null, count: 0 }, now, false, group);
-      assert.match(textOf(card("VERIFIED:abc1234", "verified")), /✓/, name + ": the one-line row keeps its ✓");
+      const card = (status, group, extra) => panel.taskCard({ thread: snap("V", status, { terminal: "t2db", ...extra }), event: null, count: 0 }, now, group);
+      assert.match(byId(card("VERIFIED:abc1234", "verified"), "rowmark-V").kids[0]._a.path, /check\.svg$/, name + ": the one-line row keeps its tick");
       assert.equal(byId(card("VERIFIED:abc1234", "verified"), "collapse-V"), null);
       panel.toggleUnfold("V", cx);
       const open = card("VERIFIED:abc1234", "verified"), past = byId(open, "past-V"), up = byId(open, "collapse-V");
@@ -1067,7 +1033,7 @@ test("an unfolded verified card on every skin: the footer names the past worker 
       assert.equal(byId(open, "at-V"), null);
       assert.doesNotMatch(textOf(open), /✓/, name);
       assert.equal(textOf(open).match(/Verified/g).length, 1, name + ": Verified is said once");
-      assert.deepEqual([textOf(up), up._a.tooltip, up._a.accessibility_label], ["▴", "Collapse", "Collapse"], name);
+      assert.deepEqual([up.kids[0]._a.path.split("/").at(-1), up._a.tooltip, up._a.accessibility_label], ["chevron-up.svg", "Collapse", "Collapse"], name);
       up._h.on_click({}, cx);
       assert.equal(stopped, 1, name + ": the card under it must not toggle it open again");
       assert.ok(byId(card("VERIFIED:abc1234", "verified"), "row-V"), name + ": back to one line");
@@ -1198,14 +1164,13 @@ test("Unverified colours: an amber dot on every Herdr skin and the web, set apar
       panel.init({}, cx);
       await cx.settle();
       const now = Date.parse("2026-12-07T01:00:00Z");
-      const row = (status, extra = {}, group = "unverified") => panel.foldedRow({ thread: snap("V", status, { terminal: "t2db", ...extra }), event: null, count: 0 }, now, false, group);
+      const row = (status, extra = {}, group = "unverified") => panel.foldedRow({ thread: snap("V", status, { terminal: "t2db", ...extra }), event: null, count: 0 }, now, group);
       const done = row("LIVE:t2db", { terminal_status: "idle", delivered_at: "2026-12-07T00:30:00Z" }), ok = row("VERIFIED:abc1234", {}, "verified");
       assert.ok(bgs(done).includes(INK.unverified), name + ": unverified row draws the amber dot");
       assert.doesNotMatch(textOf(done), /✓/, name);
-      assert.equal(textOf(byId(ok, "rowmark-V")), "✓", name);
-      assert.equal(byId(ok, "rowmark-V")._a.text_color, INK.dim, name + ": ✓ stays grey");
+      assert.match(byId(ok, "rowmark-V").kids[0]._a.path, /check\.svg$/, name);
       assert.ok(!bgs(ok).includes(INK.unverified), name + ": no amber on settled work");
-      const parked = panel.foldedRow({ thread: snap("V", "BLOCKED:needs_input"), event: null, count: 0, snoozedUntil: now + SNOOZE_1D_MS }, now, false, "snoozed");
+      const parked = panel.foldedRow({ thread: snap("V", "BLOCKED:needs_input"), event: null, count: 0, snoozedUntil: now + SNOOZE_1D_MS }, now, "snoozed");
       assert.ok([INK.ledOff, INK.dim].includes(bgs(parked).find((c) => [INK.ledOff, INK.dim, INK.blocked, "offline"].includes(c))), name + ": a snoozed row's dot is off");
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
@@ -1214,11 +1179,8 @@ test("Unverified colours: an amber dot on every Herdr skin and the web, set apar
 test("Threads: Live and Unverified open, Unverified behind +N older; Verified and Snoozed fold to one header row (panel and web)", () => {
   const src = english("../mods/spec01-panel/main.js");
   const body = src.match(/^  body\s*\([^)]*\)\s*\{([\s\S]*?)^  \}/m)?.[1] ?? "";
-  const folded = body.match(/const foldedOrder = (\[[^\n]*\]);/)?.[1];
-  assert.ok(folded, "foldedOrder found");
-  assert.deepEqual(JSON.parse(folded).map(([k]) => k), ["verified", "snoozed"]);
-  assert.ok(body.includes('this.deliverableSection("live", "Live", groups.live, now'));
-  assert.ok(body.includes('this.deliverableSection("unverified", "Unverified", groups.unverified, now, { first: !live && !groups.failed.length, fresh: freshCount(groups.unverified, now) })'));
+  assert.deepEqual([...body.matchAll(/add\("(\w+)", \{ folded: true \}\)/g)].map((m) => m[1]), ["verified", "snoozed"]);
+  assert.ok(body.includes('add("live")') && body.includes('add("failed")') && body.includes('add("unverified", { fresh: freshCount(groups.unverified, now) })'));
   assert.ok(src.includes('tr("+{0} older", rest)'), "Herdr: one +N older row");
   const web = english("../web/src/work.jsx");
   const FOLDED = web.match(/^const FOLDED = (\[[^\n]*\]);/m)?.[1];
@@ -1253,4 +1215,75 @@ test("a compact row draws the card its events would: same group, summary event, 
   assert.deepEqual([live.status, live.terminal_status, threadState(live)], ["LIVE:t9", "working", "live"]);
   assert.equal(withLive([row], { t1: "working" })[0], row);
   assert.equal(withLive([{ ...row, status: "BLOCKED:needs_input", blocked_kind: "needs_input" }], { t9: "idle" })[0].status, "BLOCKED:needs_input");
+});
+
+async function approvalRig(options, extra = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "spec01-panel-approve-")), root = fileURLToPath(new URL("../", import.meta.url));
+  stageMod(root, "spec01-panel", dir);
+  const { default: Panel } = await import(join(dir, "main.js"));
+  reset();
+  const sent = []; let answer = { code: 0, stdout: "", stderr: "" };
+  fake.exec = (_c, args) => { if (args[0] === "reply") { sent.push(args); return answer; } return { code: 0, stdout: "[]", stderr: "" }; };
+  const cx = { ...fakeCx(), stop_propagation() {} }, panel = new Panel();
+  panel.init({}, cx); await cx.settle();
+  const t = snap("T", "BLOCKED:awaiting_approval", { blocked_kind: "awaiting_approval", blocked_at: "1", blocked_options: options.map((label) => ({ label })), ...extra });
+  panel.threads = [t]; panel.syncInputs();
+  const at = (id) => byId(panel.pendingCard(t, Date.now()), id), click = async (id, e = { click_count: 1 }) => { at(id)._h.on_click(e, cx); await cx.settle(); };
+  return { panel, t, sent, at, click, cx, refuse: (stderr) => { answer = { code: 1, stdout: "", stderr }; }, done: () => rm(dir, { recursive: true, force: true }) };
+}
+const later = async (ms, run) => { const real = Date.now; Date.now = () => real() + ms; try { return await run(); } finally { Date.now = real; } };
+
+test("Approve asks once more in the card: the first press sends nothing, a double click cannot run through it, and the answer carries --approve", async () => {
+  const r = await approvalRig(["Approve", "Not now"]);
+  try {
+    assert.equal(r.at("approve-yes-T"), null, "no confirm at rest");
+    await r.click("approve-T-ask");
+    assert.deepEqual(r.sent, []);
+    assert.equal(r.at("approve-T-ask"), null);
+    await r.click("approve-yes-T", { click_count: 2 }); await r.click("approve-yes-T");
+    assert.deepEqual(r.sent, [], "the button that just took the first one's place does not answer yet");
+    await later(700, () => r.click("approve-yes-T", { click_count: 2 }));
+    assert.deepEqual(r.sent, [], "a double click never approves");
+    await r.click("approve-no-T");
+    assert.ok(r.at("approve-T-ask"), "Go back");
+    await r.click("approve-T-ask"); await later(700, () => r.click("approve-yes-T"));
+    assert.equal(r.sent.length, 1);
+    assert.ok(r.sent[0].includes("--approve") && r.sent[0].includes("Approve"), r.sent[0].join(" "));
+    assert.equal(r.at("confirm-T")._h.on_click, undefined, "sent once");
+  } finally { await r.done(); }
+});
+
+test("only the choice that approves carries --approve; the other one may add a reason, and a text that merely looks like a yes does not count", async () => {
+  const r = await approvalRig(["Approve", "Not now"]);
+  try {
+    await r.click("refuse-T-ask");
+    assert.deepEqual(r.sent, []);
+    r.panel.inputs.get("T").set_value("too risky");
+    await r.click("refuse-T");
+    assert.equal(r.sent.length, 1);
+    assert.ok(!r.sent[0].includes("--approve") && r.sent[0].includes("Not now: too risky"), r.sent[0].join(" "));
+  } finally { await r.done(); }
+  const list = await approvalRig(["Approve", "Only the read part", "Not now"]);
+  try {
+    await list.click("opt-T-0"); await list.click("confirm-T");
+    assert.deepEqual(list.sent, [], "in a list too, an approval is asked once more");
+    await later(700, () => list.click("approve-yes-T"));
+    assert.ok(list.sent[0].includes("--approve"));
+  } finally { await list.done(); }
+  const plainly = await approvalRig(["Approve", "Not now"], { status: "BLOCKED:needs_input", blocked_kind: "needs_input" });
+  try {
+    await plainly.click("opt-T-0"); await plainly.click("confirm-T");
+    assert.equal(plainly.sent.length, 1);
+    assert.ok(!plainly.sent[0].includes("--approve"), "not an approval: no flag, whatever the words say");
+  } finally { await plainly.done(); }
+});
+
+test("a refused approval says why on the card, and can be tried again", async () => {
+  const r = await approvalRig(["Approve", "Not now"]);
+  try {
+    r.refuse("feed: only a person approves, and it comes from the agent session of process 7");
+    await r.click("approve-T-ask"); await later(700, () => r.click("approve-yes-T"));
+    assert.match(textOf(r.at("refused-T")), /^Not sent: only a person approves/);
+    assert.ok(r.at("approve-T-ask"));
+  } finally { await r.done(); }
 });

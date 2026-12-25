@@ -2,7 +2,7 @@ import { ACTIONS, PLACES } from "../../core/custom.js";
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -134,7 +134,7 @@ test("right-click Quote on a message: the popup only asks; the chat view puts th
   };
   const cx = fakeCx(); const v = new ChatView(cx); await cx.settle(); v.width = 900; v.render(cx);
   lastList._h.on_item_secondary_click("a1", { button: "right", position: { x: 0, y: 10 }, local_position: { x: 50, y: 10 } }, cx);
-  const items = log.overlays.at(-1).props.items;
+  const items = overlayProps(log.overlays.at(-1)).items;
   const i = items.findIndex((x) => x.label === "Quote");
   assert.ok(i >= 0, JSON.stringify(items.map((x) => x.label)));
   assert.deepEqual(items[i].args, { address: "t1", anchor: "Rollout plan", ts: TS, selected: false });
@@ -175,8 +175,8 @@ test("hover Quote: hidden at rest, on the user's and the agent's messages only, 
     const [b, ...more] = h.button(h.move(tops[i] + 5));
     assert.equal(more.length, 0);
     assert.equal(b._a.id, `quote-${id}`);
-    assert.deepEqual([b._a.size, b._a.rounded, b._a.top], [20, 10, tops[i] + sizes[i] - 12]);
-    assert.equal(b._a.left + 20, h.v.columnPad() + h.v.colWidth(), "at the column's right edge");
+    assert.deepEqual([b._a.size, b._a.rounded, b._a.top], [24, 4, tops[i] + sizes[i] - 12]);
+    assert.equal(b._a.left + 24, h.v.columnPad() + h.v.colWidth(), "at the column's right edge");
     assert.match(b.kids[0]._a.path, /icons\/quote\.svg$/);
   }
   assert.deepEqual(lastList._args.sizes, sizes, "no row moves");
@@ -199,7 +199,7 @@ test("hover Quote: a click puts that message on the composer; the press starts n
   b._h.on_click({}, h.cx);
   assert.deepEqual(h.v.composer.quoteOf("t1"), { anchor: "Rollout plan", ts: TS, selected: false });
   h.v.rowMenu("u1", { local_position: { x: 50, y: 20 } });
-  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Quote"));
+  assert.ok(overlayProps(log.overlays.at(-1)).items.some((i) => i.label === "Quote"));
   assert.ok(sizes.length);
 });
 
@@ -213,7 +213,7 @@ test("hover Quote: gone while scrolling, while text is selected and when the poi
   h.move(tops[1] + 5); h.scroll(7); assert.equal(on(), 0, "moved from code: never drawn at the old place");
   await h.v.tick(h.cx); assert.equal(h.v.over, null);
   h.scroll(0); h.size(tops[1] + 60);
-  assert.equal(h.button(h.move(tops[1] + 5))[0]._a.top, tops[1] + 60 - 22, "its end is below the screen");
+  assert.equal(h.button(h.move(tops[1] + 5))[0]._a.top, tops[1] + 60 - 26, "its end is below the screen");
   h.scroll(tops[1]);
   assert.equal(h.button(h.move(5))[0]._a.id, "quote-a1", "the scroll counts");
 });

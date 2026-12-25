@@ -2,6 +2,7 @@ import { run, openOverlay, closeOverlay, appHome, readTextFile, layout, window, 
 import { agents, panes, focused, shared, setShared, spaces } from "./snap.js";
 import { loadConfig } from "./config.js";
 import { keyHint, tr } from "./core/i18n.js";
+import { DIALOG } from "./core/design.js";
 import { gateAt, startAt, isMarked } from "./desk.js";
 
 export const KEY_AGENT = "loomr.agent";
@@ -48,10 +49,6 @@ export const icon = (name) => `${MOD}/icons/${name}.svg`;
 const windows = () => window()?.platform === "windows";
 export const sideHint = () => hint(shownScreen() === "tab" && windows() ? "ctrl+shift+b" : "mod+b");
 export const terminalHint = () => (windows() ? `${hint("ctrl+`")} / ${hint("ctrl+alt+t")}` : hint("ctrl+`"));
-
-export const SPIN_MS = 900;
-export const FADE = { duration: 180, easing: "ease-out" };
-export const SPRING = { response: 320, damping: 0.82 };
 
 export const KEY_SIDEBAR = "loomr.sidebar";
 export const sidebarShown = () => viewOnScreen("side") ?? shared(KEY_SIDEBAR) === true;
@@ -146,7 +143,10 @@ export function pickScreen(child) { picked = screenKey(activeTab()); showScreen(
 export function takePick() { const was = picked; picked = null; return was; }
 export const barTop = () => (window()?.buttons === true ? 32 : 0);
 
+export const KEY_ASKED = "loomr.switch.asked";
+const asked = () => setShared(KEY_ASKED, Date.now());
 export function showTab(tab, focus = null) {
+  asked();
   setShared(KEY_AGENT, null);
   run("tab.select", { id: tab.id });
   if (focus) run("agent.focus", { terminal: focus });
@@ -156,6 +156,7 @@ export function closeTab(id) { run("tab.close", { id }); }
 export const closeAgent = (a) => closeTab(a.tab);
 
 export function showAgent(address, tab = null) {
+  asked();
   setShared(KEY_AGENT, address);
   if (tab && !tab.active) run("tab.select", { id: tab.id });
   run("agent.focus", { terminal: address });
@@ -163,6 +164,7 @@ export function showAgent(address, tab = null) {
 }
 
 export function showAgentAnywhere(a) {
+  asked();
   const sp = spaces().find((s) => (s.tabs ?? []).some((t) => t.id === a.tab)) ?? spaces().find((s) => s.id === a.space);
   setShared(KEY_AGENT, a.address);
   if (sp && !sp.active) run("space.select", { id: sp.id });
@@ -171,13 +173,17 @@ export function showAgentAnywhere(a) {
   showScreen("chat");
 }
 
+export const openDialog = (props, { width, height, modal = false }) => openOverlay({ kind: "dialog", modal, width, height, frame: "none",
+  layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, children: [{ type: "block", content: { mod: "loomr", props } }] } });
 export const KEY_SETTINGS = "flockbook.settings";
-export const SETTINGS_W = 640, SETTINGS_H = 0.8;
-export function showSettings() {
+export const SETTINGS_W = 840, SETTINGS_H = 640;
+const DIALOG_SHARE = 0.86;
+export const fitted = (want, seen) => (Number.isFinite(seen) && seen < want ? DIALOG_SHARE : want);
+export function showSettings(page = "general") {
   loadConfig();
   const open = shared(KEY_SETTINGS);
   if (open) closeOverlay(open);
-  setShared(KEY_SETTINGS, openOverlay({ mod: "loomr", props: { view: "settings" }, kind: "dialog", width: SETTINGS_W, height: SETTINGS_H }));
+  setShared(KEY_SETTINGS, openDialog({ view: "settings", page }, { width: fitted(SETTINGS_W, shared(KEY_WIN_W)), height: fitted(SETTINGS_H, shared(KEY_WIN_H)) }));
 }
 export function settingsClosed(id) {
   if (id && shared(KEY_SETTINGS) === id) setShared(KEY_SETTINGS, null);
@@ -191,6 +197,7 @@ export function openTab(spaceId, tab) {
 }
 
 export function showSpace(id) {
+  asked();
   const tab = spaces().find((s) => s.id === id)?.tabs?.find((t) => t.active);
   setShared(KEY_AGENT, null);
   run("space.select", { id });

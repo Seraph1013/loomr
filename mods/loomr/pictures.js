@@ -3,7 +3,31 @@ import { HOLD_MS } from "./core/hold.js";
 import { relativeIn } from "./core/path.js";
 
 export const drawable = (pics) => (Array.isArray(pics) ? pics : []).filter((p) => p && p.width > 0 && p.height > 0);
-export const showsPictures = (row) => drawable(row?.pics).length > 0;
+const TAIL = /(?:^|\s)(?:'((?:[^'\n]|'\\'')+)'|([^\s']+))\s*$/, PICTURE = /\.(?:png|jpe?g|gif|webp|bmp)$/i, WHOLE = /^(?:[a-z]:[\\/]|\/(?!\/)|~\/)[^"<>|?*\0-\x1f]*$/i;
+const ATTACHED_SIDE = 1024, ATTACHED_MOST = 20;
+const digestOf = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(16).padStart(16, "0"); };
+export function splitAttached(text) {
+  let rest = String(text ?? ""); const files = [];
+  for (let m; files.length < ATTACHED_MOST && (m = TAIL.exec(rest)); rest = rest.slice(0, m.index)) {
+    const file = (m[1] ?? m[2]).replace(/'\\''/g, "'");
+    if (!PICTURE.test(file) || !WHOLE.test(file)) break;
+    files.unshift(file);
+  }
+  return files.length ? { text: rest.trimEnd(), files } : null;
+}
+const split = new WeakMap();
+function attached(row) {
+  if (row?.k !== "user" || row.from != null || !row.text) return null;
+  let s = split.get(row);
+  if (s?.of !== row.text) {
+    const a = splitAttached(row.text);
+    split.set(row, s = { of: row.text, a: a && { text: a.text, pics: a.files.map((file) => ({ format: "png", width: ATTACHED_SIDE, height: ATTACHED_SIDE, digest: digestOf(file), index: 0, file, attached: true })) } });
+  }
+  return s.a;
+}
+export const picsOf = (row) => { const a = attached(row); return a ? [...(row.pics ?? []), ...a.pics] : row?.pics; };
+export const saidText = (row) => attached(row)?.text ?? row.text;
+export const showsPictures = (row) => drawable(picsOf(row)).length > 0;
 
 export function fitSize(p, maxW, maxH) {
   const w = Number(p?.width), h = Number(p?.height);

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fake, log, reset } from "./stub/herdr.mjs";
 import { div } from "./stub/ui.mjs";
 import * as C from "../../core/custom.js";
+import { LIGHT, DARK } from "../../core/design.js";
 import { parseJsonc } from "../../core/jsonc.js";
 import { setLang } from "../../core/i18n.js";
 import { loadCustom, setItem, restoreDefaults, KEY_CUSTOM } from "../../mods/loomr/custom.js";
@@ -24,7 +25,7 @@ const FILE = "loomr-user/custom.json";
 test("a missing or empty file is upstream: no scaling, its palette, its layout", () => {
   for (const cfg of [C.resolve(null), C.resolve(C.readCustom(C.BLANK).value)]) {
     assert.equal(cfg.ownLayout, false);
-    assert.equal(cfg.palette.light, C.LIGHT); assert.equal(cfg.palette.dark, C.DARK);
+    assert.equal(cfg.palette.light, LIGHT); assert.equal(cfg.palette.dark, DARK);
     assert.deepEqual(cfg.style, { font: 1, gap: 1, radius: 1, line: 1 });
   }
   const el = div(), before = el.text_size;
@@ -101,7 +102,7 @@ test("a bad save keeps the last good one; fixing it, or the defaults, clears the
   assert.equal(fake.shared[KEY_CUSTOM].errors.length, 1);
   assert.deepEqual(extras("侧栏上方"), ["终端"]);
   assert.equal(await restoreDefaults(), true);
-  assert.deepEqual(extras("侧栏上方"), ["新建 Lead", "新标签"]);
+  assert.deepEqual(extras("侧栏上方"), ["新建 Lead"]);
   assert.equal(Object.keys(files).filter((k) => k.includes("backup")).length, 1);
   assert.equal(await setItem(["外观", "行距"], 1.1), true);
   assert.match(files[FILE], /"行距": 1.1/);

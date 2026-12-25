@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { markdownHeight, rowHeight, lineHeight, proseLines, cellLines, wrapLines, countProseLines, countMarkdownHeight,
+import { CODE_LINE, markdownHeight, rowHeight, lineHeight, proseLines, cellLines, wrapLines, countProseLines, countMarkdownHeight,
   LONG_TEXT, HUGE_TEXT, clearHeights, work, resetWork } from "../../mods/loomr/estimate.js";
 
 const W = 748;
-const LINE = 26, GAP = 10, ITEM_GAP = 4;
+const LINE = 28, GAP = 10, ITEM_GAP = 4;
 const drawnCjkLines = (chars, width) => Math.ceil(chars / Math.floor(width / 16));
 
 const reply = [
@@ -19,14 +19,14 @@ const reply = [
 ].join("\n");
 
 test("line heights round like gpui's: whole px of the window, so a zoom or a text size can round them up", () => {
-  assert.deepEqual([lineHeight(16), lineHeight(13), lineHeight(13.5)], [26, 21, 22], "the measured heights at zoom 1");
-  assert.equal(lineHeight(13, 0.9), 19 / 0.9);
+  assert.deepEqual([lineHeight(16), lineHeight(13, 1, CODE_LINE)], [28, 20], "the design's 16/28 and 13/20");
+  assert.equal(lineHeight(13, 0.9, CODE_LINE), 18 / 0.9);
   const code = "```\n" + Array.from({ length: 113 }, (_v, i) => `line_${i} = ${i}`).join("\n") + "\n```";
-  assert.ok(markdownHeight(code, W, null, 1, 0.9) >= 34 + 113 * 19 / 0.9);
-  assert.equal(lineHeight(14), 23);
-  assert.equal(lineHeight(21.3 / 1.618), 21.5);
+  assert.ok(markdownHeight(code, W, null, 1, 0.9) >= 40 + 113 * 18 / 0.9);
+  assert.equal(lineHeight(14), 25);
+  assert.equal(lineHeight(21.3 / 1.75), 21.5);
   const para = "目".repeat(400);
-  assert.ok(markdownHeight(para, W, null, 14 / 16) >= Math.ceil(400 / Math.floor(W / 14)) * 23);
+  assert.ok(markdownHeight(para, W, null, 14 / 16) >= Math.ceil(400 / Math.floor(W / 14)) * 25);
 });
 
 test("text size: the default guesses as before; a smaller size is shorter but not under its own drawing", () => {
@@ -88,7 +88,7 @@ test("an assistant row is its text's guess plus 16", () => {
   assert.equal(rowHeight({ k: "assistant", text: reply }, W), markdownHeight(reply, W) + 16);
 });
 
-const BUBBLE = Math.floor(760 * 0.78) - 28;
+const BUBBLE = Math.floor(760 * 0.78) - 32;
 
 test("a paragraph with short source lines is guessed a line per source line, as drawn", () => {
   const text = "Line one of a paragraph\nline two is its own\nline three too";
@@ -113,7 +113,7 @@ test("a long pasted message with a list is guessed within one line of its drawn 
     "   - Docs：RECIPE、SERVE.md、next.md 各加一段。",
     "問題：1) QR 要不要做（多一個 qrcode crate）？2) Port 和 token 用文字輸入欄可以嗎？還是 Port 先固定 8787，只讓改 token？",
   ].join("\n");
-  const drawn = 534;
+  const drawn = 629.6;
   const guess = markdownHeight(text, BUBBLE);
   assert.ok(guess >= drawn, `${guess} < ${drawn}`);
   assert.ok(guess - drawn < LINE, `${guess} is a line or more over ${drawn}`);
@@ -135,10 +135,10 @@ test("bold markers are not counted as drawn text", () => {
   assert.ok(markdownHeight(text, W) < 2 * LINE, `${markdownHeight(text, W)}`);
 });
 
-test("a user row with pictures counts the \"N images\" line under its text (4 px gap, an 11.5 px line)", () => {
+test("a user row with pictures counts the \"N images\" line under its text (4 px gap, a 16 px line)", () => {
   for (const text of ["hi", "", "目前還有兩個問題，使用者在地圖外面放開手指時。".repeat(4)]) {
     const plain = rowHeight({ k: "user", text }, W), with2 = rowHeight({ k: "user", text, images: 2 }, W);
-    assert.equal(with2 - plain, 4 + 19, JSON.stringify(text));
+    assert.equal(with2 - plain, 4 + 16, JSON.stringify(text));
   }
 });
 
@@ -152,10 +152,10 @@ const narrowFirst = [
 ].join("\n");
 
 test("a narrow table column with long inline code is guessed at least as drawn (the cut reply)", () => {
-  const drawn = 6 + 6 + 2 + (16 + 22) + [4, 5, 5, 4].reduce((a, n) => a + 17 + 22 * n, 0);
+  const drawn = 460.8;
   const guess = markdownHeight(narrowFirst, 760);
   assert.ok(guess >= drawn, `${guess} < ${drawn}`);
-  assert.ok(guess - drawn < 22, `${guess} is a line or more over ${drawn}`);
+  assert.ok(guess - drawn < 20, `${guess} is a line or more over ${drawn}`);
 });
 
 const REF_HELV = [278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
@@ -184,12 +184,12 @@ function refProseLines(text, width, fs = 16, k = 1) {
   }
   return n;
 }
-function refCellLines(text, width, fs = 13.5, k = 1) {
+function refCellLines(text, width, fs = 13, k = 1) {
   const gs = []; let code = false;
   for (const ch of String(text).replace(/\*\*/g, "")) {
     if (ch === "`") { code = !code; gs.push({ ch: "", w: 5 }); continue; }
     const wide = refWide(ch.codePointAt(0));
-    gs.push({ ch, wide, w: code ? 7.1 * k : wide ? fs : ch === " " ? fs * 0.3 : refLatin(ch, fs) });
+    gs.push({ ch, wide, w: code ? 6.84 * k : wide ? fs : ch === " " ? fs * 0.3 : refLatin(ch, fs) });
   }
   let n = 1, x = 0, candX = -1;
   for (let i = 0; i < gs.length; i++) {

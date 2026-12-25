@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId, calls, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -9,7 +9,7 @@ import { MenuView } from "../../mods/loomr/menu.js";
 import { parseAnswer, forgetCommands } from "../../mods/loomr/sidecar.js";
 import { pictureBox, GUTTER } from "../../mods/loomr/estimate.js";
 import { emptyFeed, applyFeed, applyOlder, olderFrom } from "../../mods/loomr/feedstate.js";
-import { wrapLines, markdownHeight, rowHeight, LH } from "../../mods/loomr/estimate.js";
+import { wrapLines, markdownHeight, rowHeight, lineHeight } from "../../mods/loomr/estimate.js";
 import { KEY_AGENT, KEY_SCREEN } from "../../mods/loomr/state.js";
 import { KEY_CONFIG } from "../../mods/loomr/config.js";
 
@@ -65,14 +65,14 @@ test("estimates: wide characters wrap sooner; code and headings add height", () 
 });
 
 test("estimates: code boxes and tables are guessed at their drawn height (no wrap margin, no gap)", () => {
-  assert.equal(markdownHeight("```\na\nb\nc\n```", 600), 3 * 21 + 34);
-  assert.equal(markdownHeight("| A | B |\n|---|---|\n| a | b |", 600), 14 + 17 + 22 + 17 + 22);
+  assert.equal(markdownHeight("```\na\nb\nc\n```", 600), 3 * 20 + 40);
+  assert.equal(markdownHeight("| A | B |\n|---|---|\n| a | b |", 600), 18 + 17 + 20 + 17 + 20);
   const prose = "word ".repeat(30);
   const code = "```\n" + "x = 1\n".repeat(30) + "```";
-  const pad = markdownHeight("a", 600) - LH;
+  const pad = markdownHeight("a", 600) - lineHeight(16);
   const both = markdownHeight(`${prose}\n\n${code}\n\n${prose}`, 600);
   assert.ok(Math.abs(both - (2 * markdownHeight(prose, 600) - pad + markdownHeight(code, 600))) <= 1, `${both}`);
-  assert.equal(markdownHeight("a\n\nb", 600), 2 * LH + 10 + pad);
+  assert.equal(markdownHeight("a\n\nb", 600), 2 * lineHeight(16) + 10 + pad);
 });
 
 test("chipIcon maps SF Symbols names to the mod's icons", () => {
@@ -138,12 +138,12 @@ test("a tool call with a multi-line input shows one line, cut with …, and its 
   assert.match(text, /git status(?! …)/);
   assert.match(text, /Ran 3 commands …/);
   const rows = [];
-  const walk = (n) => { if (!n || typeof n !== "object") return; if (n._a?.h === 26) rows.push(n); (n.kids || []).forEach(walk); };
+  const walk = (n) => { if (!n || typeof n !== "object") return; if (n._a?.h === 24 && !n._a.bg) rows.push(n); (n.kids || []).forEach(walk); };
   walk(el);
   assert.equal(rows.length, 3);
   for (const r of rows) assert.ok("overflow_hidden" in r._a, "a call row clips its content");
   assert.equal(v.height(lastList._args.render ? v.feed().rows[0] : null), rowHeight(many, v.colWidth(), true));
-  assert.equal(rowHeight(many, 760, true), 40 + 3 * 26 + 8);
+  assert.equal(rowHeight(many, 760, true), 40 + 3 * 24 + 8);
 });
 
 test("a note from another agent (hc) is one short line with its sender; a click shows the whole note", async () => {
@@ -391,18 +391,18 @@ test("right-click on a code box opens a menu with Copy code (that box as written
   press("a1", 8 + yOf("echo two"));
   const o = log.overlays.at(-1);
   assert.equal(log.overlays.length, n0 + 1);
-  assert.deepEqual(o.props.items.map((i) => i.label), ["Copy code", "Copy message", "Quote"]);
-  fake.props = { view: "menu", items: o.props.items, overlay: "o1" };
+  assert.deepEqual(overlayProps(o).items.map((i) => i.label), ["Copy code", "Copy message", "Quote"]);
+  fake.props = { view: "menu", items: overlayProps(o).items, overlay: "o1" };
   let copied = null;
   const m = new MenuView(fakeCx()).render(fakeCx());
   byId(m, "menu-0")._h.on_click({}, { ...fakeCx(), write_to_clipboard: (s) => { copied = s; } });
   assert.equal(copied, "echo two");
   press("a1", 8 + yOf("  tailscale serve 8787"));
-  assert.equal(log.overlays.at(-1).props.items[0].args.text, "  tailscale serve 8787");
+  assert.equal(overlayProps(log.overlays.at(-1)).items[0].args.text, "  tailscale serve 8787");
   press("a1", 8 + 4);
-  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["Copy message", "Quote"]);
+  assert.deepEqual(overlayProps(log.overlays.at(-1)).items.map((i) => i.label), ["Copy message", "Quote"]);
   press("u1", BAR_H + 20);
-  assert.deepEqual(log.overlays.at(-1).props.items.map((i) => i.label), ["Copy message", "Quote"]);
+  assert.deepEqual(overlayProps(log.overlays.at(-1)).items.map((i) => i.label), ["Copy message", "Quote"]);
   const n1 = log.overlays.length;
   press("gone", 10);
   assert.equal(log.overlays.length, n1);
@@ -420,7 +420,7 @@ test("Copy message copies the row's markdown as written, for user, assistant and
     const n = log.overlays.length;
     lastList._h.on_item_secondary_click(key, { button: "right", position: { x: 0, y: 200 }, local_position: { x: 50, y: 200 } }, cx);
     if (log.overlays.length === n) return null;
-    const items = log.overlays.at(-1).props.items;
+    const items = overlayProps(log.overlays.at(-1)).items;
     fake.props = { view: "menu", items, overlay: "o1" };
     let copied = null;
     const m = new MenuView(fakeCx()).render(fakeCx());
@@ -448,7 +448,7 @@ test("links in a reply: drawn as Markdown links; the row's height, Copy message 
   const plain = rowHeight({ ...asst("a1", text) }, v.colWidth());
   assert.equal(v.height(v.feed().rows.find((r) => r.id === "a1")), plain, "the height is guessed from the text as written");
   lastList._h.on_item_secondary_click("a1", { button: "right", position: { x: 0, y: 10 }, local_position: { x: 50, y: 10 } }, cx);
-  assert.equal(log.overlays.at(-1).props.items.find((i) => i.label === "Copy message").args.text, text, "Copy message copies the text as written");
+  assert.equal(overlayProps(log.overlays.at(-1)).items.find((i) => i.label === "Copy message").args.text, text, "Copy message copies the text as written");
 });
 
 
@@ -529,8 +529,8 @@ test("pictures: a right-click on one puts Open picture first", async () => {
   const b = pictureBox(row, w), pad = Math.max(GUTTER, Math.floor((900 - w) / 2));
   lastList._h.on_item_secondary_click("u1", { local_position: { x: pad + b.x + 5, y: b.y + 5 } });
   const menu = log.overlays.at(-1);
-  assert.equal(menu.props.items[0].label, "Open picture");
-  assert.equal(menu.props.items[0].args.pic.digest, "d1");
+  assert.equal(overlayProps(menu).items[0].label, "Open picture");
+  assert.equal(overlayProps(menu).items[0].args.pic.digest, "d1");
 });
 
 test("pictures: Open picture in the menu is opened by the chat view, once; the popup only asks (owner check 4)", async () => {
@@ -541,7 +541,7 @@ test("pictures: Open picture in the menu is opened by the chat view, once; the p
   const b = pictureBox(row, w), pad = Math.max(GUTTER, Math.floor((900 - w) / 2));
   lastList._h.on_item_secondary_click("u1", { local_position: { x: pad + b.x + 5, y: b.y + 5 } });
   const menu = log.overlays.at(-1);
-  fake.props = { view: "menu", items: menu.props.items, overlay: "o9" };
+  fake.props = { view: "menu", items: overlayProps(menu).items, overlay: "o9" };
   const before = log.exec.length;
   byId(new MenuView(fakeCx()).render(fakeCx()), "menu-0")._h.on_click({}, fakeCx());
   await cx.settle();

@@ -86,9 +86,9 @@
 | 位置 | 默认名单 | 不能去掉的 |
 |---|---|---|
 | `侧栏顶部` | `收起侧栏`、`终端`、`资源` | `收起侧栏`（固定在最左） |
-| `侧栏上方` | `新建 Lead`、`新标签` | |
+| `侧栏上方` | `新建 Lead` | |
 | `工作区标题` | `只看 Lead`、`新工作区` | |
-| `侧栏下方` | `Loomr 设置`、`Herdr 设置` | `Loomr 设置` |
+| `侧栏下方` | `Loomr 设置` | `Loomr 设置` |
 | `对话顶部` | `右栏`（右栏收起时才出现） | `右栏` |
 | `输入框` | `附件`（Mac 和 Windows 有，Linux 上没有）、`分支`、`发送` | `发送` |
 | `右栏页签` | `收件箱`、`线程`、`大纲` | `收件箱` |
@@ -97,6 +97,8 @@
 | `消息菜单`（右键消息） | `打开图片`、`复制代码`、`复制消息`、`引用` | |
 | `标签菜单`（右键标签） | `打开`、`重命名`、`左移`、`右移`、`打开终端`、`对话或窗格`、`向右分屏`、`向下分屏`、`远程助手`、`收起标签`、`关闭标签` | |
 | `工作区菜单`（右键工作区） | `在此新建标签`、`在此新建 Lead`、`重命名`、`关闭工作区` | |
+
+`新标签` 和 `Herdr 设置` 默认不放在侧栏：新标签在工作区的右键菜单里，Herdr 设置在「设置」窗的左下角。想放回来，把名字写进名单，或在「设置 → 按钮」里点一下。
 
 决策卡、选项和 Confirm 按钮不在名单里，不能隐藏，也不能改成自动点。
 
@@ -121,7 +123,7 @@
 | `"填入文字": "……"` | 把文字放进输入框，**不会自动发送** |
 | `"运行命令": "npm test"` | 在当前工作区的文件夹里开一个新终端运行。Windows 上用 PowerShell |
 
-可用的图标：`arrow-down`、`bell`、`branch`、`check`、`chevron-down`、`chevron-left`、`chevron-right`、`close`、`copy`、`doc`、`eye-off`、`file-text`、`folder`、`gear`、`globe`、`grid`、`image`、`link`、`loomr`、`message`、`phone`、`plus`、`quote`、`refresh`、`search`、`send`、`sidebar`、`spinner`、`split`、`terminal`、`tool`。想用自己的，把 `.svg` 放进 `loomr-user/icons/`，图标写文件名，如 `"三角.svg"`。
+可用的图标：`arrow-down`、`bell`、`branch`、`check`、`chevron-down`、`chevron-left`、`chevron-right`、`close`、`copy`、`doc`、`eye-off`、`file-text`、`folder`、`gear`、`globe`、`grid`、`image`、`link`、`loomr`、`message`、`pencil`、`phone`、`plus`、`quote`、`refresh`、`search`、`send`、`sidebar`、`spinner`、`split`、`terminal`、`tool`、`trash`。想用自己的，把 `.svg` 放进 `loomr-user/icons/`，图标写文件名，如 `"三角.svg"`。
 
 也可以给按钮配快捷键。在 Herdr 的 `keys.json` 里加：`"layout:loomr-mine": { "alt-t": "loomr.press:跑测试" }`。只改了按钮、没改外观和布局时，把 `loomr-mine` 写成 `loomr`。
 
@@ -135,5 +137,5 @@
 ## 改不了的
 
 - 英文文案还没有整体翻译，只能改按钮的名字。
-- 明暗主题跟随系统，要固定的话在左下角 Settings 里改。
+- 明暗主题跟随系统，要固定的话在「设置」左下角的「Herdr 设置」里改。
 - 正在看终端时把窗口缩窄，右栏要等切回对话才会自动收起。

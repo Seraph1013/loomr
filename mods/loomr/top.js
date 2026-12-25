@@ -2,7 +2,7 @@ import { svg } from "gpui-kit";
 import { div } from "./ui.js";
 import { layout, window, settings, run, setAgentOrder, nextCommand, appHome, readTextFile, exec, checking } from "herdr";
 import { shared, setShared } from "./snap.js";
-import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, screenKey, takePick, shownScreen, icon, SPIN_MS, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
+import { currentAgent, spaceAgents, spaceTabs, activeTab, currentTerminal, screenFor, screenKey, takePick, shownScreen, icon, toggleSidebar, loadSidebar, showScreen, showSettings, KEY_FIND, viewOnScreen, windowUp } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { loadConfig, stepTextSize } from "./config.js";
 import { startCustom } from "./custom.js";
@@ -11,6 +11,8 @@ import { hasCommand } from "./sidecar.js";
 import { watchStarts } from "./starts.js";
 import { onWindows } from "./desk.js";
 import { terminalTakes, watchKeys } from "./keys.js";
+import * as D from "./core/design.js";
+import { ICON_SIZE, MOTION, NUDGE, SPACE } from "./core/design.js";
 import { tr } from "./core/i18n.js";
 
 export const BAR_H = 0;
@@ -18,17 +20,16 @@ const SYNC_MS = 300;
 const KEY_CMD = "loomr.command";
 
 export function statusMark(status, t) {
-  if (status === "working") return svg(icon("spinner")).size(13).flex_none().text_color(t.working).spin(SPIN_MS);
-  if (status === "done") return svg(icon("check")).size(13).flex_none().text_color(t.done);
-  if (status === "failed") return div().size(13).flex_none().rounded(7).bg(t.blocked).flex().items_center().justify_center().child(svg(icon("close")).size(9).text_color(t.background));
-  if (status === "blocked") return div().size(9).m(2).flex_none().rounded(5).bg(t.blocked);
-  return div().size(12).m(0.5).flex_none().rounded(6).border(1.3).border_color(t.dim);
+  if (status === "working") return svg(icon("spinner")).size(ICON_SIZE).flex_none().text_color(t.working).spin(MOTION.spin);
+  if (status === "done") return svg(icon("check")).size(ICON_SIZE).flex_none().text_color(t.done);
+  if (status === "failed") return svg(icon("close")).size(ICON_SIZE).flex_none().text_color(t.blocked);
+  if (status === "blocked") return D.dot(div().m(SPACE.s1), t.blocked);
+  return div().size(SPACE.s3).m(NUDGE.edge).flex_none().rounded_full().border(1.5).border_color(t.dim);
 }
 
 export function alertMark(id, n, t, tip = n > 1 ? tr("{0} need you", n) : tr("Needs you")) {
   if (!n) return null;
-  return div().id(`alert-${id}`).flex_none().h(16).min_w(16).px(5).flex().items_center().justify_center().rounded(8).bg(t.blocked)
-    .text_color(t.background).text_size(11).font_weight(700).tooltip(tip).child(n > 1 ? `! ${n}` : "!");
+  return D.badge(div().id(`alert-${id}`), t).tooltip(tip).child(String(n));
 }
 
 export function lightsRoom() {

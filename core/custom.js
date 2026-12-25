@@ -1,17 +1,8 @@
 import { parseJsonc, setIn } from "./jsonc.js";
 import { tr } from "./i18n.js";
+import { LIGHT, DARK, FONT, TYPE, onGrid } from "./design.js";
 
-export const LIGHT = Object.freeze({
-  background: "#ffffff", canvas: "#ffffff", chrome: "#ffffff", raised: "#f5f5f5", hover: "#f0f0f0", selected: "#ebebeb", border: "#e6e6e6",
-  foreground: "#1a1a1a", muted: "#646464", dim: "#6e6e6e", accent: "#1a1a1a", working: "#646464", done: "#16865a", blocked: "#d6334a",
-});
-export const DARK = Object.freeze({
-  background: "#202020", canvas: "#202020", chrome: "#1c1c1c", raised: "#272727", hover: "#2c2c2c", selected: "#363636", border: "#323232",
-  foreground: "#ececec", muted: "#a2a2a2", dim: "#949494", accent: "#ececec", working: "#a2a2a2", done: "#3fb37f", blocked: "#ec5e70",
-});
-export const CODE_FONT = "JetBrains Mono";
 export const ACCENTS = [["默认", null], ["墨绿", "#2f6f5e"], ["蓝", "#2f6fdb"], ["紫", "#7a5af0"], ["橙", "#c2571a"], ["红", "#c8324a"]];
-export const UI_SIZE = 13, CHAT_SIZE = 16;
 
 export const COLORS = Object.freeze({
   "背景": "background", "侧栏底色": "chrome", "右栏底色": "panel", "浮起底色": "raised", "悬停底色": "hover", "选中底色": "selected", "边线": "border",
@@ -20,7 +11,7 @@ export const COLORS = Object.freeze({
 const SPACING = { "紧凑": 0.8, "标准": 1, "宽松": 1.2 }, RADIUS = { "直角": 0, "小": 0.5, "标准": 1, "大": 1.3 };
 const COLUMNS = ["侧栏", "对话", "右栏"], TABS = { "收件箱": "pending", "线程": "stream", "大纲": "outline" }, SCREENS = { "切换": "stack", "左右": "row", "上下": "column" };
 export const ICONS = Object.freeze(["arrow-down", "bell", "branch", "check", "chevron-down", "chevron-left", "chevron-right", "close", "copy", "doc", "eye-off", "file-text",
-  "folder", "gear", "globe", "grid", "image", "link", "loomr", "message", "phone", "plus", "quote", "refresh", "search", "send", "sidebar", "spinner", "split", "terminal", "tool"]);
+  "folder", "gear", "globe", "grid", "image", "link", "loomr", "message", "pencil", "phone", "plus", "quote", "refresh", "search", "send", "sidebar", "spinner", "split", "terminal", "tool", "trash"]);
 
 export const ACTIONS = Object.freeze({
   "新建 Lead": { icon: "loomr", loomr: "new-lead" },
@@ -32,7 +23,7 @@ export const ACTIONS = Object.freeze({
   "查找": { icon: "search", loomr: "find" },
   "收起侧栏": { icon: "sidebar", loomr: "sidebar" },
   "右栏": { icon: "sidebar", loomr: "panel" },
-  "Loomr 设置": { icon: "loomr", loomr: "settings" },
+  "Loomr 设置": { icon: "gear", loomr: "settings" },
   "Herdr 设置": { icon: "gear", run: ["app.settings"] },
   "命令面板": { icon: "grid", run: ["app.palette"] },
   "快捷键": { icon: "tool", run: ["app.help"] },
@@ -57,9 +48,9 @@ export const ACTIONS = Object.freeze({
 
 export const PLACES = Object.freeze({
   "侧栏顶部": { list: ["收起侧栏", "终端", "资源"], must: ["收起侧栏"] },
-  "侧栏上方": { list: ["新建 Lead", "新标签"] },
+  "侧栏上方": { list: ["新建 Lead"] },
   "工作区标题": { list: ["只看 Lead", "新工作区"], own: ["只看 Lead"] },
-  "侧栏下方": { list: ["Loomr 设置", "Herdr 设置"], must: ["Loomr 设置"] },
+  "侧栏下方": { list: ["Loomr 设置"], must: ["Loomr 设置"] },
   "对话顶部": { list: ["右栏"], must: ["右栏"] },
   "输入框": { list: ["附件", "分支", "发送"], own: ["附件", "分支", "发送"], must: ["发送"] },
   "右栏页签": { list: ["收件箱", "线程", "大纲"], own: ["收件箱", "线程", "大纲"], must: ["收件箱"] },
@@ -184,8 +175,8 @@ export function resolve(raw) {
   return {
     colors,
     palette: { light: Object.keys(colors.light).length ? paletteOf(LIGHT, colors.light) : LIGHT, dark: Object.keys(colors.dark).length ? paletteOf(DARK, colors.dark) : DARK },
-    style: { font: (look["界面字号"] ?? UI_SIZE) / UI_SIZE, gap: level(SPACING, look["间距"]), radius: level(RADIUS, look["圆角"]), line: look["行距"] ?? 1 },
-    mono: look["等宽字体"] ?? CODE_FONT, uiFont: look["界面字体"] ?? null, monoSet: look["等宽字体"] ?? null, chat: look["对话字号"] ?? null, terminal: look["终端字号"] ?? null, rule: look["分隔线"] ?? null,
+    style: { font: (look["界面字号"] ?? TYPE.ui.size) / TYPE.ui.size, gap: level(SPACING, look["间距"]), radius: level(RADIUS, look["圆角"]), line: look["行距"] ?? 1 },
+    mono: look["等宽字体"] ?? FONT.mono, uiFont: look["界面字体"] ?? null, monoSet: look["等宽字体"] ?? null, chat: look["对话字号"] ?? null, terminal: look["终端字号"] ?? null, rule: look["分隔线"] ?? null,
     order: lay["顺序"] ?? COLUMNS, below: panel["位置"] === "下边", screen: SCREENS[lay["对话和终端"]] ?? "stack",
     side: { shown: side["显示"] !== false, width: side["宽"] ?? null }, panel: { shown: panel["显示"] !== false, width: panel["宽"] ?? null, height: panel["高"] ?? 300 },
     tab: TABS[panel["默认页签"]] ?? "pending",
@@ -206,13 +197,13 @@ const LENGTHS = ["text_size", "line_height", "rounded", "rounded_t", "rounded_b"
   "gap", "py", "pt", "pb", "my", "mt", "mb", "h", "min_h"];
 const px = (v) => (typeof v === "string" && /^\d+(?:\.\d+)?px$/.test(v) ? parseFloat(v) : null);
 export function scaled(name, v, s) {
+  if (name.startsWith("rounded")) return typeof v !== "number" || v <= 6 ? v : v * s.radius;
   const n = typeof v === "number" ? v : px(v);
   if (n === null) return v;
   if (name === "text_size") return n * s.font;
   if (name === "line_height") return `${Math.round(n * s.font * s.line * 2) / 2}px`;
-  if (name.startsWith("rounded")) return n <= 6 ? v : n * s.radius;
-  if (name === "h" || name === "min_h") return n < 20 || n > 48 ? v : Math.round(n * Math.max(s.gap, s.font * 0.92));
-  return n * s.gap;
+  if (name === "h" || name === "min_h") return n < 20 || n > 48 ? v : onGrid(n, Math.max(s.gap, s.font * 0.92));
+  return onGrid(n, s.gap);
 }
 const plain = (s) => !s || (s.font === 1 && s.gap === 1 && s.radius === 1 && s.line === 1);
 export function dress(el, s, names = LENGTHS) {

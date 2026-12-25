@@ -1,9 +1,10 @@
+import { MENU, menuItem, menuRule } from "./core/design.js";
 import { div, v_flex, h_flex } from "./ui.js";
 import { props, run, openOverlay, closeOverlay } from "herdr";
 import { agents, spaces, shared, setShared } from "./snap.js";
 import { theme } from "./paper.js";
 import { press, menuItems, openNewLead } from "./buttons.js";
-import { tall } from "./custom.js";
+import { inner, setItem, tall } from "./custom.js";
 import { pickScreen, showScreen, shownScreen, screensSplit, showAgent, openTab, showSettings, KEY_REMOVE, machineOf } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { setting } from "./config.js";
@@ -12,14 +13,13 @@ import { notify } from "herdr";
 
 import { tr } from "./core/i18n.js";
 
-const ROW = 28, PAD = 6, WIDTH = 220;
-
 export function openMenu(items, at = "pointer") {
   const list = items.filter(Boolean);
   if (!list.length) return null;
   const seps = list.filter((i) => i.sep).length;
-  return openOverlay({ mod: "loomr", props: { view: "menu", items: list }, kind: "popup", at,
-    width: WIDTH, height: PAD * 2 + list.length * tall(ROW) + seps * 9 + 2 });
+  return openOverlay({ kind: "popup", at,
+    width: MENU.width, height: MENU.pad * 2 + list.length * tall(MENU.row) + seps * MENU.rule, frame: "none",
+    layout: { type: "column", background: theme().float, radius: MENU.round, border: { width: 1, color: theme().border }, children: [{ type: "block", content: { mod: "loomr", props: { view: "menu", items: list } } }] } });
 }
 
 export function act(item) {
@@ -35,6 +35,7 @@ export function act(item) {
     case "open-tab": return openTab(a.space, { id: a.tab });
     case "remove-helper": setShared(KEY_REMOVE, a.machine); return showScreen("chat");
     case "settings": return showSettings();
+    case "set-custom": return setItem(a.path, a.value ?? undefined);
     case "copy": return null;
     case "rename-lead": setShared(KEY_LEAD_RENAME, { id: a.id, at: Date.now() }); return null;
     case "open-picture": setShared(KEY_OPEN_PIC, { log: a.log, pic: a.pic, at: Date.now() }); return null;
@@ -98,7 +99,7 @@ export function spaceItems(space) {
   return [...menuItems("工作区菜单", [
     ["在此新建标签", { label: tr("New tab here"), cmd: "tab.new", args: { space: space.id } }],
     ["在此新建 Lead", space.machine ? null : { label: tr("New Lead here…"), act: "new-lead", args: { id: space.id } }],
-    ["重命名", { label: tr("Rename…"), cmd: "space.rename", args: { id: space.id } }],
+    ["重命名", { label: tr("Rename workspace…"), cmd: "space.rename", args: { id: space.id } }],
     ["关闭工作区", { label: tr("Close workspace…"), cmd: "space.close", args: { id: space.id }, danger: true, sep: true }],
   ]), ...away.map((x, i) => ({ label: tr("Bring back tab {0}", x.name), cmd: "tab.unsettle", args: { id: x.id }, sep: i === 0 }))];
 }
@@ -111,12 +112,10 @@ export class MenuView {
     const p = props() ?? {};
     const rows = [];
     for (const [i, item] of (p.items ?? []).entries()) {
-      if (item.sep) rows.push(div().h(9));
-      rows.push(h_flex().id(`menu-${i}`).h(ROW).px(10).items_center().rounded(6).text_size(13)
-        .text_color(t.foreground).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); })
+      if (item.sep) rows.push(menuRule(div(), t));
+      rows.push(menuItem(h_flex().id(`menu-${i}`), t, { round: inner(MENU.round, MENU.pad), fn: (cx) => { closeOverlay(p.overlay); if (item.act === "copy") cx?.write_to_clipboard?.(item.args?.text ?? ""); else act(item); } })
         .child(div().truncate().child(item.label)));
     }
-    return v_flex().size_full().p(PAD).gap(0).children(rows);
+    return v_flex().size_full().p(MENU.pad).children(rows);
   }
 }

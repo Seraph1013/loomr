@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId, lastList } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { stageMod } from "../stage-mod.mjs";
@@ -20,7 +20,7 @@ import { KEY_QUOTE, applyComposerQuote, sideRows } from "../../mods/loomr/loomr.
 import { Composer, matchCommands } from "../../mods/loomr/composer.js";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { SideView } from "../../mods/loomr/side.js";
-import { SettingsView, SECTIONS } from "../../mods/loomr/settings.js";
+import { SettingsView, SETTINGS } from "../../mods/loomr/settings.js";
 import { forgetCommands } from "../../mods/loomr/sidecar.js";
 import { KEY_SIDEBAR, KEY_AGENT } from "../../mods/loomr/state.js";
 import * as R from "../../mods/loomr/resources.js";
@@ -282,23 +282,23 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   const tabsBox = byId(sideEl, "side-tabs");
   const tabIds = tabsBox.kids.map((k) => k._a.id);
   assert.deepEqual(tabIds, ["side-tab-tb-orch", "side-tab-tb-work"]);
-  assert.match(textOf(byId(sideEl, "side-tab-tb-orch")), /主控.*LEAD.*agy/);
+  assert.equal(textOf(byId(sideEl, "side-tab-tb-orch")), "app 主控 agy 1", "the workspace, the Lead's own name, its engine, its workers");
   assert.match(textOf(byId(sideEl, "side-tab-tb-work")), /decouple-worker/);
-  assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 26, "after the fold column");
-  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, SIDE_KID_PL);
+  assert.equal(byId(sideEl, "side-tab-tb-orch")._a.pl, 8, "a lone Lead is the workspace row");
+  assert.equal(byId(sideEl, "side-tab-tb-work")._a.pl, 16, "its first line slot is on the axis of the Lead's 16 px mark");
   const tree = byId(sideEl, "side-tab-tb-work-tree");
   assert.equal(textOf(tree), "", "a line, not a ↳ glyph");
   assert.deepEqual(tree.kids.map((k) => k._a.id ?? k._a.w), ["side-tab-tb-work-line-0", SIDE_KID_ICON], "inline: the slot, then the mark");
   const slot = byId(sideEl, "side-tab-tb-work-line-0");
-  assert.deepEqual([slot._a.w, slot._a.h, slot._a.mr, slot._a.border_l], [9, 26, 4, undefined], "a slot as tall as the row, in its flex flow, drawing nothing itself");
+  assert.deepEqual([slot._a.w, slot._a.h, slot._a.mr, slot._a.border_l], [9, 32, 4, undefined], "a slot as tall as the row, in its flex flow, drawing nothing itself");
   const bend = byId(sideEl, "side-tab-tb-work-bend-0");
   assert.deepEqual([bend._a.border_l, bend._a.border_b, bend._a.rounded_bl, bend._a.border_color, bend._a.bg], [1.5, 1.5, 6, "#border", undefined],
     "the last child: one left + bottom border, rounded bottom-left (╰)");
-  assert.deepEqual([bend._a.top, bend._a.h, bend._a.left, "absolute" in bend._a], [-1, 14, 0, true], "from across the 1 px row gap down to the mark's middle");
+  assert.deepEqual([bend._a.top, bend._a.h, bend._a.left, "absolute" in bend._a], [-1, 17, 0, true], "from across the 1 px row gap down to the mark's middle");
   assert.equal(byId(sideEl, "side-tab-tb-work-rail-0"), null, "the last child has no rail running on");
   assert.deepEqual(slots(sideEl, "side-tab-tb-work"), ["╰"]);
   assert.deepEqual(treeBits(byId(sideEl, "side-tab-tb-orch")), [], "the parent row draws no line: nothing pierces its pill");
-  assert.equal(byId(sideEl, "side-orch-tb-orch")._a.rounded, 8, "the Lead badge is a pill");
+  assert.equal(byId(sideEl, "side-named-tb-orch")._a.text_color, "#muted", "the Lead's own name is the softer one");
   assert.ok(byId(sideEl, "resources"), "Resources button preserved in sidebar header");
 
   const jl = (...lines) => ({ code: 0, stdout: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", stderr: "" });
@@ -317,13 +317,14 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   const root = chat.render(cx);
   assert.ok(byId(root, "side-open"), "floating sidebar open button appears when sidebar is hidden");
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "a1"]);
-  assert.match(textOf(lastList._args.render({ start: 1, end: 2 })[0]), /1 quiet worker note · 1 tool call ▾/);
+  const paths = (n) => (n && typeof n === "object" ? [n._a?.path, ...(n.kids ?? []).flatMap(paths)].filter(Boolean) : []), chip = lastList._args.render({ start: 1, end: 2 })[0];
+  assert.match(textOf(chip), /1 quiet worker note · 1 tool call$/); assert.match(paths(chip).at(-1), /chevron-down\.svg$/, "an arrow, drawn, says it opens");
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
-  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
+  assert.equal(SETTINGS[1].key, "orchestrator_mode");
   const setEl = new SettingsView(fakeCx()).render(fakeCx());
-  assert.match(textOf(setEl), /^Loomr Settings .*Quiet Lead chat/);
+  assert.match(textOf(setEl), /^Settings .*Quiet Lead chat/);
   assert.doesNotMatch(textOf(setEl), /Lead mode/, "that name is the sidebar's filter");
 });
 
@@ -351,16 +352,16 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   let el = render();
   const order = ["side-tab-tb-orch", "side-agent-t-kid", "side-tab-tb-w2", "side-tab-tb-g", "side-tab-tb-a"];
   assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), order, "Lead squad first, then the plain session, nothing between");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [26, 36, 36, 36, 26]);
-  assert.deepEqual(order.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 30], "workers step down to 26px");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.text_size), [13, 12, 12, 12, 13]);
+  assert.deepEqual(order.map((id) => byId(el, id)._a.pl), [32, 40, 40, 40, 32], "a worker's first line slot is on the axis of its Lead's mark");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.h), [32, 32, 32, 32, 32], "every row is one control high");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.text_size), [13, 13, 13, 13, 13]);
   assert.deepEqual(order.map((id) => slots(el, id)), [[], ["├"], ["╰"], ["", "╰"], []]);
   const rail = byId(el, "side-agent-t-kid-rail-0");
   assert.deepEqual([rail._a.top, rail._a.bottom, rail._a.border_l, "absolute" in rail._a], [-1, 0, 1.5, true]);
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-orch")), [], "the Lead parent row draws no line");
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-a")), [], "a lone top row draws no line");
   assert.deepEqual(treeBits(byId(el, "side-tab-tb-w2")), ["side-tab-tb-w2-tree", "side-tab-tb-w2-line-0", "side-tab-tb-w2-bend-0"], "a parent kid: its own ╰ only, no stub down");
-  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 7, 0], "a gap after the Lead squad, before the plain session");
+  assert.deepEqual(order.map((id) => byId(el, id)._a.mb ?? 0), [0, 0, 0, 4, 0], "a gap after the Lead squad, before the plain session");
   assert.equal(byId(el, "side-agent-t-kid")._a.text_color, "#dim", "an unselected worker is softer");
   assert.equal(byId(el, "side-tab-tb-a")._a.text_color, "#muted");
   assert.match(textOf(byId(el, "side-tab-tb-orch")), /^LEAD agy/, "a nameless Lead is titled LEAD");
@@ -387,7 +388,7 @@ test("sidebar tree: HC parent nesting incl. same-tab workers, ↳ indent per dep
   byId(render(), "side-agent-t-kid")._h.on_click({}, fakeCx());
   assert.deepEqual(log.run, [["tab.select", { id: "tb-orch" }], ["agent.focus", { terminal: "hc:t-kid" }], ["layout.select", { stack: "screen", child: "chat" }]]);
   byId(render(), "side-agent-t-kid")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-kid" } }]);
+  assert.deepEqual(overlayProps(log.overlays.at(-1)).items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-kid" } }]);
 });
 
 test("upstream's copy in mods/loomr stays English: Chinese is in the customizing files, or names an item of the person's file", () => {

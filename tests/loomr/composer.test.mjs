@@ -57,7 +57,7 @@ test("no tags: no empty row; the branch by the send button is read from the pane
   assert.equal(byId(draw(fake.agents[0]), "tags"), null, "before the sidecar has answered");
   assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
   await c.pollStatus(cx);
-  assert.equal(byId(draw(fake.agents[0]), "tags").kids.length, 3);
+  assert.equal(byId(draw(fake.agents[0]), "tags").kids.filter((k) => k !== "·").length, 3);
   assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
   assert.equal(byId(draw(fake.agents[1]), "branch"), null, "a pane with no branch names none");
 });
@@ -67,7 +67,7 @@ test("status is read for the shown agent and drawn as tags", async () => {
   c.box(fake.agents[0]);
   await c.pollStatus(cx);
   const el = c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` }));
-  assert.match(textOf(byId(el, "tags")), /^Opus 5\.5 high ctx 84%$/);
+  assert.match(textOf(byId(el, "tags")), /^Opus 5\.5 · thinking high · ctx 84%$/);
   assert.deepEqual(log.exec[0][1].slice(0, 3), ["status", "--terminal", "t1"]);
 });
 
@@ -85,7 +85,7 @@ test("a blank box sends nothing; a failed send keeps its receipt with the reason
   const b = c.box(fake.agents[0]);
   b.input.set_value("  \n"); await c.submit(cx);
   assert.equal(sent.length, 0); assert.deepEqual(c.receiptsOf("t1"), []);
-  const failed = async (text, result, message, reason, acts = /Retry ×$/) => {
+  const failed = async (text, result, message, reason, acts = /Retry$/) => {
     fake.sendResult = result; fake.sendMessage = message;
     b.input.set_value(text); await c.submit(cx);
     assert.equal(b.input.value(), "", `${result}: the text is in the receipt, not back in the box`);
@@ -98,7 +98,7 @@ test("a blank box sends nothing; a failed send keeps its receipt with the reason
   await failed("hello", "failed", "The agent's terminal is gone.", /terminal is gone/);
   await failed("again", "changed", "another agent is in this pane now; nothing was sent", /Another agent is in this pane now/);
   await failed("third", "no-identity", "Flockbook cannot tell this agent from another program in this terminal, so it sends nothing. Use the terminal.", /cannot tell this agent/);
-  await failed("/status", "box_not_empty", "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.", /already has text in it/, /Clear and resend Open terminal ×$/);
+  await failed("/status", "box_not_empty", "The agent's box has text in it. Clear it in the terminal first. Nothing was sent.", /already has text in it/, /Clear and resend Open terminal$/);
   assert.equal(c.receiptsOf("t1").length, 4, "no failed message vanishes");
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
@@ -129,7 +129,7 @@ test("multiline send: one sidecar send, the mod never presses Enter; sent / unco
   fake.sendResult = "unsubmitted"; fake.sendMessage = null;
   b.input.set_value("x\ny\n"); b.input._h.submit({}, cx); await cx.settle();
   assert.equal(lastReceipt(c).state, "unsubmitted");
-  assert.match(receiptLine(c), /Press Enter in the terminal.*Clear and resend Open terminal ×$/, "the default text when the helper gave none");
+  assert.match(receiptLine(c), /Press Enter in the terminal.*Clear and resend Open terminal$/, "the default text when the helper gave none");
   fake.sendResult = undefined; fake.sendMessage = undefined;
 });
 
@@ -561,16 +561,16 @@ test("20 matches: 8 rows show; down past the last row moves the window; the coun
   assert.equal(r.b.input.value(), "/cmd10 ");
 });
 
-test("the wheel moves the window a row per 30 px; the pick stays on a shown row", async () => {
+test("the wheel moves the window a row per 32 px; the pick stays on a shown row", async () => {
   const r = slashRig({ list: MANY });
   await r.type("/cmd");
   const wheel = async (dy) => { byId(r.view(), "slash")._h.on_scroll_wheel({ delta: { x: 0, y: dy }, touch_phase: "moved" }, r.cx); await r.cx.settle(); };
-  await wheel(-90);
-  assert.deepEqual(shown(r), MANY.slice(3, 11).map((c) => `/${c.name}`), "down 90 px: three rows");
+  await wheel(-96);
+  assert.deepEqual(shown(r), MANY.slice(3, 11).map((c) => `/${c.name}`), "down 96 px: three rows");
   await r.act("flockbook_slash_complete");
   assert.equal(r.b.input.value(), "/cmd03 ", "the pick moved into the window");
   await r.type("/cmd");
-  await wheel(-15); await wheel(-15);
+  await wheel(-16); await wheel(-16);
   assert.equal(shown(r)[0], "/cmd01", "small trackpad steps add up");
   await wheel(+1000);
   assert.equal(shown(r)[0], "/cmd00", "up stops at the top");
@@ -674,10 +674,10 @@ test("/model lists full ids with their labels; a part completes; the note's exam
 });
 
 
-test("the status tags row scrolls sideways with no scrollbar", async () => {
+test("the status tags shorten in a narrow box, with no scrollbar", async () => {
   const cx = fakeCx(); const c = new Composer(cx);
   c.box(fake.agents[0]);
   await c.pollStatus(cx);
   const row = byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "tags");
-  assert.ok("overflow_x_scroll" in row._a && !("overflow_x_scrollbar" in row._a));
+  assert.ok("overflow_hidden" in row._a && !("overflow_x_scrollbar" in row._a) && row._a.min_w === 0);
 });

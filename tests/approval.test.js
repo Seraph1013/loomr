@@ -104,5 +104,7 @@ test("both surfaces take a button's meaning from the choice, never from the word
   expect(work).toContain('r().decision === "approve"));');
   expect(work).toContain("choices().some((c) => c.label === label && c.approves)");
   expect(work).toMatch(/const decline = \(\) => props\.act\.answer\(props\.t, [^\n]*tr\(" is not confirmed"\)\);/);
-  expect(panel).toContain("choicesOf(t).some((c) => c.label === label && c.approves)");
+  expect(panel).toContain("if (choice.approves) this.answer(t.thread, choice.label, cx, null, true);");
+  expect(panel.match(/this\.answer\([^;\n]*true\)/g)).toHaveLength(1);
+  expect(panel).toContain("const yes = choices.find((o) => o.approves)");
 });

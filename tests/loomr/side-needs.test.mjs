@@ -16,24 +16,27 @@ beforeEach(() => {
   fake.agents = [agent("t1", "blocked", { tab_name: "fix login" }), agent("t2", "working"), agent("t3", "blocked", { space: "sp2", space_name: "api" })];
 });
 
-test("workspace rows: fold, one status mark, name, then only the red !; no row of tab marks at the right", () => {
-  const el = new SideView(fakeCx()).render(fakeCx());
+test("workspace rows: open, the fold and the name, each tab says its own; folded, the status mark and the red ! at the right", () => {
+  let el = new SideView(fakeCx()).render(fakeCx());
   const ids = (id) => byId(el, `space-${id}`).kids.map((k) => k._a.id);
-  assert.deepEqual(ids("sp1"), ["space-sp1-fold", "space-status-sp1", "space-name-sp1"]);
-  assert.deepEqual(ids("sp2"), ["space-sp2-fold", "space-status-sp2", "space-name-sp2"]);
+  assert.deepEqual(ids("sp1"), ["space-sp1-fold", "space-name-sp1"]);
+  assert.deepEqual(ids("sp2"), ["space-sp2-fold", "space-name-sp2"]);
+  for (const id of ["sp1", "sp2"]) byId(el, `space-${id}-fold`)._h.on_click({}, { ...fakeCx(), stop_propagation() {} });
+  el = new SideView(fakeCx()).render(fakeCx());
+  assert.deepEqual(ids("sp1"), ["space-sp1-fold", "space-name-sp1", "space-status-sp1"]);
   assert.match(byId(el, "space-status-sp1").kids[0]._a.path, /spinner/);
   assert.equal(byId(el, "space-status-sp2").kids.length, 1, "six done tabs, one check");
   assert.match(byId(el, "space-status-sp2").kids[0]._a.path, /check/);
 });
 
-test("workspace rows: the plain name, no two-letter monogram badge; the active one in a heavier weight", () => {
+test("workspace rows: the plain name, no two-letter monogram badge; the active one is darker", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   for (const [id, name] of [["sp1", "flock book"], ["sp2", "api"]]) {
     assert.doesNotMatch(textOf(byId(el, `space-${id}`)), /\b(FB|AP)\b/);
     assert.equal(textOf(byId(el, `space-name-${id}`)), name);
   }
-  assert.equal(byId(el, "space-name-sp1")._a.font_weight, 600);
-  assert.equal(byId(el, "space-name-sp2")._a.font_weight, 500);
+  assert.equal(byId(el, "space-sp1")._a.text_color, "#muted");
+  assert.equal(byId(el, "space-sp2")._a.text_color, "#dim");
 });
 
 test("side: no Needs you or Overview rows; one row per space + vertical tabs; clicks run herdr commands", () => {

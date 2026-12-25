@@ -43,7 +43,7 @@ test("Enter while the agent asks: nothing goes out, and the receipt says to answ
   assert.deepEqual([sends, asked], [0, 1], "the helper looks at the terminal and sends nothing");
   assert.deepEqual([r.state, r.code, r.note], ["failed", AGENT_ASKS, BOX_ASKS]);
   assert.ok(agentAsks(r) && receiptStuck(r) && !boxFull(r));
-  assert.equal(textOf(at("state")), `${BOX_ASKS} Retry Open terminal ×`);
+  assert.equal(textOf(at("state")), `${BOX_ASKS} Retry Open terminal`);
   assert.doesNotMatch(textOf(at("state")), /herdr-core/);
   assert.equal(at("clear"), null, "no Clear and resend: its keys would answer the dialog");
 });
@@ -73,7 +73,7 @@ test("Retry while it still asks: no send, and the line says it is still waiting;
   await press("retry");
   assert.equal(sends, 0, "Retry did not fire a request that must fail");
   assert.deepEqual([r.state, r.code, r.note], ["failed", AGENT_ASKS, STILL_ASKS]);
-  assert.equal(textOf(at("state")), `${STILL_ASKS} Retry Open terminal ×`);
+  assert.equal(textOf(at("state")), `${STILL_ASKS} Retry Open terminal`);
   asking(false);
   await press("retry");
   assert.equal(sends, 1);

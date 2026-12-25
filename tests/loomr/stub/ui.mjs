@@ -32,6 +32,7 @@ export function byId(el, id) {
 }
 export const svg = (path) => { const e = mk("svg"); e._a.path = path; return e; };
 export const image = (path) => { const e = mk("image"); e._a.path = path; return e; };
+export const PathBuilder = { fill: () => ({}) };
 export const v_flex = () => mk("v");
 export const h_flex = () => mk("h");
 export class View {}

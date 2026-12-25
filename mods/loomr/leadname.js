@@ -1,3 +1,4 @@
+import { CONTROL, SPACE, TYPE } from "./core/design.js";
 import { Input, InputState } from "gpui-base";
 import { div, h_flex } from "./ui.js";
 import { checking, notify, shared } from "herdr";
@@ -57,10 +58,10 @@ export class LeadNames {
 
   field(t) {
     return h_flex().id("side-lead-name").key_context(CONTEXT).on_action(CLOSE, (_e, cx) => this.end(false, cx))
-      .flex_1().min_w(0).gap(6).items_center().when(Boolean(this.error), (el) => el.tooltip(this.error))
-      .child(div().flex_none().text_size(10.5).font_weight(600).text_color(t.accent).child(LEAD))
-      .child(h_flex().relative().flex_1().min_w(0).h(22).items_center().border_b(1).border_color(this.error ? t.accent : t.border)
-        .child(Input.new(this.input).w_full().h_full().text_size(13).text_color(t.foreground))
-        .when(!this.input.value(), (el) => el.child(div().id("side-lead-hint").absolute().left(0).text_size(13).text_color(t.dim).child(this.hint))));
+      .flex_1().min_w(0).gap(SPACE.s2).items_center().when(Boolean(this.error), (el) => el.tooltip(this.error))
+      .child(div().flex_none().text_size(TYPE.meta.size).font_weight(600).text_color(t.accent).child(LEAD))
+      .child(h_flex().relative().flex_1().min_w(0).h(CONTROL.s).items_center().border_b(1).border_color(this.error ? t.accent : t.border)
+        .child(Input.new(this.input).w_full().h_full().text_size(TYPE.ui.size).text_color(t.foreground))
+        .when(!this.input.value(), (el) => el.child(div().id("side-lead-hint").absolute().left(0).text_size(TYPE.ui.size).text_color(t.dim).child(this.hint))));
   }
 }

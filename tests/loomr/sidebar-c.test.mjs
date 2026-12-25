@@ -1,10 +1,10 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
-import { linkedKids, treeRows, descendantCounts, foldTree, foldIcon, sideLayout, squadRows, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP, SIDE_PL, SIDE_FOLD, SIDE_MARK_PL, SIDE_KID_PL } from "../../core/herd.js";
+import { linkedKids, treeRows, descendantCounts, foldTree, foldIcon, sideLayout, squadRows, sessionTitle, shortAddr, lineSlot, SIDE_LINE, SIDE_GROUP_GAP } from "../../core/herd.js";
 import { sideRows, KEY_FOLDED, toggleFold } from "../../mods/loomr/loomr.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
@@ -30,7 +30,7 @@ const treeBits = (row) => {
 };
 const rowIds = (el) => byId(el, "side-tabs").kids.map((k) => k._a.id);
 const chev = (el, id) => byId(el, `${id}-fold`)?.kids[0]._a.path.match(/([^/]+)\.svg$/)[1] ?? null;
-const count = (el, id) => { const last = byId(el, id).kids.at(-1); return last._a.id === `${id}-count` ? textOf(last) : null; };
+const count = (el, id) => { const c = byId(el, `${id}-count`); return c ? textOf(c) : null; };
 
 beforeEach(() => reset());
 
@@ -97,11 +97,11 @@ test("sideRows: workers in sibling-worktree spaces hang under their Lead, multi-
   const el = render();
   const ids = ["side-tab-naw/1", "side-tab-naw/2", "side-agent-t-x1", "side-agent-t-x2", "side-agent-t-sh"];
   assert.deepEqual(rowIds(el), ids);
-  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [SIDE_MARK_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL, SIDE_KID_PL]);
-  assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [30, 26, 26, 26, 26]);
-  const pill = (n) => [n._a.rounded * 2 === n._a.h, (n._a.pl ?? n._a.px) >= 8, (n._a.pr ?? n._a.px) >= 12];
+  assert.deepEqual(ids.map((id) => byId(el, id)._a.pl), [8, 16, 16, 16, 16], "a lone Lead is the workspace row, its workers one step in");
+  assert.deepEqual(ids.map((id) => byId(el, id)._a.h), [32, 32, 32, 32, 32]);
+  const pill = (n) => [n._a.rounded === 8 && n._a.h === 32, (n._a.pl ?? n._a.px) >= 8, (n._a.pr ?? n._a.px) >= 8];
   const side = new SideView(fakeCx()).render(fakeCx());
-  for (const id of ["side-new", "side-loomr", "side-settings", ...fake.spaces.map((s) => `space-${s.id}`)]) assert.deepEqual(pill(byId(side, id)), [true, true, true], id);
+  for (const id of ["side-new-lead", "side-loomr"]) assert.deepEqual(pill(byId(side, id)), [true, true, true], id);
   for (const id of ids) assert.deepEqual(pill(byId(el, id)), [true, true, true], id);
   assert.match(textOf(byId(el, "side-agent-t-x1")), /loomr-xxx-worker/);
   assert.match(textOf(byId(el, "side-agent-t-x2")), /loomr-flockbook-yyy/);
@@ -142,7 +142,7 @@ test("clicks on cross-directory rows: an agent opens in its own space and tab; a
   assert.equal(o.layout.children[1].content.terminal, "t-sh");
   assert.equal(o.layout.children[0].content.props.name, "build-watch");
   byId(render(), "side-agent-t-x1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.deepEqual(log.overlays.at(-1).props.items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-x1" } }]);
+  assert.deepEqual(overlayProps(log.overlays.at(-1)).items, [{ label: "Open terminal", act: "terminal", args: { address: "hc:t-x1" } }]);
 });
 
 test("descendantCounts, foldTree and foldIcon: totals per row, collapse hides the whole subtree, empty rows never fold", () => {
@@ -171,17 +171,15 @@ test("descendantCounts, foldTree and foldIcon: totals per row, collapse hides th
   assert.deepEqual(Lo.map((r) => r.lines), [[], ["├"], ["├"], ["│", "├"], ["│", "└"], ["└"], [], ["└"]]);
 });
 
-test("sidebar fold toggle: an outline chevron at the left of rows with workers, their count alone at the right; a click collapses without switching tabs, another expands", () => {
+test("sidebar fold toggle: rows with workers end in their count and an outline chevron; a click collapses without switching tabs, another expands", () => {
   world();
   let el = render();
   for (const [id, n] of [["side-tab-naw/1", "4"], ["side-agent-t-x1", "2"]]) {
     assert.deepEqual([chev(el, id), count(el, id)], ["chevron-down", n], id);
-    const row = byId(el, id), slot = row.kids.find((k) => byId(k, `${id}-fold`));
-    assert.deepEqual(["absolute" in slot._a, slot._a.left, slot._a.top], [true, SIDE_PL, (row._a.h - SIDE_FOLD) / 2], "in the fold column, at any depth");
-    assert.ok(SIDE_PL + SIDE_FOLD <= row._a.pl, "left of everything else in the row");
+    assert.deepEqual(byId(el, id).kids.slice(-2).map((k) => k._a.id), [`${id}-count`, `${id}-fold`], "at the right end, at any depth");
   }
   const look = (id) => { const { id: _i, tooltip: _t, ...a } = byId(el, id)._a; return [a, byId(el, id).kids[0]._a.size, chev(el, id.replace(/-fold$/, ""))]; };
-  assert.deepEqual(look("side-tab-naw/1-fold"), look("space-naw-fold"));
+  assert.deepEqual(look("side-tab-naw/1-fold"), look("side-agent-t-x1-fold"));
   assert.doesNotMatch(textOf(el), /[▸▾▴]/, "no solid triangle anywhere in the sidebar");
   assert.equal(byId(el, "side-tab-naw/2-fold"), null, "a row with nothing under it has no toggle");
   assert.equal(byId(el, "side-agent-t-sh-fold"), null);
@@ -261,7 +259,7 @@ test("sidebar with a Lead squad and a lone tab: the squad, then the session righ
   assert.equal(byId(el, "side-tab-naw/9-fold"), null);
   assert.equal(byId(el, "side-tab-naw/9-count"), null);
   assert.equal(byId(el, "side-tab-naw/9")._a.pl, byId(el, "side-tab-naw/1")._a.pl);
-  assert.equal(byId(el, "side-agent-t-sh")._a.mb, SIDE_GROUP_GAP, "a gap closes the squad");
+  assert.equal(byId(el, "side-agent-t-sh")._a.mb, 4, "a gap closes the squad");
   byId(el, "side-tab-naw/1-fold")._h.on_click({}, fakeCx());
   el = render();
   assert.deepEqual(rowIds(el), ["side-tab-naw/1", "side-tab-naw/9"], "a folded Lead hides its own workers alone");

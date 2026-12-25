@@ -81,7 +81,7 @@ test("two nameless Leads on one engine read LEAD agy #1 / #2; a name on one, or 
   assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["LEAD agy #1", "LEAD agy #2"]);
   assert.doesNotMatch(rowText(el(), 3), /LEAD|#/, "a plain session");
   marks(["t1", "t2"], { t1: "Atlas" });
-  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["Atlas LEAD agy", "LEAD agy"]);
+  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["Atlas agy", "LEAD agy"]);
   marks(["t1", "t2"]);
   fake.terminals = [term("t1"), term("t2", { agent: "claude-code" }), term("t3")];
   fake.agents = fake.agents.map((a) => (a.address === "hc:t2" ? agent("hc:t2", "idle", { space: "app", tab: "a2" }) : a));
@@ -91,11 +91,11 @@ test("two nameless Leads on one engine read LEAD agy #1 / #2; a name on one, or 
 test("one name on two Leads is numbered whatever the engine; the name Herdr has for the terminal counts too", () => {
   marks(["t1", "t2"], { t1: "Atlas", t2: "Atlas" });
   const { el } = view();
-  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["Atlas LEAD agy #1", "Atlas LEAD agy #2"]);
+  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["Atlas agy #1", "Atlas agy #2"]);
   assert.equal(agentLabel(fake.agents[1]), "Atlas #2");
   marks(["t1", "t2"]);
   fake.terminals = [term("t1", { name: "release-desk" }), term("t2"), term("t3")];
-  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["release-desk LEAD agy", "LEAD agy"]);
+  assert.deepEqual([rowText(el(), 1), rowText(el(), 2)], ["release-desk agy", "LEAD agy"]);
 });
 
 test("a name alone makes no Lead: no badge, no guard, no rename", () => {
@@ -127,7 +127,7 @@ test("double click writes the name in the row: Enter saves it through loomr lead
   v.names.input._h.submit({}, cx); await tick();
   assert.deepEqual(renames(), [["lead", "rename", "t1", "--name", "Atlas desk", "--json"]]);
   assert.equal(byId(el(), "side-lead-name"), null);
-  assert.equal(rowText(el(), 1), "Atlas desk LEAD agy");
+  assert.equal(rowText(el(), 1), "Atlas desk agy");
   assert.deepEqual(log.notify, []);
 });
 

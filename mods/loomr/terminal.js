@@ -1,3 +1,4 @@
+import { SPACE } from "./core/design.js";
 import { agents, shared, setShared, openOverlay, closeOverlay } from "herdr";
 import { theme } from "./paper.js";
 import { KEY_TERM } from "./state.js";
@@ -11,9 +12,9 @@ export function openTerminal(a) {
   if (!a) return;
   const id = openOverlay({
     kind: "window", key: "flockbook-terminal", width: 0.7, height: 0.7, frame: "none",
-    layout: { type: "column", background: "background", radius: 16, border: { width: 1, color: theme().border }, shadow: "lg", children: [
+    layout: { type: "column", background: "background", radius: 16, border: { width: 1, color: theme().border }, children: [
       { type: "block", size: { px: 42 }, content: { mod: "loomr", props: { view: "termbar", terminal: a.address, name: agentName(a) } } },
-      { type: "block", content: { terminal: a.address } },
+      { type: "block", padding: SPACE.s2, content: { terminal: a.address } },
     ] },
   });
   setShared(KEY_TERM, id);

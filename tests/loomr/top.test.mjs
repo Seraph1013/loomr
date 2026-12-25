@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
@@ -10,7 +10,8 @@ import { command, syncScreen, BAR_H } from "../../mods/loomr/top.js";
 import * as T from "../../mods/loomr/top.js";
 import { showSpace } from "../../mods/loomr/state.js";
 import { act as menuAct } from "../../mods/loomr/menu.js";
-import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent, SPIN_MS } from "../../mods/loomr/state.js";
+import { KEY_AGENT, loadSidebar, sidebarShown, currentAgent } from "../../mods/loomr/state.js";
+import { MOTION } from "../../core/design.js";
 import { TermBar } from "../../mods/loomr/termbar.js";
 
 const tab = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: null, panes: 1, zoomed: false, settled: false, settled_at: null, changed_at: null, working_since: null, ...extra });
@@ -31,15 +32,14 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
   assert.equal(byId(el, "side-tab-tb-gone"), null, "a settled tab is omitted");
   assert.match(textOf(byId(el, "side-tab-tb-t1")), /api/);
   assert.equal(textOf(byId(el, "side-tab-tb-t2")), "claude · t2");
-  assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3 !", "it waits for the human");
+  assert.equal(textOf(byId(el, "side-tab-tb-t3")), "codex · t3 1", "it waits for the human");
   assert.equal(textOf(byId(el, "side-tab-tb-sh")), "shell · tab 4");
 });
 
 test("no Lead here: every tab sits right under its workspace, no Sessions header", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), ["side-tab-tb-t1", "side-tab-tb-t2", "side-tab-tb-t3", "side-tab-tb-sh"]);
-  assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header: the top New tab row stays");
-  assert.ok(byId(el, "side-new"));
+  assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header");
   assert.doesNotMatch(textOf(el), /\bTabs\b|Sessions/);
 });
 
@@ -135,14 +135,13 @@ test("sidebar defaults to visible and reads saved loomr layout state", async () 
   fake.readText = null;
 });
 
-test("no tabs: folded until opened, then a plain note, and the top New tab row stays", () => {
+test("no tabs: folded until opened, then a plain note", () => {
   fake.agents = []; fake.spaces[0].tabs = [];
   let el = new SideView(fakeCx()).render(fakeCx());
   assert.equal(byId(el, "side-tabs"), null);
   byId(el, "space-sp1-fold")._h.on_click({}, fakeCx());
   el = new SideView(fakeCx()).render(fakeCx());
   assert.match(textOf(el), /No tabs in this space/);
-  assert.ok(byId(el, "side-new"));
 });
 
 test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its right-click menu", () => {
@@ -153,7 +152,7 @@ test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its
     assert.doesNotMatch(textOf(byId(el, `side-tab-${id}`)), /×/);
   }
   byId(el, "side-tab-tb-t1")._h.on_mouse_down_right({}, { stop_propagation() {} });
-  assert.ok(log.overlays.at(-1).props.items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
+  assert.ok(overlayProps(log.overlays.at(-1)).items.some((i) => i.label === "Close tab" && i.cmd === "tab.close" && i.args.id === "tb-t1"));
   assert.deepEqual(log.run, [], "the right-click alone closes nothing");
 });
 
@@ -211,7 +210,7 @@ test("a tab with no agent: Terminal and ctrl-` open its focused terminal, else i
 });
 
 test("the spinner: one turn per 900 ms, a short arc over a faint ring", () => {
-  assert.ok(SPIN_MS >= 900 && SPIN_MS <= 1000, String(SPIN_MS));
+  assert.ok(MOTION.spin >= 900 && MOTION.spin <= 1000, String(MOTION.spin));
   const svg = readFileSync(new URL("../../mods/loomr/icons/spinner.svg", import.meta.url), "utf8");
   const ring = /<circle[^>]*r="([\d.]+)"[^>]*stroke-opacity="([\d.]+)"/.exec(svg);
   assert.ok(ring && Number(ring[2]) <= 0.4, "a faint full ring");

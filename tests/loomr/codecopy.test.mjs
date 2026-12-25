@@ -38,9 +38,9 @@ test("codeBoxes: every box in order, its code as written, inside the text, not o
 test("textBox: where a row's markdown is drawn", () => {
   assert.deepEqual(textBox({ k: "assistant" }, 700), { x: 0, y: 8, w: 700 });
   const user = textBox({ k: "user" }, 700);
-  assert.equal(user.x + user.w, 700 - 14, "right-aligned in the bubble");
+  assert.equal(user.x + user.w, 700 - 16, "right-aligned in the bubble");
   assert.equal(textBox({ k: "user", from: "t2 w" }, 700, false), null, "a closed note draws no markdown");
-  assert.deepEqual(textBox({ k: "user", from: "t2 w" }, 700, true), { x: 12, y: 38, w: 688 });
+  assert.deepEqual(textBox({ k: "user", from: "t2 w" }, 700, true), { x: 12, y: 36, w: 688 });
   assert.equal(textBox({ k: "tools" }, 700), null);
 });
 

@@ -5,19 +5,17 @@ import { splitBlocks } from "../../mods/loomr/mdblocks.js";
 import { TEXTS, KNOWN_MISMATCH, WIDTHS, ROWS } from "./rowgolden.texts.mjs";
 
 const MARKDOWN = {
-  short: [32, 32], latin: [110, 188], latinParas: [104, 182], softBreaks: [84, 84], cjk: [84, 136], cjkReply: [160, 238],
-  inlineCode: [84, 162], nestedList: [178, 178], listAfterPara: [128, 128], heading: [166, 166], quote: [58, 58],
-  rule: [104, 104], table: [131, 153], tableInText: [160, 160], code: [134, 134], codeLong: [76, 118],
-  twoCodes: [163, 163], codeUnclosed: [108, 108],
-  tildeFence: [129, 129], fenceInfo: [87, 87],
+  short: [34, 34], latin: [118, 202], latinParas: [110, 194], softBreaks: [90, 90], cjk: [90, 146], cjkReply: [170, 254],
+  inlineCode: [90, 174], nestedList: [190, 190], listAfterPara: [136, 136], heading: [168, 168], quote: [62, 62], rule: [110, 110],
+  table: [129, 149], tableInText: [164, 164], code: [142, 142], codeLong: [80, 120], twoCodes: [174, 174], codeUnclosed: [114, 114],
+  tildeFence: [134, 134], fenceInfo: [94, 94],
 };
 
 const ROW = {
-  "user": [222, 326], "user short": [68, 68], "user images": [91, 91], "user only images": [59, 59],
-  "user pictures": [192, 318], "user only pictures": [160, 160], "tools pictures": [92, 92], "tools pictures open": [250, 250],
-  "note": [40, 40], "note open": [148, 226], "assistant": [150, 150], "assistant table": [147, 169],
-  "tools": [40, 40], "tools open": [126, 126], "sep": [40, 40], "footer": [30, 30], "status": [34, 34],
-  "perm": [44, 44], "question": [44, 44], "other": [30, 30],
+  "user": [230, 342], "user short": [66, 66], "user images": [86, 86], "user only images": [52, 52], "user pictures": [190, 318], "user only pictures": [156, 156],
+  "tools pictures": [92, 92], "tools pictures open": [244, 244], "note": [40, 40], "note open": [154, 238], "assistant": [158, 158], "assistant table": [145, 165],
+  "tools": [40, 40], "tools open": [120, 120], "sep": [40, 40], "footer": [32, 32], "status": [32, 32], "perm": [44, 44],
+  "question": [44, 44], "other": [32, 32],
 };
 
 test("golden: every text has its numbers, and every number its text", () => {
