@@ -106,7 +106,10 @@ test("the new Lead dialog never starts in the home folder, and says a mismatch b
   let el = v.render(cx);
   assert.match(textOf(el), /No folder chosen yet/);
   assert.match(textOf(byId(el, "lead-warn-0")), /"gpt-6" is a Codex model; Antigravity cannot use it/);
-  assert.match(textOf(el), /Workers are dispatched to codex, which cannot run isolated/);
+  assert.equal(byId(el, "lead-engine-codex"), null, "folded: the folder and one line of what it will start");
+  assert.match(textOf(byId(el, "lead-brief")), /^Antigravity · gpt-6 · named after the folder/);
+  byId(el, "lead-more")._h.on_click({}, cx); el = v.render(cx);
+  assert.match(textOf(el), /Workers now run on Codex, which cannot run isolated/);
   assert.match(textOf(byId(el, "lead-engine-codex")), /Not installed/);
   assert.equal(byId(el, "new-lead-start")._h.on_click, undefined, "a model that cannot work cannot be started");
   v.model.set_value("gemini-4"); await v.start(cx);

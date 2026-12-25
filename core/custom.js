@@ -11,7 +11,7 @@ export const COLORS = Object.freeze({
 const SPACING = { "紧凑": 0.8, "标准": 1, "宽松": 1.2 }, RADIUS = { "直角": 0, "小": 0.5, "标准": 1, "大": 1.3 };
 const COLUMNS = ["侧栏", "对话", "右栏"], TABS = { "收件箱": "pending", "线程": "stream", "大纲": "outline" }, SCREENS = { "切换": "stack", "左右": "row", "上下": "column" };
 export const ICONS = Object.freeze(["arrow-down", "bell", "branch", "check", "chevron-down", "chevron-left", "chevron-right", "close", "copy", "doc", "eye-off", "file-text",
-  "folder", "gear", "globe", "grid", "image", "link", "loomr", "message", "phone", "plus", "quote", "refresh", "search", "send", "sidebar", "spinner", "split", "terminal", "tool"]);
+  "folder", "gear", "globe", "grid", "image", "link", "loomr", "message", "pencil", "phone", "plus", "quote", "refresh", "search", "send", "sidebar", "spinner", "split", "terminal", "tool", "trash"]);
 
 export const ACTIONS = Object.freeze({
   "新建 Lead": { icon: "loomr", loomr: "new-lead" },
@@ -23,7 +23,7 @@ export const ACTIONS = Object.freeze({
   "查找": { icon: "search", loomr: "find" },
   "收起侧栏": { icon: "sidebar", loomr: "sidebar" },
   "右栏": { icon: "sidebar", loomr: "panel" },
-  "Loomr 设置": { icon: "loomr", loomr: "settings" },
+  "Loomr 设置": { icon: "gear", loomr: "settings" },
   "Herdr 设置": { icon: "gear", run: ["app.settings"] },
   "命令面板": { icon: "grid", run: ["app.palette"] },
   "快捷键": { icon: "tool", run: ["app.help"] },
@@ -48,9 +48,9 @@ export const ACTIONS = Object.freeze({
 
 export const PLACES = Object.freeze({
   "侧栏顶部": { list: ["收起侧栏", "终端", "资源"], must: ["收起侧栏"] },
-  "侧栏上方": { list: ["新建 Lead", "新标签"] },
+  "侧栏上方": { list: ["新建 Lead"] },
   "工作区标题": { list: ["只看 Lead", "新工作区"], own: ["只看 Lead"] },
-  "侧栏下方": { list: ["Loomr 设置", "Herdr 设置"], must: ["Loomr 设置"] },
+  "侧栏下方": { list: ["Loomr 设置"], must: ["Loomr 设置"] },
   "对话顶部": { list: ["右栏"], must: ["右栏"] },
   "输入框": { list: ["附件", "分支", "发送"], own: ["附件", "分支", "发送"], must: ["发送"] },
   "右栏页签": { list: ["收件箱", "线程", "大纲"], own: ["收件箱", "线程", "大纲"], must: ["收件箱"] },

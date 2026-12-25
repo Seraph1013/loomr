@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { CARD, CLEAR, SPACE, TYPE } from "./core/design.js";
+import { CARD, CLEAR, NUDGE, SPACE, TYPE } from "./core/design.js";
 import { Textarea, TextareaState } from "gpui-base";
 import { div, v_flex, h_flex, host } from "./ui.js";
 import { custom, inner } from "./custom.js";
@@ -302,14 +302,14 @@ export class Cards {
           .child(D.radio(div(), t, on, !qq.multi))
           .child(v_flex().flex_1().min_w(0)
             .child(h_flex().w_full().min_w(0).gap(SPACE.s2).child(D.words(div().min_w(0), t).text_color(t.foreground).child(choiceText(o.label, qq.command)))
-              .when(Boolean(o.recommended), (el) => el.child(D.small(div().flex_none().py(2), t).child(tr("Recommended")))))
+              .when(Boolean(o.recommended), (el) => el.child(D.small(div().flex_none().py(NUDGE.edge), t).child(tr("Recommended")))))
             .when(Boolean(o.detail), (el) => el.child(D.small(div().whitespace_normal(), t).child(o.detail))))
           .when(oi < 9, (el) => el.child(hint(oi + 1))));
       });
       const input = this.others[qi];
       if (this.address !== address) { this.others.forEach((b, k) => b.set_value(e.others.get(k) ?? "")); this.address = address; }
       const keep = (_ev, cx) => cx.stop_propagation();
-      if (input && qq.own !== false) sec.child(h_flex().id(`${id}-q${qi}-other`).px(SPACE.s3 - 1).py(SPACE.s2 - 1).gap(SPACE.s2).items_start().rounded(nested)
+      if (input && qq.own !== false) sec.child(h_flex().id(`${id}-q${qi}-other`).px(SPACE.s3 - NUDGE.hair).py(SPACE.s2 - NUDGE.hair).gap(SPACE.s2).items_start().rounded(nested)
         .bg(own ? t.selected : t.raised).border(1).border_color(own ? t.foreground : CLEAR)
         .on_mouse_down("left", keep).on_key_down(keep)
         .child(D.radio(div(), t, own, !qq.multi))

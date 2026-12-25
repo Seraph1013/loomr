@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { press, button, CLEAR, LIGHT, DARK, SHADOW, GRID, SPACE, RADIUS, CONTROL, ICON_SIZE, TYPE, FONT, MOTION, onGrid, innerRadius } from "../core/design.js";
 import { resolve, scaled, dress } from "../core/custom.js";
 
-const ROOT = join(import.meta.dir, ".."), LIST = join(import.meta.dir, "design-exceptions.json"), MODS = ["mods/loomr", "mods/spec01-panel", "mods/spec01-kit"], CEILING = 167;
+const ROOT = join(import.meta.dir, ".."), LIST = join(import.meta.dir, "design-exceptions.json"), MODS = ["mods/loomr", "mods/spec01-panel", "mods/spec01-kit"], CEILING = 123;
 const files = MODS.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`));
 
 const CORNERS = ["", "_t", "_b", "_l", "_r", "_tl", "_tr", "_bl", "_br"].map((s) => "rounded" + s);

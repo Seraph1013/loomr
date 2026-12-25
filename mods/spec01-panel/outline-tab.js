@@ -1,9 +1,9 @@
 import * as D from "./core/design.js";
-import { CLEAR, CONTROL, ICON_SIZE, RADIUS, SPACE } from "./core/design.js";
+import { CLEAR, CONTROL, ICON_SIZE, NUDGE, RADIUS, SPACE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
-import { div, v_flex, h_flex, look, host, custom } from "./ui.js";
-import { exec, checking, home, spaces, shared, appHome, readTextFile, watchFolder, window } from "herdr";
+import { div, v_flex, h_flex, look, host, inner, custom } from "./ui.js";
+import { exec, checking, home, openOverlay, spaces, shared, appHome, readTextFile, watchFolder, window } from "herdr";
 import { clip, threadRepos } from "./core/view.js";
 import * as O from "./outline.js";
 import * as C from "./core/outline.js";
@@ -348,7 +348,11 @@ export class OutlineTab {
   statusLine() {
     const t = look(), ro = this.readOnly(), bad = this.saveError ?? this.error, id = "outline-status";
     return h_flex().flex_none().px(SPACE.s2).pb(SPACE.s2).child(D.plate(D.card(v_flex().id(id), t), host, id, { k: custom().style.radius, fill: t.background, line: t.border })
-      .child(D.words(div().w_full().px(SPACE.s2).py(SPACE.s1), t).text_color(bad ? t.blocked : t.muted).child(bad ? (ro ? tr("{0} · read-only", bad) : bad) : tr("Read-only · start loomr serve to edit and send"))));
+      .child(D.words(div().w_full().px(SPACE.s2).py(SPACE.s1), t).text_color(bad ? t.blocked : t.muted).child(bad ? (ro ? tr("{0} · read-only", bad) : bad) : tr("The outline can only be read now: the background service is not running."))).when(ro, (el) => el.child(h_flex().child(this.btn("outline-service", tr("Start the background service…"), () => this.openSettings(), { small: false, round: inner(D.CARD.round, D.CARD.inset) })))));
+  }
+
+  openSettings() {
+    openOverlay({ kind: "dialog", width: 840, height: 640, frame: "none", layout: { type: "column", background: "background", radius: D.DIALOG.round, border: { width: 1, color: "border" }, shadow: "lg", children: [{ type: "block", content: { mod: "loomr", props: { view: "settings", page: "general" } } }] } });
   }
 
   sendDrawer(n, nodes, pad) {
@@ -372,7 +376,7 @@ export class OutlineTab {
     const spot = (el, tip, fn) => D.press(el.role("button").accessibility_label(tip).tooltip(tip).size(CONTROL.s).flex_none().items_center().justify_center().rounded(RADIUS.s).border(2).border_color(CLEAR).hover((s) => s.bg(t.hover)), t, fn);
     const fold = r.kids ? spot(h_flex().id("ofold-" + id), n.collapsed ? tr("Expand") : tr("Collapse"), (cx) => this.toggle(id, cx)).child(this.icon(n.collapsed ? "chevron-right" : "chevron-down").text_color(t.dim)) : div().size(CONTROL.s).flex_none();
     const bullet = spot(h_flex().id("obullet-" + id), tr("Focus this item"), (cx) => this.hoist(id, cx)).when(folded, (el) => el.bg(t.selected)).child(D.dot(div(), sent ? t.dim : t.muted));
-    const line = () => D.words(div().id("otext-" + id).w_full().px(SPACE.s1).py(2).rounded(RADIUS.s).border(1).border_color(CLEAR), t).text_color(sent ? t.dim : t.foreground).when(sent, (el) => el.line_through());
+    const line = () => D.words(div().id("otext-" + id).w_full().px(SPACE.s1).py(NUDGE.edge).rounded(RADIUS.s).border(1).border_color(CLEAR), t).text_color(sent ? t.dim : t.foreground).when(sent, (el) => el.line_through());
     const text = editing
       ? this.keys.reduce((el, [action, fn]) => el.on_action(action, (_e, cx) => fn(cx)),
         h_flex().id("oedit-" + id).key_context(this.editInput.value() === "" ? EMPTY : EDIT).flex_1().min_w(0).h(CONTROL.s).px(SPACE.s1).items_center())
@@ -402,7 +406,7 @@ export class OutlineTab {
 
   newLine() {
     const t = look();
-    return D.press(h_flex().id("outline-new").role("button").w_full().h(CONTROL.m).px(SPACE.s2 - 2).items_center().rounded(RADIUS.m).border(2).border_color(CLEAR), t, (cx) => this.append(cx)).cursor_text()
+    return D.press(h_flex().id("outline-new").role("button").w_full().h(CONTROL.m).px(SPACE.s2 - NUDGE.edge).items_center().rounded(RADIUS.m).border(2).border_color(CLEAR), t, (cx) => this.append(cx)).cursor_text()
       .child(div().size(CONTROL.s).flex_none()).child(h_flex().size(CONTROL.s).flex_none().items_center().justify_center().child(D.dot(div(), t.dim)))
       .child(D.words(div().flex_1().min_w(0).px(SPACE.s1), t).text_color(t.dim).child(tr("Write a note…")));
   }
@@ -422,6 +426,6 @@ export class OutlineTab {
         .when(rows.length === 0 && !writable, (el) => el.child(this.host.empty(empty)))
         .children(rows.map((r) => this.row(r, nodes, threads, floor)))
         .when(writable && !O.blankEnd(rows), (el) => el.child(this.newLine()))
-        .child(div().id("outline-tail").w_full().min_h(40).flex_1().when(writable, (el) => el.cursor_text().on_click(stop((cx) => this.append(cx))))));
+        .child(div().id("outline-tail").w_full().min_h(CONTROL.m + SPACE.s2).flex_1().when(writable, (el) => el.cursor_text().on_click(stop((cx) => this.append(cx))))));
   }
 }

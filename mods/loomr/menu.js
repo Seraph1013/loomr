@@ -4,7 +4,7 @@ import { props, run, openOverlay, closeOverlay } from "herdr";
 import { agents, spaces, shared, setShared } from "./snap.js";
 import { theme } from "./paper.js";
 import { press, menuItems, openNewLead } from "./buttons.js";
-import { inner, tall } from "./custom.js";
+import { inner, setItem, tall } from "./custom.js";
 import { pickScreen, showScreen, shownScreen, screensSplit, showAgent, openTab, showSettings, KEY_REMOVE, machineOf } from "./state.js";
 import { openTerminal } from "./terminal.js";
 import { setting } from "./config.js";
@@ -35,6 +35,7 @@ export function act(item) {
     case "open-tab": return openTab(a.space, { id: a.tab });
     case "remove-helper": setShared(KEY_REMOVE, a.machine); return showScreen("chat");
     case "settings": return showSettings();
+    case "set-custom": return setItem(a.path, a.value ?? undefined);
     case "copy": return null;
     case "rename-lead": setShared(KEY_LEAD_RENAME, { id: a.id, at: Date.now() }); return null;
     case "open-picture": setShared(KEY_OPEN_PIC, { log: a.log, pic: a.pic, at: Date.now() }); return null;
@@ -98,7 +99,7 @@ export function spaceItems(space) {
   return [...menuItems("工作区菜单", [
     ["在此新建标签", { label: tr("New tab here"), cmd: "tab.new", args: { space: space.id } }],
     ["在此新建 Lead", space.machine ? null : { label: tr("New Lead here…"), act: "new-lead", args: { id: space.id } }],
-    ["重命名", { label: tr("Rename…"), cmd: "space.rename", args: { id: space.id } }],
+    ["重命名", { label: tr("Rename workspace…"), cmd: "space.rename", args: { id: space.id } }],
     ["关闭工作区", { label: tr("Close workspace…"), cmd: "space.close", args: { id: space.id }, danger: true, sep: true }],
   ]), ...away.map((x, i) => ({ label: tr("Bring back tab {0}", x.name), cmd: "tab.unsettle", args: { id: x.id }, sep: i === 0 }))];
 }

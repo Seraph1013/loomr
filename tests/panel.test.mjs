@@ -433,7 +433,7 @@ test("one set of components on every skin: no second geometry, no shape of its o
   }
   const block = (name) => main.match(new RegExp(`^  ${name}\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)^  \\}`, "m"))?.[1] ?? "";
   assert.ok(block("panelTab").includes("D.tab(") && block("replyBox").includes("D.field(") && block("cardBox").includes("D.plate(") && block("notice").includes("D.toast("));
-  assert.match(main, /const BAR_H = 48\b/);
+  assert.match(main, /\.h\(BAR\)/);
 });
 
 test("a decision is two steps on every skin: nothing picked at first, a pick sends nothing, Confirm sends the last pick", async () => {

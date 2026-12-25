@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { CONTROL, ICON_SIZE, MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { CONTROL, ICON_SIZE, MOTION, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { Textarea, TextareaState } from "gpui-base";
 import { div, v_flex, h_flex, host } from "./ui.js";
@@ -13,7 +13,7 @@ import { custom, inner } from "./custom.js";
 import { gateAt, onWindows } from "./desk.js";
 import { keepKeys } from "./keys.js";
 import { watchComposerQuote, skillList } from "./loomr.js";
-import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, clipAnchor, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks } from "./core/herd.js";
+import { withFiles, AGENT_CHANGED, fuzzyCommands, mergeSkills, RECEIPT_STATE, receiptStuck, reconcileReceipts, userRowIds, filesLabel, receiptPreview, formatChatQuote, bare, BOX_FULL, boxFull, AGENT_ASKS, agentAsks, clipAnchor } from "./core/herd.js";
 import { BUBBLE_PAD_X, BUBBLE_PAD_Y, BUBBLE_GAP, IMAGES_FS, bubbleWidth } from "./metrics.js";
 import { tr, live } from "./core/i18n.js";
 import { held } from "./core/hold.js";
@@ -474,13 +474,13 @@ export class Composer {
       const stuck = receiptStuck(r), full = boxFull(r), asks = agentAsks(r), wide = full || asks, files = filesLabel(r.files), text = receiptPreview(r.text);
       return v_flex().id(`receipt-${r.id}`).w_full().items_end().gap(SPACE.s1).py(SPACE.s2)
         .child(v_flex().max_w(bubbleWidth(w)).px(BUBBLE_PAD_X).py(BUBBLE_PAD_Y).gap(BUBBLE_GAP).rounded(RADIUS.xl).bg(t.raised).text_color(t.foreground)
-          .when(Boolean(text), (el) => el.child(div().text_size(16 * textScale()).child(text)))
+          .when(Boolean(text), (el) => el.child(div().text_size(TYPE.chat.size * textScale()).child(text)))
           .when(Boolean(files), (el) => el.child(div().text_size(IMAGES_FS).text_color(t.muted).child(files))))
         .child((wide ? v_flex().items_end() : h_flex().items_center()).id(`receipt-state-${r.id}`).max_w(bubbleWidth(w)).gap(SPACE.s1).text_size(TYPE.meta.size)
           .text_color(stuck ? t.foreground : t.muted)
           .when(r.state === "sending" || r.state === "clearing", (el) => el.child(svg(icon("spinner")).size(ICON_SIZE).text_color(t.dim).spin(MOTION.spin)))
           .child(h_flex().min_w(0).gap(SPACE.s2).items_center()
-            .when(stuck, (el) => el.child(div().size(6).flex_none().rounded_full().bg(t.blocked)))
+            .when(stuck, (el) => el.child(D.dot(div(), t.blocked)))
             .child(div().min_w(0).when(!wide, (el) => el.truncate()).child(stuck ? tr(r.note || NOT_SENT) : tr(RECEIPT_STATE[r.state] ?? ""))))
           .when(stuck && !wide, (el) => el.child(act(`receipt-retry-${r.id}`, tr("Retry"), again(r))).child(drop(r)))
           .when(wide, (el) => el.child(h_flex().gap(SPACE.s1).items_center()
@@ -495,18 +495,19 @@ export class Composer {
       .children(shown.map(one));
   }
 
-  tools(t, branch, empty) {
+  tools(t, branch, empty, tags = []) {
     const names = custom().buttons["输入框"], right = names.findIndex((n) => n === "分支" || n === "发送");
     const one = (n) => {
       if (n === "附件") return canPick() ? round(t, n, { id: "attach", tip: tr("Attach files"), onClick: (_e, cx) => cx.spawn((cx) => this.attach(cx)), child: svg(iconPath(spec(n).icon ?? "plus")).size(ICON_SIZE) }) : null;
-      if (n === "分支") return branch ? h_flex().id("branch").min_w(0).gap(SPACE.s1).items_center().text_size(TYPE.meta.size).text_color(t.muted)
+      if (n === "分支") return branch ? h_flex().id("branch").min_w(0).px(SPACE.s2).gap(SPACE.s2).items_center().text_size(TYPE.ui.size).text_color(t.muted)
         .child(svg(iconPath(spec(n).icon ?? "branch")).size(ICON_SIZE).flex_none()).child(div().max_w(200).truncate().child(spec(n).label ?? branch)) : null;
       if (n === "发送") return D.button(div().id("send").tooltip(tr("Send")), t, { kind: empty ? "sec" : "pri", icon: true, round: inner(RADIUS.xl, SPACE.s2), fn: (cx) => cx.spawn((cx) => this.submit(cx)) }).when(empty, (el) => el.text_color(t.dim))
         .child(svg(iconPath(spec(n).icon ?? "send")).size(ICON_SIZE));
       return round(t, n);
     };
     return h_flex().gap(SPACE.s1).items_center().children(names.slice(0, right).map(one).filter(Boolean))
-      .child(div().flex_1()).children(names.slice(right).map(one).filter(Boolean));
+      .when(!tags.length, (el) => el.child(div().flex_1())).when(tags.length > 0, (el) => el.child(h_flex().id("tags").flex_1().min_w(0).px(SPACE.s2).gap(SPACE.s2).items_center().overflow_hidden().text_size(TYPE.ui.size).text_color(t.muted)
+        .children(tags.flatMap((x, i) => [...(i ? ["·"] : []), h_flex().min_w(0).gap(SPACE.s1).items_center().when(x.warn, (el) => el.text_color(t.foreground).child(D.dot(div(), t.blocked))).child(div().truncate().child(x.kind === "effort" ? tr("thinking {0}", x.text) : x.text))])))).children(names.slice(right).map(one).filter(Boolean));
   }
 
   render(agent, t) {
@@ -530,9 +531,6 @@ export class Composer {
       : null;
     const empty = !b.input.value().trim() && !b.files.length;
     const quote = this.quoteOf(this.address);
-    const tag = (x) => h_flex().h(CONTROL.s).px(SPACE.s2).gap(SPACE.s1).items_center().rounded(RADIUS.s).flex_none().text_size(TYPE.meta.size)
-      .bg(t.raised).text_color(x.warn ? t.foreground : t.muted).border(1).border_color(t.raised)
-      .when(Boolean(x.warn), (el) => el.child(div().size(6).flex_none().rounded_full().bg(t.blocked)))      .child(div().max_w(220).truncate().child(x.text));
     const fileChip = (p, i) => h_flex().id(`file-${i}`).h(CONTROL.s).pl(SPACE.s2).pr(SPACE.s1).gap(SPACE.s1).items_center().rounded(RADIUS.m).bg(t.chrome).text_size(TYPE.meta.size).text_color(t.foreground)
       .child(div().max_w(180).truncate().child(base(p)))
       .child(div().id(`file-x-${i}`).size(ICON_SIZE).flex().items_center().justify_center().rounded(RADIUS.s).text_color(t.muted).hover((s) => s.bg(t.hover))
@@ -541,7 +539,6 @@ export class Composer {
       .key_context(PASTE_CONTEXT)
       .on_action(SPACE_KEYS["ctrl-alt-up"][0], () => run("space.prev")).on_action(SPACE_KEYS["ctrl-alt-down"][0], () => run("space.next"))
       .on_action(PASTE_ACTION, (_e, cx) => { const text = cx.read_from_clipboard?.(); if (text && onWindows()) return this.putText(text, cx); cx.spawn((cx) => this.paste(cx, text)); })
-      .when(tags.length > 0 && setting("status_row") !== "hide", (el) => el.child(h_flex().id("tags").w_full().max_w(800).gap(SPACE.s1).items_center().overflow_x_scroll().children(tags.map(tag))))
       .when(Boolean(s), (el) => el.child(v_flex().id("slash").w_full().max_w(800).p(SPACE.s1).gap(0).rounded(RADIUS.l).bg(t.raised)
         .border(1).border_color(t.border).shadow_sm().on_scroll_wheel((e, cx) => this.slashWheel(e, cx))
         .children(shown.map(row)).when(Boolean(more), (l) => l.child(more))))
@@ -549,7 +546,7 @@ export class Composer {
         .child(div().flex_none().text_color(t.dim).child(tr("Re")))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`"${clipAnchor(quote.anchor, quote.selected ? 60 : 40)}"`))
         .child(D.button(div().id("quote-x").tooltip(tr("Remove quote")), t, { kind: "ghost", small: true, icon: true, fn: (cx) => this.clearQuote(this.address, cx) }).child(svg(icon("close")).size(ICON_SIZE)))))
-      .child(D.plate(v_flex().id("box").w_full(), host, "composer", { k: custom().style.radius, fill: t.raised, line: t.border }).max_w(800).shadow_sm().p(SPACE.s2 - 1).gap(SPACE.s2)
+      .child(D.plate(v_flex().id("box").w_full(), host, "composer", { k: custom().style.radius, fill: t.raised, line: t.border }).max_w(800).shadow_sm().p(SPACE.s2 - NUDGE.hair).gap(SPACE.s2)
         .when(this.files.length > 0, (el) => el.child(h_flex().gap(SPACE.s2).flex_wrap().children(this.files.map(fileChip))))
         .child(div().id("slash-keys").w_full().px(SPACE.s2).pt(SPACE.s2)
           .when(Boolean(s), (el) => el.key_context(SLASH_CONTEXT))
@@ -558,7 +555,7 @@ export class Composer {
           .on_action(SLASH.complete, (_e, cx) => this.slashKey("complete", cx))
           .on_action(SLASH.close, (_e, cx) => this.slashKey("close", cx))
           .child(Textarea.new(b.input).w_full().text_size(TYPE.chat.size)))
-        .child(this.tools(t, branch, empty)))
+        .child(this.tools(t, branch, empty, setting("status_row") === "hide" ? [] : tags)))
       .when(Boolean(this.note), (el) => el.child(div().id("send-note").w_full().max_w(800).text_size(TYPE.meta.size)
         .text_color(this.note.bad ? t.foreground : t.muted).child(this.note.text)));
   }

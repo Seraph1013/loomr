@@ -102,7 +102,7 @@ test("a bad save keeps the last good one; fixing it, or the defaults, clears the
   assert.equal(fake.shared[KEY_CUSTOM].errors.length, 1);
   assert.deepEqual(extras("侧栏上方"), ["终端"]);
   assert.equal(await restoreDefaults(), true);
-  assert.deepEqual(extras("侧栏上方"), ["新建 Lead", "新标签"]);
+  assert.deepEqual(extras("侧栏上方"), ["新建 Lead"]);
   assert.equal(Object.keys(files).filter((k) => k.includes("backup")).length, 1);
   assert.equal(await setItem(["外观", "行距"], 1.1), true);
   assert.match(files[FILE], /"行距": 1.1/);

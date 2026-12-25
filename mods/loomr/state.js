@@ -171,12 +171,14 @@ export function showAgentAnywhere(a) {
 export const openDialog = (props, { width, height, modal = false }) => openOverlay({ kind: "dialog", modal, width, height, frame: "none",
   layout: { type: "column", background: "background", radius: DIALOG.round, border: { width: 1, color: "border" }, shadow: "lg", children: [{ type: "block", content: { mod: "loomr", props } }] } });
 export const KEY_SETTINGS = "flockbook.settings";
-export const SETTINGS_W = 640, SETTINGS_H = 0.8;
-export function showSettings() {
+export const SETTINGS_W = 840, SETTINGS_H = 640;
+const DIALOG_SHARE = 0.86;
+export const fitted = (want, seen) => (Number.isFinite(seen) && seen < want ? DIALOG_SHARE : want);
+export function showSettings(page = "general") {
   loadConfig();
   const open = shared(KEY_SETTINGS);
   if (open) closeOverlay(open);
-  setShared(KEY_SETTINGS, openDialog({ view: "settings" }, { width: SETTINGS_W, height: SETTINGS_H }));
+  setShared(KEY_SETTINGS, openDialog({ view: "settings", page }, { width: fitted(SETTINGS_W, shared(KEY_WIN_W)), height: fitted(SETTINGS_H, shared(KEY_WIN_H)) }));
 }
 export function settingsClosed(id) {
   if (id && shared(KEY_SETTINGS) === id) setShared(KEY_SETTINGS, null);

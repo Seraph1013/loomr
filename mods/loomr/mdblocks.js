@@ -1,4 +1,4 @@
-import { CONTROL, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { CONTROL, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { TextView } from "gpui-base";
 import { fixed } from "./ui.js";
 import { custom } from "./custom.js";
@@ -191,7 +191,7 @@ function table(id, b, t, width, k, whole = "", marks = null, zoom = 1) {
     .when(head, (el) => el.font_semibold())
     .child(marked(TextView.markdown(key, text ?? "").selectable(true), cellSrc(r, c), marks));
   const row = (cells, r, head) => h_flex().w_full().items_start()
-    .when(head, (el) => el.bg(t.raised).rounded_t(RADIUS.l - 1))
+    .when(head, (el) => el.bg(t.raised).rounded_t(RADIUS.l - NUDGE.hair))
     .when(!head, (el) => el.border_t(1).border_color(t.border))
     .children(Array.from({ length: n }, (_v, c) => cell(`${id}-c${r}-${c}`, cells[c], c, head, r)));
   return v_flex().w_full().my(CODE_MARGIN).rounded(RADIUS.l).border(1).border_color(t.border).text_size(TYPE.code.size * k).line_height(`${lineHeight(CODE_FS * k, zoom, CODE_LINE)}px`).overflow_hidden()

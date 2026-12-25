@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { CONTROL, ICON_SIZE, MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { CONTROL, ICON_SIZE, MOTION, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { div, v_flex, h_flex } from "./ui.js";
 import { run, closeOverlay, props } from "herdr";
@@ -12,24 +12,17 @@ import { icon, shownScreen, sideHint, showSpace, toggleSidebar, peekClosed, PEEK
 import { round, press, spec, extras, iconPath, errorNote } from "./buttons.js";
 import { statusMark, alertMark, lightsRoom, startTop } from "./top.js";
 import { dragger, dropPlace } from "./drag.js";
-import { cancelTabDrag, dropTab, sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
-import { buriedNeeds, SIDE_PL, SIDE_ICON } from "./core/herd.js";
+import { aloneIn, cancelTabDrag, dropTab, sideTabs, sideRows, sideTools, SIDE_HEAD_H, orchMode, toggleOrchMode, orchSpaces, isSpaceOpen, setSpaceOpen, blockedKeys, spaceStatus, foldButton } from "./loomr.js";
+import { buriedNeeds } from "./core/herd.js";
 import { LeadNames } from "./leadname.js";
 import { tr, nameOf, langNow } from "./core/i18n.js";
 
 const drag = dragger("y");
 const own = (name, english) => (langNow() === "zh" ? name : english);
 
-export const SWITCH_OFF = "#8080804d";
-function leadSwitch(t, on, buried, flip, stop) {
-  return h_flex().id("side-orch-mode").h(CONTROL.s).px(SPACE.s1).mr(SPACE.s1).flex_none().gap(SPACE.s2).items_center().rounded(RADIUS.s)
-    .text_size(TYPE.meta.size).text_color(t.muted).hover((s) => s.text_color(t.foreground))
-    .tooltip(on ? tr("Show all workspaces") : tr("Only Leads and their workers"))
-    .on_mouse_down("left", stop).on_click(flip)
-    .child(div().id("side-orch-mode-track").relative().w(20).h(12).flex_none().rounded(6).bg(on ? t.accent : SWITCH_OFF)
-      .child(div().id("side-orch-mode-knob").absolute().top(2).left(on ? 10 : 2).size(8).rounded_full().bg(t.chrome).spring("left", MOTION.spring)))
-    .child(spec("只看 Lead").label ?? tr("Lead"))
-    .when(Boolean(buried), (el) => el.child(buried));
+function leadSwitch(t, on, buried, flip) {
+  return D.button(h_flex().id("side-orch-mode").tooltip(on ? tr("Show all workspaces") : tr("Only Leads and their workers")).aria_selected(on), t, { kind: on ? "sec" : "ghost", small: true, fn: (cx) => flip(null, cx) })
+    .child(spec("只看 Lead").label ?? nameOf("只看 Lead")).when(Boolean(buried), (el) => el.child(buried));
 }
 
 export class SideView {
@@ -84,12 +77,13 @@ export class SideView {
     const flip = (_e, cx) => { drag.cancel(cx); toggleOrchMode(); cx?.notify?.(); };
     const dragging = drag.shown;
     const lineOn = dragging && dropPlace(list, dragging) >= 0 ? dragging.target : null;
+    const dropLine = (s) => { const line = lineOn?.id === s.id ? lineOn : null; return line && div().id("space-drop-line").absolute().left(4).right(4).h(NUDGE.edge).bg(t.accent).when(line.after, (l) => l.bottom(-1.5)).when(!line.after, (l) => l.top(-1.5)); };
+    const leftOut = (s) => { const keys = new Set(((squads ?? rows).get(s.id) ?? []).map((r) => r.key)); return [...needs.get(s.id)].filter((k) => !keys.has(k)).length; };
+    const grabOf = (s) => ({ left: leftOut(s), dim: dragging?.id === s.id, line: dropLine(s), press: (e) => drag.press(s.id, e), over: (e) => drag.over(s.id, e), busy: () => Boolean(drag.shown) });
     const space = (s) => {
-      const status = spaceStatus((squads ?? rows).get(s.id));
-      const line = lineOn?.id === s.id ? lineOn : null, open = isSpaceOpen(s), alert = alertMark(`space-${s.id}`, needs.get(s.id).size, t);
+      const open = isSpaceOpen(s), status = open ? null : spaceStatus((squads ?? rows).get(s.id)), line = dropLine(s), alert = open ? null : alertMark(`space-${s.id}`, needs.get(s.id).size, t);
       const fold = foldButton(t, `space-${s.id}-fold`, open, open ? tr("Fold workspace") : tr("Unfold workspace"), () => setSpaceOpen(s, !open));
-      return h_flex().id(`space-${s.id}`).relative().h(CONTROL.m).pl(SIDE_PL).pr(SPACE.s2).gap(SPACE.s2).items_center().rounded(RADIUS.m)
-        .bg(s.active ? t.selected : t.chrome).when(!dragging, (el) => el.hover((x) => x.bg(s.active ? t.selected : t.hover)))
+      return D.row(h_flex().id(`space-${s.id}`).relative(), t, { on: s.active && !open, ink: s.active ? t.muted : t.dim })
         .when(dragging?.id === s.id, (el) => el.opacity(0.45))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); drag.press(s.id, e); })
         .on_mouse_move((e, cx) => { if (drag.over(s.id, e)) cx.notify?.(); })
@@ -101,18 +95,16 @@ export class SideView {
           if (was) return;
           openMenu(spaceItems(s), this.floating && e?.position ? { x: e.position.x, y: e.position.y } : "pointer");
         })
-        .when(Boolean(line), (el) => el.child(div().id("space-drop-line").absolute().left(4).right(4).h(2).bg(t.accent)
-          .when(line.after, (l) => l.bottom(-1.5)).when(!line.after, (l) => l.top(-1.5))))
-        .child(fold)
-        .child(h_flex().id(`space-status-${s.id}`).w(SIDE_ICON).flex_none().justify_center().when(Boolean(status), (el) => el.child(statusMark(status, t))))
-        .child(div().id(`space-name-${s.id}`).flex_1().min_w(0).truncate().text_size(TYPE.ui.size)
-          .font_weight(s.active ? 600 : 500).text_color(s.active ? t.foreground : t.muted).child(s.name))
+        .when(Boolean(line), (el) => el.child(line)).child(fold)
+        .child(div().id(`space-name-${s.id}`).flex_1().min_w(0).truncate().child(s.name))
+        .when(Boolean(status), (el) => el.child(h_flex().id(`space-status-${s.id}`).flex_none().child(statusMark(status, t))))
         .when(Boolean(alert), (el) => el.child(alert));
     };
+    const tabsOf = (s) => sideTabs(t, this.floating, s, (squads ?? rows).get(s.id), this.names, grabOf(s));
 
     const inset = this.floating ? PEEK_GAP + 1 : 0;
     const indent = lightsRoom() - 8 - inset;
-    const header = h_flex().h(SIDE_HEAD_H - inset * 2).flex_none().pl(Math.max(0, indent)).when(indent < 0, (el) => el.ml(indent)).items_center()
+    const header = h_flex().h(SIDE_HEAD_H - inset - inset).flex_none().pl(Math.max(0, indent)).when(indent < 0, (el) => el.ml(indent)).items_center()
       .child(D.button(div().id("side-toggle").tooltip(spec("收起侧栏").label ?? tr("Hide sidebar ({0})", sideHint())), t, { kind: "ghost", icon: true, fn: () => toggleSidebar() }).child(svg(iconPath(spec("收起侧栏").icon)).size(ICON_SIZE)))
       .child(div().flex_1()).child(sideTools(t));
     const root = v_flex().id("side-root").size_full().px(SPACE.s2).pb(SPACE.s2).gap(0).bg(t.chrome)
@@ -125,9 +117,9 @@ export class SideView {
       .children(rows2("侧栏上方", { "新建 Lead": ["side-new-lead", tr("New Lead")], "新标签": ["side-new", tr("New tab")] }))
       .child(h_flex().h(CONTROL.m).mt(SPACE.s4).pl(SPACE.s2).pr(SPACE.s1).items_center()
         .child(div().flex_1().text_size(TYPE.meta.size).font_medium().text_color(t.dim).child(tr("Workspaces")))
-        .children(custom().buttons["工作区标题"].map((n) => (n === "只看 Lead" ? leadSwitch(t, Boolean(squads), buried, flip, stop)
+        .children(custom().buttons["工作区标题"].map((n) => (n === "只看 Lead" ? leadSwitch(t, Boolean(squads), buried, flip)
           : n === "新工作区" ? round(t, n, { id: "space-new", small: true, child: svg(icon("plus")).size(ICON_SIZE) }) : round(t, n, { small: true })))))
-      .child(v_flex().id("spaces").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(v_flex().id("spaces").flex_1().min_h(0).gap(SPACE.s1).overflow_y_scrollbar()
         .when(Boolean(dragging), (el) => el.cursor_grabbing())
         .on_hover((inside, cx) => { if (!inside) { drag.cancel(cx); cancelTabDrag(cx); } })
         .on_mouse_down_out((_e, cx) => { drag.cancel(cx); cancelTabDrag(cx); })
@@ -137,11 +129,11 @@ export class SideView {
           const to = d ? dropPlace(list, d) : -1;
           if (to >= 0) run("space.move", { id: d.id, index: list[to].index });
         })
-        .children(list.flatMap((s) => (isSpaceOpen(s) ? [space(s), sideTabs(t, this.floating, s, (squads ?? rows).get(s.id), this.names)] : [space(s)])))
+        .children(list.flatMap((s) => (aloneIn((squads ?? rows).get(s.id)) ? [tabsOf(s)] : isSpaceOpen(s) ? [space(s), tabsOf(s)] : [space(s)])))
         .when(Boolean(squads) && !list.length, (el) => el.child(v_flex().id("side-no-orch").px(SPACE.s3).pt(SPACE.s2).gap(SPACE.s1).items_start()
           .child(div().text_size(TYPE.ui.size).text_color(t.muted).child(tr("No live Lead")))
           .child(D.button(div().id("side-show-all"), t, { small: true, fn: (cx) => flip(null, cx) }).child(tr("Show all workspaces"))))))
       .when(Boolean(note), (el) => el.child(note))
-      .children(rows2("侧栏下方", { "Loomr 设置": ["side-loomr", own("Loomr 设置", "Loomr")], "Herdr 设置": ["side-settings", own("Herdr 设置", "Settings")] }));
+      .children(rows2("侧栏下方", { "Loomr 设置": ["side-loomr", tr("Settings")], "Herdr 设置": ["side-settings", own("Herdr 设置", "Herdr settings")] }));
   }
 }

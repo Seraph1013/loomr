@@ -14,7 +14,7 @@ import { tr } from "./core/i18n.js";
 export const engineName = (a) => ENGINE_NAMES[a] ?? a ?? tr("Agent");
 const button = (t, id, label, primary, fn) => D.button(div().id(id), t, { kind: primary ? "pri" : "sec", round: inner(CARD.round, CARD.inset), fn }).child(label);
 const box = (t, id) => D.plate(D.card(v_flex().id(id), t), host, id, { k: custom().style.radius, fill: t.background, line: t.border }).max_w(640);
-const top = (t, text, about) => D.cardHead(v_flex()).child(h_flex().gap(SPACE.s2).items_start().child(D.dot(div(), t.blocked).mt(6)).child(D.title(div().flex_1().min_w(0), t).child(text))).child(D.words(div().w_full(), t).child(about));
+const top = (t, text, about) => D.cardHead(v_flex()).child(h_flex().gap(SPACE.s2).items_start().child(D.dot(div(), t.blocked).mt(D.NUDGE.dot)).child(D.title(div().flex_1().min_w(0), t).child(text))).child(D.words(div().w_full(), t).child(about));
 
 export function gateCard(t, gate, address, id = "gate-card") {
   return box(t, id).child(top(t, tr(GATE_TITLE[gate.kind], engineName(gate.agent)), tr(GATE_SAY[gate.kind])))

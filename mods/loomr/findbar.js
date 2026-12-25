@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { ICON_SIZE, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { Input, InputState } from "gpui-base";
 import { div, h_flex } from "./ui.js";
@@ -165,7 +165,7 @@ export class FindBar {
       ? div().id("find").absolute().top(col.y - BAR_H).right(col.right).w(col.width)
       : h_flex().id("find").w_full().pl(pad).pr(pad).pt(SPACE.s2).justify_end();
     return wrap.on_mouse_down("left", stop)
-      .child(h_flex().id("find-bar").when(Boolean(col), (el) => el.w_full()).when(!col, (el) => el.w(340).max_w_full()).h(FIND_PILL_H).pl(SPACE.s3).pr(SPACE.s1 - 1).gap(SPACE.s1).items_center().rounded(RADIUS.m)
+      .child(h_flex().id("find-bar").when(Boolean(col), (el) => el.w_full()).when(!col, (el) => el.w(340).max_w_full()).h(FIND_PILL_H).pl(SPACE.s3).pr(SPACE.s1 - NUDGE.hair).gap(SPACE.s1).items_center().rounded(RADIUS.m)
         .bg(t.background).border(1).border_color(t.border).shadow_sm().text_size(TYPE.ui.size)
         .key_context(FIND_CONTEXT).on_action(FIND_CLOSE, (_e, cx) => this.close(cx))
         .child(svg(icon("search")).size(ICON_SIZE).flex_none().text_color(t.muted))

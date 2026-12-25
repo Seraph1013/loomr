@@ -57,7 +57,7 @@ test("no tags: no empty row; the branch by the send button is read from the pane
   assert.equal(byId(draw(fake.agents[0]), "tags"), null, "before the sidecar has answered");
   assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
   await c.pollStatus(cx);
-  assert.equal(byId(draw(fake.agents[0]), "tags").kids.length, 3);
+  assert.equal(byId(draw(fake.agents[0]), "tags").kids.filter((k) => k !== "·").length, 3);
   assert.equal(textOf(byId(draw(fake.agents[0]), "branch")), "feat/login");
   assert.equal(byId(draw(fake.agents[1]), "branch"), null, "a pane with no branch names none");
 });
@@ -67,7 +67,7 @@ test("status is read for the shown agent and drawn as tags", async () => {
   c.box(fake.agents[0]);
   await c.pollStatus(cx);
   const el = c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` }));
-  assert.match(textOf(byId(el, "tags")), /^Opus 5\.5 high ctx 84%$/);
+  assert.match(textOf(byId(el, "tags")), /^Opus 5\.5 · thinking high · ctx 84%$/);
   assert.deepEqual(log.exec[0][1].slice(0, 3), ["status", "--terminal", "t1"]);
 });
 
@@ -674,10 +674,10 @@ test("/model lists full ids with their labels; a part completes; the note's exam
 });
 
 
-test("the status tags row scrolls sideways with no scrollbar", async () => {
+test("the status tags shorten in a narrow box, with no scrollbar", async () => {
   const cx = fakeCx(); const c = new Composer(cx);
   c.box(fake.agents[0]);
   await c.pollStatus(cx);
   const row = byId(c.render(fake.agents[0], new Proxy({}, { get: (_t, k) => `#${k}` })), "tags");
-  assert.ok("overflow_x_scroll" in row._a && !("overflow_x_scrollbar" in row._a));
+  assert.ok("overflow_hidden" in row._a && !("overflow_x_scrollbar" in row._a) && row._a.min_w === 0);
 });

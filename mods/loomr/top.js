@@ -12,7 +12,7 @@ import { watchStarts } from "./starts.js";
 import { onWindows } from "./desk.js";
 import { terminalTakes, watchKeys } from "./keys.js";
 import * as D from "./core/design.js";
-import { ICON_SIZE, MOTION, SPACE } from "./core/design.js";
+import { ICON_SIZE, MOTION, NUDGE, SPACE } from "./core/design.js";
 import { tr } from "./core/i18n.js";
 
 export const BAR_H = 0;
@@ -24,7 +24,7 @@ export function statusMark(status, t) {
   if (status === "done") return svg(icon("check")).size(ICON_SIZE).flex_none().text_color(t.done);
   if (status === "failed") return svg(icon("close")).size(ICON_SIZE).flex_none().text_color(t.blocked);
   if (status === "blocked") return D.dot(div().m(SPACE.s1), t.blocked);
-  return div().size(SPACE.s3).m(2).flex_none().rounded_full().border(1.5).border_color(t.dim);
+  return div().size(SPACE.s3).m(NUDGE.edge).flex_none().rounded_full().border(1.5).border_color(t.dim);
 }
 
 export function alertMark(id, n, t, tip = n > 1 ? tr("{0} need you", n) : tr("Needs you")) {

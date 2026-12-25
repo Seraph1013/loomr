@@ -39,8 +39,7 @@ test("BAR_H is 0 and sidebar lists one vertical row per tab of the shown space",
 test("no Lead here: every tab sits right under its workspace, no Sessions header", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   assert.deepEqual(byId(el, "side-tabs").kids.map((k) => k._a.id), ["side-tab-tb-t1", "side-tab-tb-t2", "side-tab-tb-t3", "side-tab-tb-sh"]);
-  assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header: the top New tab row stays");
-  assert.ok(byId(el, "side-new"));
+  assert.equal(byId(el, "side-tab-new"), null, "no inner Tabs + header");
   assert.doesNotMatch(textOf(el), /\bTabs\b|Sessions/);
 });
 
@@ -136,14 +135,13 @@ test("sidebar defaults to visible and reads saved loomr layout state", async () 
   fake.readText = null;
 });
 
-test("no tabs: folded until opened, then a plain note, and the top New tab row stays", () => {
+test("no tabs: folded until opened, then a plain note", () => {
   fake.agents = []; fake.spaces[0].tabs = [];
   let el = new SideView(fakeCx()).render(fakeCx());
   assert.equal(byId(el, "side-tabs"), null);
   byId(el, "space-sp1-fold")._h.on_click({}, fakeCx());
   el = new SideView(fakeCx()).render(fakeCx());
   assert.match(textOf(el), /No tabs in this space/);
-  assert.ok(byId(el, "side-new"));
 });
 
 test("no inline × on sidebar rows, shown or hovered; closing a tab stays in its right-click menu", () => {

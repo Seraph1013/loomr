@@ -26,12 +26,12 @@ test("the page and its built file carry the mark as an inline SVG favicon", () =
   }
 });
 
-test("the Herdr rail's Loomr row uses icons/loomr.svg, drawn in currentColor alone", () => {
+test("the Loomr icon is one path drawn in currentColor alone", () => {
   const svg = read("mods/loomr/icons/loomr.svg");
   expect(paths(svg)).toHaveLength(1);
   expect(svg).toContain('fill="currentColor"');
-  expect(read("mods/loomr/side.js")).toContain('"Loomr 设置": ["side-loomr", own("Loomr 设置", "Loomr")]');
-  expect(ACTIONS["Loomr 设置"].icon).toBe("loomr");
+  expect(read("mods/loomr/side.js")).toContain('"Loomr 设置": ["side-loomr", tr("Settings")]');
+  expect(ACTIONS["Loomr 设置"].icon).toBe("gear");
 });
 
 test("the README opens with the logo, and every asset is pure grey vector art", () => {

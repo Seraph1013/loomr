@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { CONTROL, ICON_SIZE, MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { BAR, CONTROL, ICON_SIZE, MOTION, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
@@ -33,7 +33,7 @@ export const NARROW_W = 720;
 const GAP = 12, TOP = 60;
 export const RES_TOP = TOP;
 export const KEY_FIND_ON = "loomr.find.on";
-export const FIND_PILL_H = 32;
+export const FIND_PILL_H = CONTROL.m;
 export const INPUT_GUESS = 160;
 const MIN_PANEL = 260;
 export const KEY_INPUT_H = "loomr.input.height";
@@ -422,7 +422,7 @@ export class ResourcesView {
     const now = Date.now();
     const iconBtn = (id, name, tip, action) => D.button(div().id(id).tooltip(tip), t, { kind: "ghost", small: true, icon: true, fn: (cx, e) => action(e, cx) }).child(svg(icon(name)).size(ICON_SIZE));
 
-    const header = h_flex().id("res-head").h(CONTROL.m + 2 * SPACE.s2).flex_none().px(SPACE.s4).gap(SPACE.s2).items_center()
+    const header = h_flex().id("res-head").h(BAR).flex_none().px(SPACE.s4).gap(SPACE.s2).items_center()
       .child(div().text_size(TYPE.ui.size).font_weight(600).text_color(t.foreground).child(tr("Resources")))
       .child(div().id("res-scope").h(CONTROL.s).px(SPACE.s2).flex().items_center().rounded(RADIUS.s).bg(t.selected).text_size(TYPE.meta.size).text_color(t.muted).child(tr("This agent")))
       .child(div().flex_1())
@@ -442,7 +442,7 @@ export class ResourcesView {
           const pending = openItem(it, address, cx);
           cx?.spawn?.(async (acx) => { const p = await pending; this.note = p.why ? { id: it.id, text: p.why } : p.copy ? { id: it.id, text: tr("Copied."), ok: true } : null; acx?.notify?.(); });
         })
-        .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(6).rounded_full().bg(t.accent)))
+        .when(fresh, (el) => el.child(div().id(`res-new-${it.id}`).absolute().left(1).top(16).size(NUDGE.dot).rounded_full().bg(t.accent)))
         .child(div().size(CONTROL.s).flex_none().rounded(RADIUS.s).bg(t.raised).flex().items_center().justify_center()
           .when(gone, (el) => el.opacity(0.5)).child(svg(icon(iconOf(it))).size(ICON_SIZE).text_color(t.muted)))
         .child(v_flex().flex_1().min_w(0).gap(0)

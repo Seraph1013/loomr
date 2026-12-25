@@ -1,12 +1,12 @@
 import * as D from "./core/design.js";
-import { CARD, CLEAR, DIALOG, ICON_SIZE, RADIUS, SPACE } from "./core/design.js";
+import { BAR, CARD, CLEAR, CONTROL, DIALOG, ICON_SIZE, NUDGE, RADIUS, SPACE } from "./core/design.js";
 import { View, svg } from "gpui-kit";
 import { InputState, Input } from "gpui-base";
 import { div, v_flex, h_flex, skin, look, host, inner, custom, passOn, winHost, agentStates } from "./ui.js";
 import { buttonOf } from "./core/custom.js";
 import { exec, home, checking, agents, panes, run, window, watchFolder, nextCommand, spaces, shared, setShared, readTextFile, writeTextFile, props, closeOverlay } from "herdr";
 import { MONO } from "./kit/tokens.js";
-import { feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine, taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ACTION, postByline, deliverReply, focusCommand, terminalAlert, blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt, openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount } from "./core/view.js";
+import { feedBin, stateDir, loadFeed, pendingOf, deliverableGroups, GROUP_ROWS, SNOOZE_1D_MS, SNOOZE_3D_MS, QUOTE_SHARED_KEY, snoozeFile, parseSnooze, pruneSnooze, setSnoozeEntry, nextSnoozeExpiry, quoteTextFor, sliceGroup, firstLine, taskStatus, eventBodyText, evidenceUrl, historySlice, HISTORY_PAGE, HISTORY_STEP, plain, calmText, summaryOf, SUMMARY_CHARS, foldHint, ACTION, postByline, deliverReply, terminalAlert, blockedTag, age, clip, inScope, offScopeBlocked, choicesOf, choiceSays, defaultScope, scopeChips, receiptOf, liveReceipt, openTarget, stuckOf, unsentOf, unsentWhy, cardStatus, isCompactGroup, compactRow, rowTerminal, pastWorker, freshCount, focusCommand } from "./core/view.js";
 import { OutlineTab } from "./outline-tab.js";
 import { stateChange, outlinesDir } from "./outline.js";
 import { GATE_SHORT, GATE_TITLE, GATE_SAY } from "./core/gate.js";
@@ -18,7 +18,7 @@ const isPendingNow = (t) => String(t.status).startsWith("BLOCKED");
 const receiptNow = (ok, text) => receiptOf(ok, text, Date.now());
 
 const TICK_MS = 1000, REFRESH_MS = 5000, QUIET_MS = 10_000, OWN_TOUCH_MS = 700, ROW_CHARS = 280, GROUP_STEP = 25;
-const BAR_H = 48, APPROVE_SETTLE_MS = 600;
+const THREAD_H = CONTROL.m + SPACE.s2, APPROVE_SETTLE_MS = 600;
 const stopOnly = (_e, cx) => cx.stop_propagation();
 
 export default class Spec01Panel extends View {
@@ -341,7 +341,7 @@ export default class Spec01Panel extends View {
       const on = o.label === picked;
       return D.option(h_flex().id(`opt-${t.thread}-${i}`).role("radio_button").aria_selected(on).accessibility_label(choiceSays(o.label) + (o.recommended ? " · " + tr("Recommended") : "")), c, on, { round, fn: (cx) => this.pick(t, o.label, cx) })
         .child(D.radio(div(), c, on)).child(D.words(div().flex_1().min_w(0), c).text_color(c.foreground).child(choiceSays(o.label)))
-        .when(o.recommended, (el) => el.child(D.small(div().flex_none().py(2), c).child(tr("Recommended"))));
+        .when(o.recommended, (el) => el.child(D.small(div().flex_none().py(NUDGE.edge), c).child(tr("Recommended"))));
     }));
   }
 
@@ -369,7 +369,7 @@ export default class Spec01Panel extends View {
 
   replyBox(sendId, input, label, fn, empty = false) {
     const c = look(), has = empty || Boolean(input.value().trim());
-    return D.field(h_flex().w_full(), c, { round: inner(CARD.round, CARD.inset) }).pr(SPACE.s1 - 1).on_mouse_down("left", stopOnly).on_click(stopOnly)
+    return D.field(h_flex().w_full(), c, { round: inner(CARD.round, CARD.inset) }).pr(SPACE.s1 - NUDGE.hair).on_mouse_down("left", stopOnly).on_click(stopOnly)
       .child(D.typing(Input.new(input), c)).child(this.btn(sendId, label, fn, { small: true, kind: has && !empty ? "pri" : "sec", off: !has }));
   }
 
@@ -463,7 +463,7 @@ export default class Spec01Panel extends View {
   }
   foldedRow(c, now, group = null) {
     const t = c.thread, p = look(), r = compactRow(c, group, now);
-    return D.press(D.row(h_flex().id("row-" + t.thread).role("button").w_full(), p, { ink: p.foreground }).px(SPACE.s2 - 2).border(2).border_color(CLEAR), p, (cx) => this.toggleUnfold(t.thread, cx))
+    return D.press(D.row(h_flex().id("row-" + t.thread).role("button").w_full(), p, { ink: p.foreground }).h(THREAD_H).px(SPACE.s2 - NUDGE.edge).border(2).border_color(CLEAR), p, (cx) => this.toggleUnfold(t.thread, cx))
       .child(this.mark(c, r)).child(div().flex_1().min_w(0).truncate().child(r.title))
       .when(c.unconfined, (el) => el.child(this.bareTag(t)))
       .when(Boolean(r.own), (el) => el.child(D.tag(div(), p, p.unverified).child(tr("own check"))))
@@ -522,22 +522,24 @@ export default class Spec01Panel extends View {
     }));
   }
 
+  groupHead(key, name, n) { return D.small(div().id("hdr-" + key).px(SPACE.s2).pt(SPACE.s3).pb(SPACE.s1).font_medium(), look()).child(`${name} ${n}`); }
   deliverableSection(key, name, items, now, { folded = false, searching = false, fresh = null } = {}) {
     if (!items.length) return null;
     const t = look(), limKey = (searching ? "q:" : "") + key, cards = (shown) => v_flex().w_full().gap(SPACE.s1).children(shown.map((c) => this.taskCard(c, now, key)));
     const act = (id, label, fn) => h_flex().w_full().px(SPACE.s2).pt(SPACE.s1).child(this.btn(id, label, fn, { small: true }));
     if (folded && !searching) {
       const open = this.openSections.has(key), { shown, rest } = open ? sliceGroup(items, this.groupLimitOf(limKey)) : { shown: [], rest: 0 };
-      const bar = D.press(D.row(h_flex().id("sec-" + key).role("button").w_full(), t, { ink: t.dim }).px(SPACE.s2 - 2).border(2).border_color(CLEAR), t, (cx) => this.toggleSection(key, cx))
-        .child(this.icon(open ? "chevron-down" : "chevron-right")).child(div().flex_1().child(`${name} ${items.length}`));
-      return open ? v_flex().id("grp-" + key).w_full().child(bar).child(cards(shown)).when(rest > 0, (el) => el.child(act("more-" + key, tr("Show more"), (cx) => this.moreGroup(limKey, cx)))) : bar;
+      const bar = D.press(D.row(h_flex().id("sec-" + key).role("button").w_full(), t, { ink: t.dim }).px(SPACE.s2 - NUDGE.edge).border(2).border_color(CLEAR), t, (cx) => this.toggleSection(key, cx))
+        .child(this.icon(open ? "chevron-down" : "chevron-right")).child(div().flex_1().child(open ? tr("Fold") : trn(items.length, "Show {0}", "Show {0}")));
+      const head = this.groupHead(key, name, items.length);
+      return open ? v_flex().id("grp-" + key).w_full().child(head).child(bar).child(cards(shown)).when(rest > 0, (el) => el.child(act("more-" + key, tr("Show more"), (cx) => this.moreGroup(limKey, cx)))) : v_flex().w_full().child(head).child(bar);
     }
     const aged = fresh != null && !searching, all = this.groupLimits.get(limKey) === true;
     const { shown, rest } = sliceGroup(items, aged ? (all || fresh) : this.groupLimitOf(limKey));
     const expandedMore = aged ? all && items.length > fresh : this.groupLimitOf(limKey) > GROUP_ROWS && items.length > GROUP_ROWS;
     const more = aged ? (cx) => { this.groupLimits.set(limKey, true); cx.notify(); } : (cx) => this.moreGroup(limKey, cx);
     return v_flex().id("grp-" + key).w_full()
-      .child(D.small(div().id("hdr-" + key).px(SPACE.s2).pt(SPACE.s3).pb(SPACE.s1).font_medium(), t).child(`${name} ${items.length}`)).child(cards(shown))
+      .child(this.groupHead(key, name, items.length)).child(cards(shown))
       .when(rest > 0, (el) => el.child(act("more-" + key, aged ? tr("+{0} older", rest) : tr("Show more"), more)))
       .when(rest === 0 && expandedMore, (el) => el.child(act("less-" + key, tr("Show less"), (cx) => this.resetGroup(limKey, cx))));
   }
@@ -571,7 +573,7 @@ export default class Spec01Panel extends View {
       add("failed"); add("unverified", { fresh: freshCount(groups.unverified, now) }); add("verified", { folded: true }); add("snoozed", { folded: true });
     }
     return v_flex().flex_1().min_h(0)
-      .child(h_flex().flex_none().px(SPACE.s2).pb(SPACE.s1).child(D.field(h_flex().id("thread-search").flex_1(), t).pr(SPACE.s1 - 1).child(this.icon("search")).child(D.typing(Input.new(this.search), t))
+      .child(h_flex().flex_none().px(SPACE.s2).pb(SPACE.s1).child(D.field(h_flex().id("thread-search").flex_1(), t).pr(SPACE.s1 - NUDGE.hair).child(this.icon("search")).child(D.typing(Input.new(this.search), t))
         .when(Boolean(query), (el) => el.child(this.key("search-clear", "close", tr("Clear"), (cx) => { this.search.set_value(""); cx.notify(); }, { small: true })))))
       .child(list("stream-list").when(sections.length === 0, (el) => el.child(this.empty(searching ? tr("No matching threads") : tr("No threads yet")))).children(sections));
   }
@@ -603,7 +605,7 @@ export default class Spec01Panel extends View {
     const { chips, threads, pending } = this.viewCache, notice = liveReceipt(this.receipt, now), floating = props()?.floating === true;
     return v_flex().relative().size_full().min_h(0).bg(t.chrome).text_color(t.foreground)
       .when(floating, (el) => el.rounded(DIALOG.round).border(1).border_color(t.border).shadow_lg().overflow_hidden())
-      .child(h_flex().flex_none().h(BAR_H).px(SPACE.s2).gap(SPACE.s1).items_center().children(this.tabs(pending, this.outliner.queued())).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey())))
+      .child(h_flex().flex_none().h(BAR).px(SPACE.s2).gap(SPACE.s1).items_center().children(this.tabs(pending, this.outliner.queued())).child(div().flex_1()).child(this.scopeControl()).when(floating, (el) => el.child(this.closeKey())))
       .when(this.scopeOpen, (el) => el.child(this.scopeDrawer(chips)))
       .when(Boolean(this.error), (el) => el.child(D.words(div().id("read-error").w_full().px(SPACE.s4).pb(SPACE.s2), t).text_color(t.blocked).child(tr("Feed read failed · {0}", this.error))))
       .child(this.body(now, threads))

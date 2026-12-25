@@ -15,7 +15,9 @@ export const GRID = 4;
 export const SPACE = Object.freeze({ s1: 4, s2: 8, s3: 12, s4: 16, s6: 24, s8: 32 });
 export const RADIUS = Object.freeze({ s: 4, m: 8, l: 12, xl: 16 });
 export const CONTROL = Object.freeze({ s: 24, m: 32 });
-export const ICON_SIZE = 16;
+export const ICON_SIZE = 16, BAR = 48;
+export const NUDGE = Object.freeze({ hair: 1, edge: 2, dot: 6 });
+export const MARKED = Object.freeze({ found: "#8080804d", current: "#808080a6", behind: "#000000" });
 
 const step = (size, line) => Object.freeze({ size, line: `${line}px` });
 export const TYPE = Object.freeze({ meta: step(12, 16), ui: step(13, 20), title: step(14, 20), chat: step(16, 28), page: step(20, 28), code: step(13, 20) });

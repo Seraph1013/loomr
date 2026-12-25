@@ -1,4 +1,4 @@
-import { CONTROL, ICON_SIZE, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { CONTROL, ICON_SIZE, MARKED, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, appHome } from "herdr";
@@ -121,7 +121,7 @@ export class ViewerView {
       .when(off, (el) => el.opacity(0.4))
       .when(!off, (el) => el.hover((x) => x.bg(t.hover)).on_click((_e, cx) => { cx?.stop_propagation?.(); action(cx); }))
       .on_mouse_down("left", keep).child(svg(icon(name)).size(ICON_SIZE));
-    const kids = [div().absolute().inset_0().bg("#000000").opacity(0.82)];
+    const kids = [div().absolute().inset_0().bg(MARKED.behind).opacity(0.82)];
     if (fit) {
       const box = div().id("viewer-pic").absolute().left(fit.x).top(fit.y).w(fit.w).h(fit.h).rounded(RADIUS.s).overflow_hidden()
         .on_mouse_down("left", keep).on_click((_e, cx) => cx?.stop_propagation?.());

@@ -1,18 +1,19 @@
-import { ICON_SIZE, button, dot, notice, press as hit } from "./core/design.js";
+import { DIALOG, ICON_SIZE, NUDGE, button, dot, notice, press as hit } from "./core/design.js";
 import { svg } from "gpui-kit";
 import { run, openOverlay, notify, window } from "herdr";
 import { setShared, spaces } from "./snap.js";
 import { div, h_flex } from "./ui.js";
 import { PLACES, buttonOf, needsPerson } from "./core/custom.js";
 import { custom, freshConfig, customErrors, usingNow, errorShort } from "./custom.js";
-import { openDialog, pickScreen, showScreen, showSettings } from "./state.js";
+import { pickScreen, showScreen, showSettings } from "./state.js";
 import { command, hooks, alertMark } from "./top.js";
 import { togglePanel } from "./fit.js";
 import { tr, nameOf } from "./core/i18n.js";
 
+export const NEW_LEAD_W = 520;
 export const KEY_FILL = "loomr.composer.fill";
 export function openNewLead(space = spaces().find((s) => s.active) ?? null) {
-  return openDialog({ view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, { modal: true, width: 520, height: 0.86 });
+  return openOverlay({ mod: "loomr", props: { view: "newlead", space: space?.id ?? null, folder: space?.folder || null, machine: space?.machine ?? null }, kind: "dialog", modal: true, frame: "none", width: NEW_LEAD_W + 2 * DIALOG.pad, height: 0.96 });
 }
 export const openNewTab = (at = "pointer") => openOverlay({ mod: "new-menu", kind: "popup", at, width: 250, height: 512 });
 
@@ -76,6 +77,6 @@ export function panelButton(t, waiting) {
 export function errorNote(t, id) {
   const errors = customErrors();
   if (!errors.length) return null;
-  return hit(notice(h_flex().id(id), t), t, () => showSettings(), { lined: true }).child(dot(div().mt(6), t.blocked))
+  return hit(notice(h_flex().id(id), t), t, () => showSettings(), { lined: true }).child(dot(div().mt(NUDGE.dot), t.blocked))
     .child(div().flex_1().min_w(0).whitespace_normal().child(tr("The custom file has {0} errors; using {1}.", errors.length, usingNow()) + " " + errorShort(errors[0])));
 }

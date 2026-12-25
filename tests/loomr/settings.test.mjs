@@ -1,11 +1,12 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
+import { setLang } from "../../core/i18n.js";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { setting, loadConfig, setSetting, configBad, textScale, DEFAULTS, KEY_CONFIG } from "../../mods/loomr/config.js";
-import { SettingsView, SETTINGS, SECTIONS } from "../../mods/loomr/settings.js";
+import { SettingsView, SETTINGS, PAGES } from "../../mods/loomr/settings.js";
 import { SideView } from "../../mods/loomr/side.js";
 import { Composer } from "../../mods/loomr/composer.js";
 import { ChatView } from "../../mods/loomr/chat.js";
@@ -23,7 +24,7 @@ const t = new Proxy({}, { get: (_t, k) => `#${k}` });
 
 let file;
 beforeEach(() => {
-  reset(); file = null;
+  reset(); setLang("en"); file = null;
   fake.readText = (p) => (p === CONFIG ? file : null);
   fake.writeText = (p, text, expected) => {
     if (p !== CONFIG) return null;
@@ -67,10 +68,9 @@ test("a config.json that is not JSON: defaults, a warning, and the file is left 
   assert.equal(file, "{ orchestrator_mode: false", "a file the person broke is theirs to fix");
 });
 
-test("Quiet Lead chat is the first row under CHAT, on by default, and toggles in config.json", async () => {
+test("Quiet Lead chat is on by default, and toggles in config.json", async () => {
   file = JSON.stringify({ mine: 1 });
   await loadConfig();
-  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
   const v = new SettingsView(fakeCx());
   let el = v.render(fakeCx());
   assert.match(textOf(byId(el, "set-orchestrator_mode")), /^Quiet Lead chat A Lead's chat folds/);
@@ -129,33 +129,29 @@ test("a change keeps the other keys and every view sees it at once", async () =>
   assert.deepEqual(JSON.parse(file), { mine: 2, remote_helper: "never" });
 });
 
-test("settings layout: one column (title and round close, sections, footer note), pill choices; keyboard-reachable top to bottom", async () => {
+test("settings layout: four pages at the left, the shown one marked; choices are buttons in one track, reached by Tab in order", async () => {
   await loadConfig();
   const v = new SettingsView(fakeCx());
-  const el = v.render(fakeCx());
-  assert.equal(byId(el, "set-nav"), null, "no side column for one page");
-  assert.deepEqual([el.tag, el.kids.length], ["v", 3]);
-  const head = byId(el, "settings-head");
-  assert.equal(textOf(head), "Loomr Settings");
-  const x = byId(head, "settings-close")._a;
-  assert.deepEqual([x.size, x.rounded], [28, 14], "a round close button");
+  let el = v.render(fakeCx());
+  assert.deepEqual(PAGES.map(([id]) => id), ["general", "look", "layout", "buttons"]);
+  for (const [id] of PAGES) assert.equal(byId(el, `set-nav-${id}`)._a.aria_selected, id === "general", id);
+  assert.match(textOf(byId(el, "settings-head")), /^General/);
   assert.equal(textOf(byId(el, "settings-foot")), "Saved by itself. Changes apply at once.");
-  for (const n of nodes(el).filter((n) => /^set-(orchestrator_mode|text_size|status_row|remote_helper)-/.test(n._a?.id ?? ""))) assert.deepEqual([n._a.h, n._a.rounded], [26, 13], n._a.id);
-  assert.equal(nodes(el).filter((n) => n._a?.rounded === 15 && n._a.p === 2).length, 5, "each choice group is a pill around its pills");
-  const pane = byId(el, "settings-root");
-  assert.ok(byId(pane, "set-orchestrator_mode") && byId(pane, "set-text_size") && byId(pane, "set-status_row") && byId(pane, "set-remote_helper"));
-  for (const h of ["CHAT", "OTHER MACHINES"]) assert.ok(nodes(pane).some((n) => n.kids?.[0] === h), `heading ${h}`);
-  const stops = [];
-  for (const [k, a, b] of [["orchestrator_mode", "on", "off"], ["status_row", "show", "hide"], ["remote_helper", "ask", "never"]]) {
-    for (const x of [a, b]) {
-      const o = opt(el, k, x);
-      assert.ok(o, `${k} ${x}`);
-      assert.equal(typeof o._a.tab_index, "number");
-      assert.ok(o._h.on_key_down);
-      stops.push(o._a.tab_index);
-    }
+  const opts = nodes(el).filter((n) => /^set-(language|orchestrator_mode|text_size|status_row|remote_helper)-/.test(n._a?.id ?? "") && n._h?.on_click);
+  assert.equal(opts.length, 12);
+  for (const n of opts) assert.equal(n._a.tab_index, 0, n._a.id);
+  assert.deepEqual(opts.map((n) => n._a.id.split("-")[1]), ["language", "language", "language", "orchestrator_mode", "orchestrator_mode", "text_size", "text_size", "text_size", "status_row", "status_row", "remote_helper", "remote_helper"]);
+  for (const [id, , title] of PAGES.slice(1)) {
+    press(byId(el, `set-nav-${id}`)); el = v.render(fakeCx());
+    assert.match(textOf(byId(el, "settings-head")), new RegExp("^" + title));
+    assert.ok(byId(el, "cus-open") && byId(el, "cus-reset"), id);
   }
-  assert.deepEqual([...stops].sort((x, y) => x - y), stops, "Tab goes top to bottom");
+});
+
+test("a narrow window: the pages at the left are icons with their name in the hint", () => {
+  const v = new SettingsView(fakeCx()); v.width = 600;
+  const nav = byId(v.render(fakeCx()), "set-nav-look");
+  assert.equal(textOf(nav), ""); assert.equal(nav._a.tooltip, "Look");
 });
 
 const settingsDialogs = () => log.overlays.filter((o) => overlayProps(o).view === "settings");
@@ -166,11 +162,11 @@ function assertDialog(o) {
   assert.ok(!o.modal);
 }
 
-test("the sidebar has a Loomr row above Settings; it and the key command open the settings dialog", () => {
+test("the sidebar has a Settings row at the bottom; it and the key command open the settings dialog", () => {
   const el = new SideView(fakeCx()).render(fakeCx());
   const ids = el.kids.map((k) => k?._a?.id);
   const at = ids.indexOf("side-loomr");
-  assert.ok(at > 0 && at < ids.indexOf("side-settings"), ids.join(","));
+  assert.ok(at > 0 && at === ids.length - 1, ids.join(","));
   press(byId(el, "side-loomr"));
   assert.equal(settingsDialogs().length, 1);
   assertDialog(settingsDialogs()[0]);
@@ -200,7 +196,7 @@ test("older saved screens (settings, needs, overview) fall back to chat", () => 
   assert.equal(shownScreen(), "tab");
 });
 
-test("status row: Show by default, Hide leaves out the chips above the reply box", async () => {
+test("status row: Show by default, Hide leaves them out of the reply box", async () => {
   const status = { type: "status", tags: [{ kind: "model", text: "Opus 5.5" }] };
   const c = new Composer(fakeCx());
   c.status.set("t1", status);
@@ -251,7 +247,7 @@ test("helper on other machines, Never: the tab menu has no Remove helper", async
 
 test("the words: Status row names model, effort and context; Never says how to remove a helper", () => {
   const about = Object.fromEntries(SETTINGS.map((s) => [s.key, s.about]));
-  assert.match(about.status_row, /^The model, effort and context above/);
+  assert.match(about.status_row, /^The model, effort and context at the bottom/);
   assert.match(about.remote_helper, /installs the chat helper there/);
   assert.doesNotMatch(about.remote_helper, /Flockbook/);
   assert.match(about.remote_helper, /To remove a helper that is already there, choose Ask first\./);

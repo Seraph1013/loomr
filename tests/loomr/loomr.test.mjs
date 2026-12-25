@@ -20,7 +20,7 @@ import { KEY_QUOTE, applyComposerQuote, sideRows } from "../../mods/loomr/loomr.
 import { Composer, matchCommands } from "../../mods/loomr/composer.js";
 import { ChatView } from "../../mods/loomr/chat.js";
 import { SideView } from "../../mods/loomr/side.js";
-import { SettingsView, SECTIONS } from "../../mods/loomr/settings.js";
+import { SettingsView, SETTINGS } from "../../mods/loomr/settings.js";
 import { forgetCommands } from "../../mods/loomr/sidecar.js";
 import { KEY_SIDEBAR, KEY_AGENT } from "../../mods/loomr/state.js";
 import * as R from "../../mods/loomr/resources.js";
@@ -321,9 +321,9 @@ test("native UI: lead chat folds & expands in place, worker never folds, sidebar
   chat.click(FOLD + "n1", cx);
   assert.deepEqual(chat.shownRows().map((r) => r.id), ["u1", FOLD + "n1", "n1", "tl1", "a1"]);
 
-  assert.equal(SECTIONS[0].parts.find(([h]) => h === "CHAT")[1][0], "orchestrator_mode");
+  assert.equal(SETTINGS[1].key, "orchestrator_mode");
   const setEl = new SettingsView(fakeCx()).render(fakeCx());
-  assert.match(textOf(setEl), /^Loomr Settings .*Quiet Lead chat/);
+  assert.match(textOf(setEl), /^Settings .*Quiet Lead chat/);
   assert.doesNotMatch(textOf(setEl), /Lead mode/, "that name is the sidebar's filter");
 });
 

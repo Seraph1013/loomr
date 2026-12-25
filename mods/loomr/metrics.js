@@ -27,10 +27,10 @@ export const OPEN_INDENT = SPACE.s3;
 export const CALL_H = CONTROL.s;
 export const CALLS_PAD = SPACE.s2;
 
-export const SEP_H = 40;
+export const SEP_H = CONTROL.m + SPACE.s2;
 export const FOOTER_H = CONTROL.m;
 export const STATUS_H = CONTROL.m;
-export const CARD_ROW_H = 44;
+export const CARD_ROW_H = CONTROL.m + SPACE.s3;
 export const OTHER_H = CONTROL.m;
 
 export const CODE_MARGIN = SPACE.s2;

@@ -1,17 +1,18 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fake, log, reset } from "./stub/herdr.mjs";
+import { fake, log, reset, overlayProps } from "./stub/herdr.mjs";
+import { setLang } from "../../core/i18n.js";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
 import { KEY_ORCH_MODE, KEY_FOLDED, KEY_SPACES, KEY_LEAD_SPACES } from "../../mods/loomr/loomr.js";
-import { shellLike, foldStatus, SIDE_FOLD, SIDE_ICON, SIDE_MARK_PL, spaceOpen, pickSpace, buriedNeeds, descendantCounts } from "../../core/herd.js";
-import { SideView, SWITCH_OFF } from "../../mods/loomr/side.js";
+import { shellLike, foldStatus, spaceOpen, pickSpace, buriedNeeds, descendantCounts } from "../../core/herd.js";
+import { SideView } from "../../mods/loomr/side.js";
 import { KEY_AGENT } from "../../mods/loomr/state.js";
 
 const tb = (id, index, extra = {}) => ({ id, index, name: String(index), named: false, active: false, status: "idle", panes: 1, settled: false, ...extra });
 beforeEach(() => {
-  reset();
+  reset(); setLang("en");
   fake.spaces = [
     space("naw", { index: 1, name: "nawaban", tabs: [tb("n1", 1, { active: true }), tb("n2", 2), tb("n3", 3)] }),
     space("wt", { index: 2, name: "nawaban-wt", active: false, tabs: [tb("w1", 1, { active: true })] }),
@@ -42,14 +43,14 @@ function rows(el = render()) {
 }
 const FULL = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "side-agent-sh1", "side-tab-n3", "space-wt", "side-tab-w1", "space-red", "side-tab-r1",
   "space-rb", "side-tab-b1", "side-tab-b2", "side-tab-b3", "space-sh", "side-tab-s1"];
-const lead = (el = render()) => ({ fill: byId(el, "side-orch-mode-track")._a.bg, knob: byId(el, "side-orch-mode-knob")._a.left });
-const OFF = { fill: SWITCH_OFF, knob: 2 }, ON = { fill: "#accent", knob: 10 };
-const NARROW = ["space-naw", "side-tab-n1", "side-tab-n2", "side-agent-w2", "space-rb", "side-tab-b1", "side-tab-b2"];
+const lead = (el = render()) => byId(el, "side-orch-mode")._a.aria_selected;
+const OFF = false, ON = true;
+const NARROW = ["side-tab-n1", "side-tab-n2", "side-agent-w2", "side-tab-b1", "side-tab-b2"];
 
 test("off by default: the switch is there, quiet, and every workspace shows, its Leads then its sessions with no header between", () => {
   const el = render();
   assert.equal(fake.shared[KEY_ORCH_MODE], undefined);
-  assert.equal(textOf(byId(el, "side-orch-mode")), "Lead");
+  assert.equal(textOf(byId(el, "side-orch-mode")), "Leads only");
   assert.deepEqual(lead(el), OFF);
   assert.deepEqual(rows(el), FULL);
 });
@@ -65,21 +66,13 @@ test("on: only workspaces with a live Lead, each with its Lead and workers; no s
   assert.deepEqual(log.run, [], "a switch of what is drawn: nothing is selected or closed");
 });
 
-test("the switch is the web's: a 20 x 12 track, its 8 px knob springing from left to right, then the word in grey", () => {
-  const el = render(), sw = byId(el, "side-orch-mode"), track = byId(el, "side-orch-mode-track"), knob = byId(el, "side-orch-mode-knob");
-  assert.deepEqual([sw.kids.length, sw.kids[0], sw.kids[1]], [2, track, "Lead"], "track first, then the word; no fill of its own");
-  assert.equal(sw._a.bg, undefined);
-  assert.deepEqual([sw._a.text_size, sw._a.text_color, sw._a.tooltip], [12, "#muted", "Only Leads and their workers"]);
-  const hover = {}; sw._h.hover({ text_color(c) { hover.color = c; return this; } });
-  assert.equal(hover.color, "#foreground", "the word darkens under the pointer");
-  assert.deepEqual([track._a.w, track._a.h, track._a.rounded, track.kids.length], [20, 12, 6, 1]);
-  assert.deepEqual([knob._a.size, knob._a.rounded, knob._a.top, knob._a.bg, knob._a.spring?.[0]], [8, 4, 2, "#chrome", "left"]);
-  assert.match(SWITCH_OFF, /^#[0-9a-f]{8}$/, "a translucent grey, read on either sheet");
+test("the switch is a small button: quiet when off, filled when on, its hint says what a click does", () => {
+  const look = () => { const b = byId(render(), "side-orch-mode")._a; return [b.h, b.tab_index, b.bg === undefined || b.bg === "#00000000", b.tooltip]; };
+  assert.deepEqual(look(), [24, 0, true, "Only Leads and their workers"]);
   click("side-orch-mode");
-  const on = render();
-  assert.deepEqual([lead(on), byId(on, "side-orch-mode")._a.tooltip], [ON, "Show all workspaces"]);
+  assert.deepEqual([look(), lead()], [[24, 0, false, "Show all workspaces"], ON]);
   click("side-orch-mode");
-  assert.deepEqual(lead(), OFF, "each click flips it");
+  assert.equal(lead(), OFF, "each click flips it");
 });
 
 test("it is kept in shared(), which outlives a restart: a new view, docked or peeking, starts narrowed", () => {
@@ -93,7 +86,7 @@ test("off again: the whole directory is back, with the folds it had", () => {
   click("side-tab-n1-fold"); click("space-rb-fold");
   const before = rows();
   assert.ok(!before.includes("side-tab-n2") && before.includes("side-tab-n3") && !before.includes("side-tab-b1"));
-  click("side-orch-mode"); assert.deepEqual(rows(), ["space-naw", "side-tab-n1", "space-rb", "side-tab-b1", "side-tab-b2"]);
+  click("side-orch-mode"); assert.deepEqual(rows(), ["side-tab-n1", "side-tab-b1", "side-tab-b2"]);
   click("side-orch-mode");
   assert.equal(fake.shared[KEY_ORCH_MODE], false);
   assert.deepEqual(rows(), before);
@@ -119,28 +112,32 @@ test("a workspace with live tabs starts open, an empty one folded; each folds on
   assert.deepEqual(fake.shared[KEY_SPACES], {});
 });
 
-test("Lead mode folds its workspaces too, and neither mode's folds touch the other's", () => {
-  click("space-red-fold"); click("side-orch-mode");
-  assert.deepEqual(rows(), NARROW);
-  click("space-naw-fold");
-  assert.deepEqual(rows(), ["space-naw", "space-rb", "side-tab-b1", "side-tab-b2"]);
-  assert.deepEqual([fake.shared[KEY_SPACES], fake.shared[KEY_LEAD_SPACES]], [{ red: false }, { naw: false }]);
+test("Lead mode: a workspace with one Lead is that Lead's row, named after the workspace; its arrow folds the workers", () => {
   click("side-orch-mode");
-  assert.ok(rows().includes("side-tab-n1") && !rows().includes("side-tab-r1"));
-  click("side-orch-mode"); click("space-naw-fold");
   assert.deepEqual(rows(), NARROW);
+  assert.match(textOf(byId(render(), "side-tab-n1")), /^nawaban /);
+  click("side-tab-n1-fold");
+  assert.deepEqual(rows(), ["side-tab-n1", "side-tab-b1", "side-tab-b2"]);
+  assert.deepEqual([fake.shared[KEY_LEAD_SPACES], fake.shared[KEY_FOLDED]], [undefined, ["o1"]]);
+  const cx = { ...fakeCx(), stop_propagation() {} };
+  byId(render(), "side-tab-n1")._h.on_mouse_down_right({}, cx);
+  const acts = overlayProps(log.overlays.at(-1)).items.filter(Boolean).map((x) => x.label);
+  for (const label of ["Rename Lead…", "Rename workspace…", "Close workspace"]) assert.ok(acts.some((x) => x.startsWith(label.replace("…", ""))), `${label}: ${acts}`);
 });
 
-const badge = (id, el = render()) => { const b = byId(el, `alert-${id}`); return b ? textOf(b) : null; };
+const folded = (id) => { const was = fake.shared[KEY_SPACES]; fake.shared[KEY_SPACES] = { ...was, [id]: false }; const el = render(); fake.shared[KEY_SPACES] = was; return el; };
+const badge = (id, el = id.startsWith("space-") ? folded(id.slice(6)) : render()) => { const b = byId(el, `alert-${id}`); return b ? textOf(b) : null; };
 const block = (...ids) => { fake.agents = fake.agents.map((a) => (ids.includes(a.address) ? { ...a, status: "blocked" } : a)); };
 
-const status = (id, el = render()) => { const m = byId(el, `space-status-${id}`).kids[0]; return !m ? null : m._a.path ? (/spinner/.test(m._a.path) ? "working" : "done") : m._a.bg === "#blocked" ? "blocked" : "ring"; };
+const status = (id, el = folded(id)) => { const m = byId(el, `space-status-${id}`)?.kids[0]; return !m ? null : m._a.path ? (/spinner/.test(m._a.path) ? "working" : "done") : m._a.bg === "#blocked" ? "blocked" : "ring"; };
 const set = (by) => {
   fake.agents = fake.agents.map((a) => (by[a.address] ? { ...a, status: by[a.address] } : a));
   const tabs = new Map(fake.agents.map((a) => [a.tab, a.status]));
   fake.spaces = fake.spaces.map((s) => ({ ...s, tabs: s.tabs.map((x) => (tabs.has(x.id) ? { ...x, status: tabs.get(x.id) } : x)) }));
 };
-const both = (id) => [false, true].map((on) => { fake.shared[KEY_ORCH_MODE] = on; return status(id); });
+const mark = (m) => (!m ? null : m._a.path ? (/spinner/.test(m._a.path) ? "working" : "done") : m._a.bg === "#blocked" ? "blocked" : null);
+const merged = (tab, lead) => { fake.shared[KEY_ORCH_MODE] = true; fake.shared[KEY_FOLDED] = [lead]; const el = render(); fake.shared[KEY_ORCH_MODE] = false; fake.shared[KEY_FOLDED] = []; return mark(byId(el, `side-tab-${tab}`).kids[0].kids[0]); };
+const both = (id) => [status(id), merged("n1", "o1")];
 
 test("a workspace works while anything in it works: a same-space worker or one in a sibling worktree, whatever its Lead says", () => {
   for (const lead of ["done", "idle"]) {
@@ -152,8 +149,6 @@ test("a workspace works while anything in it works: a same-space worker or one i
   set({ "hc:w1": "blocked" });
   assert.deepEqual(both("naw"), ["working", "working"], "work goes before a question");
   assert.equal(badge("space-naw"), "1", "which still has its ! at the right");
-  click("space-naw-fold");
-  assert.equal(status("naw"), "working", "folded too");
 });
 
 test("a workspace is done only when every row is; blocked when nothing works and something waits; else it has no mark", () => {
@@ -172,13 +167,13 @@ test("a workspace is done only when every row is; blocked when nothing works and
 test("marks at the left in one column, the count at the right: a Lead's workers show by default", () => {
   block("hc:w1");
   const el = render(), space = byId(el, "space-naw"), lead = byId(el, "side-tab-n1");
-  assert.deepEqual(space.kids.map((k) => k._a.id), ["space-naw-fold", "space-status-naw", "space-name-naw", "alert-space-naw"]);
-  const x = space._a.pl + SIDE_FOLD + space._a.gap;
-  assert.deepEqual([x, byId(el, "space-status-naw")._a.w], [byId(el, "side-tabs")._a.pl + SIDE_MARK_PL, SIDE_ICON], "right above the Lead's mark");
-  assert.equal(lead._a.pl, SIDE_MARK_PL);
+  assert.deepEqual(space.kids.map((k) => k._a.id), ["space-naw-fold", "space-name-naw"]);
+  assert.deepEqual(byId(folded("naw"), "space-naw").kids.map((k) => k._a.id), ["space-naw-fold", "space-name-naw", "space-status-naw", "alert-space-naw"]);
+  assert.equal(lead._a.pl, 32, "one step in from the workspace");
   assert.equal(fake.shared[KEY_FOLDED], undefined);
   assert.ok(byId(el, "side-tab-n2") && byId(el, "side-agent-w2"), "nobody folded anything: the workers are there");
-  assert.deepEqual([lead.kids.at(-1)._a.id, textOf(lead.kids.at(-1)), lead.kids.at(-1)._a.text_color], ["side-tab-n1-count", "3", "#muted"]);
+  const count = lead.kids.at(-2);
+  assert.deepEqual([count._a.id, textOf(count), count._a.text_color, lead.kids.at(-1)._a.id], ["side-tab-n1-count", "3", "#muted", "side-tab-n1-fold"]);
 });
 
 test("a blocked row ends in a red !, its workspace carries the count; working and idle rows stay quiet", () => {
@@ -186,7 +181,7 @@ test("a blocked row ends in a red !, its workspace carries the count; working an
   const el = render();
   assert.deepEqual(["side-tab-n2", "side-agent-w2", "side-tab-r1"].map((id) => badge(id, el)), ["1", "1", "1"]);
   assert.deepEqual(["side-tab-n1", "side-tab-n3", "side-tab-b1", "side-agent-sh1"].map((id) => badge(id, el)), [null, null, null, null]);
-  assert.deepEqual(["naw", "wt", "red", "rb", "sh"].map((id) => badge("space-" + id, el)), ["2", "1", "1", null, null]);
+  assert.deepEqual(["naw", "wt", "red", "rb", "sh"].map((id) => badge("space-" + id)), ["2", "1", "1", null, null]);
   const mark = byId(el, "alert-side-tab-n2");
   assert.deepEqual([mark._a.bg, mark._a.text_color], ["#blocked", "#on_blocked"]);
   assert.equal(byId(el, "side-tab-n2").kids.at(-1), mark);
@@ -200,7 +195,7 @@ test("a folded Lead answers for the blocked workers it hides, its ! before the c
   assert.equal(badge("side-tab-n1"), null, "open: each row says it itself");
   click("side-tab-n1-fold");
   assert.deepEqual([badge("side-tab-n1"), badge("side-tab-n3"), badge("space-naw")], ["2", "1", "3"]);
-  assert.deepEqual(byId(render(), "side-tab-n1").kids.slice(-2).map((k) => k._a.id), ["alert-side-tab-n1", "side-tab-n1-count"]);
+  assert.deepEqual(byId(render(), "side-tab-n1").kids.slice(-3).map((k) => k._a.id), ["alert-side-tab-n1", "side-tab-n1-count", "side-tab-n1-fold"]);
   block("hc:o1");
   assert.equal(badge("side-tab-n1"), "3", "the Lead itself and what it hides");
 });
@@ -216,13 +211,13 @@ test("the Lead switch shows ! while Lead mode hides a blocked workspace, and onl
   assert.equal(badge("lead-mode"), null, "off: nothing is hidden");
   click("side-orch-mode");
   assert.equal(badge("lead-mode"), "1", "red's question");
-  assert.equal(textOf(byId(render(), "side-orch-mode")), "Lead 1");
-  assert.deepEqual(byId(render(), "side-orch-mode").kids.map((k) => k._a?.id ?? k), ["side-orch-mode-track", "Lead", "alert-lead-mode"], "the ! after the word");
+  assert.equal(textOf(byId(render(), "side-orch-mode")), "Leads only 1");
+  assert.deepEqual(byId(render(), "side-orch-mode").kids.map((k) => k._a?.id ?? k), ["Leads only", "alert-lead-mode"], "the ! after the word");
   assert.deepEqual(lead(), ON);
   block("hc:w2");
   assert.equal(badge("lead-mode"), "1", "w2's own space is hidden, but its row is on screen under its Lead");
   block("hc:w2", "hc:solo2");
-  assert.equal(badge("space-rb"), "1", "a session Lead mode leaves out still counts on its workspace");
+  assert.equal(badge("side-tab-b1"), "1", "a session Lead mode leaves out still counts on its workspace's row");
   fake.agents = fake.agents.filter((a) => a.address !== "hc:ask"); fake.spaces = fake.spaces.filter((s) => s.id !== "red");
   assert.equal(badge("lead-mode"), null);
 });
@@ -275,8 +270,8 @@ test("dragging a workspace in Lead mode moves it to the real place of the row it
   const ev = (y, dy) => ({ position: { x: 60, y }, local_position: { x: 50, y: dy }, bounds: { x: 8, y: y - dy, width: 244, height: 34 } });
   const cx = { ...fakeCx(), stop_propagation() {} };
   let el = render();
-  byId(el, "space-naw")._h.on_mouse_down(ev(210, 10), cx);
-  byId(el, "space-rb")._h.on_mouse_move(ev(330, 25), cx);
+  byId(el, "side-tab-n1")._h.on_mouse_down(ev(210, 10), cx);
+  byId(el, "side-tab-b1")._h.on_mouse_move(ev(330, 25), cx);
   el = render();
   byId(el, "spaces")._h.on_mouse_up(ev(330, 25), cx);
   assert.deepEqual(log.run, [["space.move", { id: "naw", index: 4 }]]);

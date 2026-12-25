@@ -3,7 +3,7 @@ import { stateDir } from "./core/view.js";
 import { loomrBin, onWindows } from "./desk.js";
 
 export const WAKE = "deliver.wake", AGAIN_MS = 20_000, SOON_MS = 1000, SETTLE_MS = 250, REARM_MS = 3000, BLIND_MS = 60_000, LOOK_ANYWAY_MS = 300_000;
-const wait = (cx, ms) => new Promise((done) => cx.timer.after(ms, () => done()));
+export const wait = (cx, ms) => new Promise((done) => cx.timer.after(ms, () => done()));
 const slashed = (p) => String(p).replaceAll("\\", "/");
 export const isDraft = (p) => /\/outbox\/[^/]+\/[^/]+\.json$/.test(slashed(p));
 const read = async (p) => { try { return { text: await readTextFile(p) }; } catch { return { text: undefined }; } };

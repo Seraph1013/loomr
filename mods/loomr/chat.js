@@ -1,5 +1,5 @@
 import * as D from "./core/design.js";
-import { CONTROL, ICON_SIZE, MOTION, RADIUS, SPACE, TYPE } from "./core/design.js";
+import { BAR, CONTROL, ICON_SIZE, MOTION, NUDGE, RADIUS, SPACE, TYPE } from "./core/design.js";
 import { svg, image } from "gpui-kit";
 import { fixed } from "./ui.js";
 import { Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
@@ -607,7 +607,7 @@ export class ChatView {
     const w = this.colWidth(), t0 = Date.now(), first = rows.findIndex((r) => r.id === this.realNext);
     this.realNext = null;
     const turn = first > 0 ? [...rows.slice(first), ...rows.slice(0, first)] : rows;
-    return div().absolute().left(0).top(0).w(w).h(1).overflow_hidden().opacity(0).child(v_flex().w(w).children(turn.map((row, i) => {
+    return div().absolute().left(0).top(0).w(w).h(NUDGE.hair).overflow_hidden().opacity(0).child(v_flex().w(w).children(turn.map((row, i) => {
       if (this.realNext || (i && Date.now() - t0 >= REAL_MS)) { this.realNext ??= row.id; return null; }
       const key = this.realKey(row);
       return div().id(`real-${row.id}@${key}`).w_full().flex_none().on_size_change((size, cx) => this.measured(row, key, size.height, cx)).child(this.body(row, t, `real-${row.id}`));
@@ -686,7 +686,7 @@ export class ChatView {
     return box.child(v_flex().pl(OPEN_INDENT).gap(0).children(calls.map((k) => h_flex().h(CALL_H).overflow_hidden().gap(SPACE.s2).items_center().text_size(TYPE.meta.size)
       .child(div().flex_none().text_color(t.foreground).child(oneLine(k.name) || tr("tool")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(oneLine(k.summary)))
-      .child(k.error ? h_flex().flex_none().gap(SPACE.s1).items_center().text_color(t.foreground).child(div().size(6).flex_none().rounded_full().bg(t.blocked)).child(tr("failed"))
+      .child(k.error ? h_flex().flex_none().gap(SPACE.s1).items_center().text_color(t.foreground).child(D.dot(div(), t.blocked)).child(tr("failed"))
         : k.done ? svg(icon("check")).size(ICON_SIZE).flex_none().text_color(t.dim)
         : svg(icon("spinner")).size(ICON_SIZE).flex_none().text_color(t.working).spin(MOTION.spin)))))
       .when(Boolean(pics), (el) => el.child(pics));
@@ -856,7 +856,7 @@ export class ChatView {
     const b = this.quoteAt = this.quoteBox(), id = this.over?.id;
     if (!b) return b;
     const mine = extras("消息悬停"), quote = listed("消息悬停", "引用") && D.button(div().id(`quote-${id}`).tooltip(labelOf("引用", tr("Quote"))), t, { kind: "ghost", small: true, icon: true, tab: false, fn: (cx) => this.quoteRow(id, cx) }).bg(t.background)
-      .child(svg(iconPath(iconOf("引用", "quote"))).size(12));
+      .child(svg(iconPath(iconOf("引用", "quote"))).size(SPACE.s3));
     if (!mine.length) return quote && quote.absolute().left(b.x).top(b.y);
     const n = mine.length + (quote ? 1 : 0);
     return h_flex().id(`hover-${id}`).absolute().left(b.x - (n - 1) * (QUOTE + 4)).top(b.y).gap(SPACE.s1)
@@ -1012,7 +1012,7 @@ export class ChatView {
   topBar(t) {
     const names = extras("对话顶部").filter((n) => n !== "右栏" || panelAway());
     if (!names.length) return null;
-    return h_flex().id("chat-top").w_full().h(48).flex_none().pr(SPACE.s2).pl(sideHidden() ? 52 : 12).gap(SPACE.s1).items_center().justify_end()
+    return h_flex().id("chat-top").w_full().h(BAR).flex_none().pr(SPACE.s2).pl(sideHidden() ? BAR + SPACE.s1 : SPACE.s3).gap(SPACE.s1).items_center().justify_end()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).children(names.map((n) => (n === "右栏" ? panelButton(t, pendingCount()) : round(t, n))));
   }
 
