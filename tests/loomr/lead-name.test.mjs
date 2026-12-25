@@ -4,6 +4,7 @@ import { fake, log, reset } from "./stub/herdr.mjs";
 import { textOf, byId } from "./stub/ui.mjs";
 import { fakeCx } from "./fake-cx.mjs";
 import { agent, space } from "./fixtures.mjs";
+import { setLang } from "../../core/i18n.js";
 import { readMarkers, repeatTags, agentTitle, tabTitle } from "../../core/herd.js";
 import { agentLabel, isOrch, renameLead } from "../../mods/loomr/leads.js";
 import { SideView } from "../../mods/loomr/side.js";
@@ -167,4 +168,18 @@ test("the row's menu offers Rename Lead…, and the sidebar takes the ask once",
   v.names.ask(cx);
   assert.equal(v.names.id, "t1");
   assert.equal(takeLeadRename(), null);
+});
+
+test("a name that is too long is refused in the person's language", async () => {
+  setLang("zh");
+  try {
+    answers({ code: 2, stdout: "", stderr: "feed: name must be at most 32 characters\n" });
+    assert.equal(await renameLead("t1", "x".repeat(40)), "Lead 名称最多 32 个字");
+  } finally { setLang("en"); }
+});
+
+test("in a workspace of one Lead a long name of the Lead gives way first; the workspace keeps its own", () => {
+  fake.spaces = [space("app", { name: "app", tabs: [tb("a1", 1, { active: true })] })]; fake.agents = [fake.agents[0]]; fake.terminals = [term("t1")];
+  marks(["t1"], { t1: "a very long name of a Lead" });
+  assert.ok(byId(view().el(), "side-named-a1")._a.flex_shrink > 100);
 });

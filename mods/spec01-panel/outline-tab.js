@@ -352,7 +352,7 @@ export class OutlineTab {
   }
 
   openSettings() {
-    openOverlay({ kind: "dialog", width: 840, height: 640, frame: "none", layout: { type: "column", background: "background", radius: D.DIALOG.round, border: { width: 1, color: "border" }, children: [{ type: "block", content: { mod: "loomr", props: { view: "settings", page: "general" } } }] } });
+    openOverlay({ mod: "loomr", props: { view: "settings", page: "general" }, kind: "dialog", width: 840, height: 640, frame: "none" });
   }
 
   sendDrawer(n, nodes, pad) {

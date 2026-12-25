@@ -26,11 +26,12 @@ function guarded() {
   return g ?? NO_MARKS;
 }
 
+const notNamed = (why) => { const most = /name must be at most (\d+) characters/.exec(why)?.[1]; return most ? tr("A Lead's name has at most {0} characters", most) : why; };
 export async function renameLead(id, name) {
   let r;
   try { r = await exec(loomrName(home()), ["lead", "rename", id, "--name", name, "--json"], { timeout: 8000 }); }
   catch (e) { return String(e?.message ?? e); }
-  if (r?.code !== 0) return String(r?.stderr || r?.stdout || tr("loomr did not answer")).trim().split("\n")[0];
+  if (r?.code !== 0) return notNamed(String(r?.stderr || r?.stdout || tr("loomr did not answer")).trim().split("\n")[0]);
   const g = shared(KEY_GUARDED) ?? NO_MARKS, { [id]: _old, ...names } = g.names ?? {};
   await readGuard({ ...g, names: name ? { ...names, [id]: name } : names });
   return null;

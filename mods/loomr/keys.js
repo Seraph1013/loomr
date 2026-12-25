@@ -1,7 +1,7 @@
-import { appHome, readTextFile, watchFolder, window, focused, checking, run } from "herdr";
+import { appHome, readTextFile, watchFolder, window, checking, run } from "herdr";
 import { shared } from "./snap.js";
 import { keyKeeper, chordsOf } from "./core/keys.js";
-import { shownScreen } from "./state.js";
+import { typingIn } from "./state.js";
 import { onWindows } from "./desk.js";
 
 const read = async () => { try { return await readTextFile(`${appHome()}/keys.json`); } catch { return null; } };
@@ -10,10 +10,6 @@ export const keepKeys = (cx, keys) => { if (!checking()) keeper.bind(cx, keys); 
 export const watchKeys = (cx) => { if (!checking() && window()?.platform !== "linux") keeper.watch(cx); };
 
 const TERMINAL_KEYS = { sidebar: "ctrl-b", find: "ctrl-f", "find-next": "ctrl-g" };
-export function typingIn() {
-  const f = focused();
-  return f?.terminal && (shownScreen() === "tab" || f.pane === null) ? f.terminal : null;
-}
 export async function terminalTakes(command) {
   const keys = onWindows() ? TERMINAL_KEYS[command] : null, terminal = keys ? typingIn() : null;
   if (!terminal) return false;

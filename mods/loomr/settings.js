@@ -5,7 +5,7 @@ import { div, v_flex, h_flex } from "./ui.js";
 import { props, closeOverlay, run } from "herdr";
 import { theme } from "./paper.js";
 import { setting, setSetting, loadConfig, configBad } from "./config.js";
-import { icon, hint, layoutPx, settingsClosed } from "./state.js";
+import { icon, hint, layoutPx, settingsClosed, keysBack } from "./state.js";
 import { useLang } from "./lang.js";
 import { inner, loadCustom, openUserFile, restoreDefaults, userFile } from "./custom.js";
 import { CustomPart, settingLine } from "./customize.js";
@@ -31,7 +31,7 @@ const NAV_W = 200, NAV_SLIM = BAR, SLIM_AT = 640;
 
 export class SettingsView {
   constructor(cx) {
-    this.overlay = props()?.overlay ?? null;
+    this.overlay = props()?.overlay ?? null; this.from = props()?.from ?? null; this.left = false;
     this.page = PAGES.some(([id]) => id === props()?.page) ? props().page : "general";
     this.custom = new CustomPart(cx); this.service = new Service(); this.engine = new WorkerEngine();
     this.width = null;
@@ -39,7 +39,7 @@ export class SettingsView {
     cx?.spawn?.((cx) => this.service.look(cx)); cx?.spawn?.((cx) => this.engine.look(cx));
   }
 
-  close(_cx) { settingsClosed(this.overlay); }
+  close(_cx) { settingsClosed(this.overlay); if (!this.left) keysBack(this.from); }
   shut() { settingsClosed(this.overlay); if (this.overlay) closeOverlay(this.overlay); }
 
   choose(key, value, cx) {
@@ -51,11 +51,11 @@ export class SettingsView {
     const go = (id) => (cx) => { this.page = id; this.custom.note = null; this.custom.sure = null; cx.notify(); };
     const nav = PAGES.map(([id, name, label]) => D.press(D.row(h_flex().id(`set-nav-${id}`).role("tab").aria_selected(this.page === id).when(slim, (el) => el.tooltip(tr(label))), t, { on: this.page === id }).border(NUDGE.edge).border_color(CLEAR).px(SPACE.s2 - NUDGE.edge), t, go(id))
       .child(svg(icon(name)).size(ICON_SIZE).flex_none()).when(!slim, (el) => el.child(tr(label))));
-    return h_flex().id("settings-screen").size_full().items_start().on_size_change((s, cx) => { const w = layoutPx(s?.width); if (w > 0 && w !== this.width) { this.width = w; cx?.notify?.(); } })
+    return h_flex().id("settings-screen").size_full().items_start().bg(t.background).rounded(D.DIALOG.round).border(1).border_color(t.border).on_size_change((s, cx) => { const w = layoutPx(s?.width); if (w > 0 && w !== this.width) { this.width = w; cx?.notify?.(); } })
       .child(v_flex().id("settings-nav").h_full().w(slim ? NAV_SLIM : NAV_W).flex_none().p(SPACE.s2).gap(SPACE.s1).bg(t.chrome).rounded_l(D.DIALOG.round - NUDGE.hair)
         .child(D.title(div().h(CONTROL.m + SPACE.s2).px(SPACE.s2).pt(SPACE.s3), t).child(slim ? "" : tr("Settings")))
         .children(nav).child(div().flex_1())
-        .child(D.press(D.row(h_flex().id("set-nav-herdr").role("button").tooltip(tr("Herdr settings")), t).border(NUDGE.edge).border_color(CLEAR).px(SPACE.s2 - NUDGE.edge), t, () => { this.shut(); run("app.settings"); }).child(svg(icon("external")).size(ICON_SIZE).flex_none()).when(!slim, (el) => el.child(tr("Herdr settings")))))
+        .child(D.press(D.row(h_flex().id("set-nav-herdr").role("button").tooltip(tr("Herdr settings")), t).border(NUDGE.edge).border_color(CLEAR).px(SPACE.s2 - NUDGE.edge), t, () => { this.left = true; this.shut(); run("app.settings"); }).child(svg(icon("external")).size(ICON_SIZE).flex_none()).when(!slim, (el) => el.child(tr("Herdr settings")))))
       .child(v_flex().h_full().flex_1().min_w(0).pl(SPACE.s6).pr(SPACE.s4).py(SPACE.s4)
         .child(h_flex().id("settings-head").w_full().flex_none().items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(TYPE.page.size).line_height(TYPE.page.line).font_semibold().text_color(t.foreground).child(tr(PAGES.find(([id]) => id === this.page)[2])))

@@ -4,7 +4,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, shared, setShared, openOverlay, closeOverlay, exec, window } from "herdr";
 import { theme } from "./paper.js";
-import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, KEY_WIN_H, KEY_WIN_W } from "./state.js";
+import { currentAgent, machineOf, hint, icon, showScreen, sidebarShown, keysAt, keysBack, KEY_WIN_H, KEY_WIN_W } from "./state.js";
 import { bare } from "./core/herd.js";
 import * as sidecar from "./sidecar.js";
 import { GUTTER, columnWidth } from "./estimate.js";
@@ -343,10 +343,10 @@ export function resourcesButton(t, cur, button) {
 
 export function toggleResources() {
   const open = shared(KEY_OPEN);
-  if (open && panelOpen()) { setShared(KEY_OPEN, null); closeOverlay(open); return; }
+  if (open && panelOpen()) { setShared(KEY_OPEN, null); closeOverlay(open); keysBack(); return; }
   if (open) closeOverlay(open);
   setShared(KEY_SCOPE, shared(KEY_SCOPE) ?? "agent");
-  openPanel(placeNow());
+  openPanel(placeNow(), { from: keysAt() });
 }
 
 export function emptyText(address, error = null, d = undefined) {
@@ -393,7 +393,7 @@ export class ResourcesView {
     if (!panelOpen()) return;
     const p = placeNow([...this.expanded]);
     if (!needsRefit(shared(KEY_FRAME), p, this.inside || this.hover !== null)) return;
-    openPanel(p, { refit: true, focus: Boolean(this.h?.is_focused?.()), seenAtOpen: this.seenAtOpen, expanded: [...this.expanded] }, props()?.overlay ?? shared(KEY_OPEN));
+    openPanel(p, { refit: true, focus: Boolean(this.h?.is_focused?.()), seenAtOpen: this.seenAtOpen, expanded: [...this.expanded], from: props()?.from ?? null }, props()?.overlay ?? shared(KEY_OPEN));
   }
 
   markSeen() {
@@ -406,7 +406,9 @@ export class ResourcesView {
   closeSelf() {
     const id = props()?.overlay ?? shared(KEY_OPEN);
     if (shared(KEY_OPEN)) setShared(KEY_OPEN, null);
+    const from = props()?.from ?? null;
     if (id) closeOverlay(id);
+    keysBack(from);
   }
 
   close(_cx) { const id = props()?.overlay; if (id && shared(KEY_OPEN) === id) setShared(KEY_OPEN, null); }

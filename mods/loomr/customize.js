@@ -107,7 +107,7 @@ export class CustomPart {
         .when(!on, (el) => el.border(1).border_color(t.border)).child(svg(icon(must ? "lock" : on ? "check" : "plus")).size(ICON_SIZE)).child(label);
     };
     return [
-      D.small(h_flex().id("cus-locked").pt(SPACE.s1).pb(SPACE.s2).gap(SPACE.s2).items_center(), t).child(svg(icon("lock")).size(ICON_SIZE)).child(tr("Always shown. Order, names, icons and your own buttons are set in the file.")),
+      D.small(h_flex().id("cus-locked").pt(SPACE.s1).pb(SPACE.s2).gap(SPACE.s2).items_center(), t).child(svg(icon("lock")).size(ICON_SIZE)).child(div().flex_1().min_w(0).whitespace_normal().child(tr("Always shown. Order, names, icons and your own buttons are set in the file."))),
       ...PLACED.map((place) => {
         const shown = cfg.buttons[place], all = [...new Set([...PLACES[place].list, ...(SPARE[place] ?? []), ...shown])];
         return h_flex().id(`cus-at-${place}`).w_full().min_h(CONTROL.m + SPACE.s2).py(SPACE.s1).gap(SPACE.s4).items_center().border_b(1).border_color(t.border)
@@ -117,9 +117,10 @@ export class CustomPart {
   }
 }
 
+const WORDS_W = 176;
 export function settingLine(t, id, title, about, body) {
-  return h_flex().id(id).w_full().min_h(CONTROL.m + SPACE.s8).py(SPACE.s3).gap(SPACE.s6).items_center().border_b(1).border_color(t.border)
-    .child(v_flex().flex_1().min_w(0).child(div().text_size(TYPE.ui.size).line_height(TYPE.ui.line).font_medium().text_color(t.foreground).child(title))
+  return h_flex().id(id).w_full().min_h(CONTROL.m + SPACE.s8).py(SPACE.s3).gap(SPACE.s6).gap_y(SPACE.s2).flex_wrap().items_center().border_b(1).border_color(t.border)
+    .child(v_flex().flex_1().min_w(WORDS_W).child(div().text_size(TYPE.ui.size).line_height(TYPE.ui.line).font_medium().text_color(t.foreground).child(title))
       .children(String(about ?? "").split("\n").filter(Boolean).map((l) => D.small(div().whitespace_normal(), t).child(l))))
     .child(div().flex_none().child(body));
 }
