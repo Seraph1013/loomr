@@ -20,8 +20,8 @@ export const AGENT_HOOKS = {
   codex: { key: "hooks", matcher: "apply_patch|Bash" },
 };
 export const STOP_WINDOW_MS = 600_000;
-export const STOP_REASON = "You asked the human in chat, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<context>\" first, then stop.";
-export const ASK_QUESTION_REASON = "A lead does not ask the human through ask_question: the web and mobile Inbox cannot reliably answer an AGY terminal picker (flockbook-modfeed rejects multi-question and wrapped prompts). Make reversible decisions yourself and keep going. If the human must decide, put it in the Loomr Inbox: loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option \"<A>\" --option \"<B>\" --recommend \"<A>\" \"<context>\" (no thread fits: loomr post one first), then stop.";
+export const STOP_REASON = "You asked the human in chat, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --role lead --option <A> --option <B> --recommend <A> \"<context>\" first, then stop.";
+export const ASK_QUESTION_REASON = "A lead does not ask the human through ask_question: the web and mobile Inbox cannot reliably answer an AGY terminal picker (flockbook-modfeed rejects multi-question and wrapped prompts). Make reversible decisions yourself and keep going. If the human must decide, put it in the Loomr Inbox: loomr reply <T> --kind blocked --blocked-kind awaiting_approval --role lead --option \"<A>\" --option \"<B>\" --recommend \"<A>\" \"<context>\" (no thread fits: loomr post one first), then stop.";
 export const PIPELINE_REASON = "Pipeline still has ready/active goals (E > 0) with no irreversible barrier. Management by Exception: do not ask whether to continue \u2014 push the pipeline forward or record a real blocked exception.";
 export const LEAD_READ_SLICE_MAX = 80;
 export const LEAD_READ_REASON = "A lead's context is for decisions, not source code. Delegate source investigation to a lightweight read-only subagent (e.g. flash/haiku) and have it return only the conclusion. To check one spot yourself, read a slice of at most " + LEAD_READ_SLICE_MAX + " lines (Read with limit, read_file with StartLine and EndLine). Docs, logs and manifests such as package.json stay open in full.";
@@ -371,8 +371,9 @@ function stopping(text, feedFile, env, agent) {
 }
 
 export const EVIDENCE_WINDOW_MS = 86_400_000;
-export const evidenceReason = (threads) => "Worker evidence on " + threads.join(", ") + " is still unaddressed. Before you stop, verify it (in a checkout that holds the commit: loomr verify --thread <T> -- <acceptance command>), reply with the rework it needs, or put the decision in the Inbox: loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<context>\".";
-export const WAITING_REASON = "You are holding the work for a human, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --option <A> --option <B> --recommend <A> \"<context>\" on the thread it concerns (none fits: loomr post a thread for it first), then stop.";
+export const evidenceReason = (threads) => "Worker evidence on " + threads.join(", ") + " is still unaddressed. Before you stop, verify it (in a checkout that holds the commit: loomr verify --thread <T> -- <acceptance command>), reply with the rework it needs, or put the decision in the Inbox: loomr reply <T> --kind blocked --blocked-kind awaiting_approval --role lead --option <A> --option <B> --recommend <A> \"<context>\".";
+export const WAITING_REASON = "You are holding the work for a human, but nothing is in the Inbox. Make reversible decisions yourself and keep going. If the human must decide, run loomr reply <T> --kind blocked --blocked-kind awaiting_approval --role lead --option <A> --option <B> --recommend <A> \"<context>\" on the thread it concerns (none fits: loomr post a thread for it first), then stop.";
+export const questionReason = (threads) => "Open worker questions on " + threads.join(", ") + ": a worker's question waits on you. Before you stop, settle each one: answer it with loomr reply <T> --kind decision --role lead \"<answer>\", drop it with loomr withdraw <T> \"<reason>\", or, if the human must decide, pass it on: loomr reply <T> --kind blocked --blocked-kind awaiting_approval --role lead --option <A> --option <B> --recommend <A> \"<context>\". A decision does not close a worker's awaiting_approval question: withdraw it or pass it on.";
 const TRANSITIONS = new Set(["intent", "dispatch", "verify", "decision", "reply", "withdraw", "supersede", "reparent", "auto_hold", "auto_resume", "auto_pause", "auto_unpause"]);
 const ANSWERS = new Set(["reply", "decision", "dispatch"]);
 
@@ -387,6 +388,10 @@ export function owedEvidence(events, threads, repo, now) {
   }
   return [...owed.values()].filter((e) => !auto.has(e.thread) && now - Date.parse(e.ts) <= EVIDENCE_WINDOW_MS).map((e) => e.thread);
 }
+
+const byWorker = (t) => Boolean(t.blocked_kind) && t.blocked_role === "worker";
+const forHuman = (t) => Boolean(t.blocked_kind) && !byWorker(t);
+export const owedAnswers = (threads, repo) => threads.filter((t) => t.repo === repo && !t.retired && byWorker(t)).map((t) => t.thread);
 
 function transitioned(events, { repo, terminal }, now) {
   for (let i = events.length - 1; i >= 0; i--) {
@@ -411,9 +416,10 @@ export async function stopGate(text, feedFile, env, now, agent = null, { setting
   const { events, threads } = readFeed(feedFile);
   const lead = await leadOf(s, feedFile, env, new Set(threads.map((t) => t.repo)));
   const owed = lead.repo ? owedEvidence(events, threads, lead.repo, now) : [];
-  if (owed.length) return block("L1_STRUCTURE", evidenceReason(owed));
+  const asked = lead.repo ? owedAnswers(threads, lead.repo) : [];
+  if (owed.length || asked.length) return block("L1_STRUCTURE", [owed.length && evidenceReason(owed), asked.length && questionReason(asked)].filter(Boolean).join("\n"));
   const fresh = new Set(events.filter((e) => e.kind === "blocked" && now - Date.parse(e.ts) <= STOP_WINDOW_MS).map((e) => e.thread));
-  if (threads.some((t) => fresh.has(t.thread) && t.blocked_kind && !t.retired)) return allow("INBOX_PRESENT");
+  if (threads.some((t) => fresh.has(t.thread) && forHuman(t) && !t.retired)) return allow("INBOX_PRESENT");
   const goesOn = asksToContinue(said);
   if (goesOn || asksHuman(said)) {
     const repo = goesOn ? lead.repo : null, pseudo = await pseudoPromptVerdict(said, feedFile, repo);
@@ -422,7 +428,7 @@ export async function stopGate(text, feedFile, env, now, agent = null, { setting
     if (reason) return block("KEYWORD", reason);
   }
   if (!lead.repo) return allow("NO_REPO");
-  if (threads.some((t) => t.repo === lead.repo && !t.retired && t.blocked_kind)) return allow("INBOX_PRESENT");
+  if (threads.some((t) => t.repo === lead.repo && !t.retired && forHuman(t))) return allow("INBOX_PRESENT");
   if (!said.trim() || !transitioned(events, lead, now)) return allow("PURE_CHAT");
   const key = lead.repo + "@" + bare(lead.terminal || s.ids.find(Boolean) || ""), cursor = events.at(-1)?.id ?? "";
   if (breakerAt(feedFile, key) === cursor) return allow("CIRCUIT_BREAKER");
