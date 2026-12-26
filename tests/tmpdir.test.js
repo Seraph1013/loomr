@@ -35,7 +35,7 @@ test("sealed", async () => {
   expect(["FEED_THREAD", "FEED_TERMINAL", "HC_TERMINAL_ID", "REX_BLOCK", "LOOMR_OUTBOX"].filter((k) => k in process.env)).toEqual([]);
   expect([inside(process.env.FEED_FILE), inside(DEFAULT_FILE)]).toEqual([true, true]);
   for (const name of ["hc", "rex"]) expect(Bun.spawnSync([name, "ls"], { stderr: "pipe" }).stderr.toString()).toContain("a test run has no terminals");
-  expect((await makeRuntime("hc").liveStatus()).size).toBe(0);
+  await expect(makeRuntime("hc").liveStatus()).rejects.toThrow(/hc did not answer/);
   const child = Bun.spawnSync([process.execPath, "-e", "console.log(process.env.FEED_THREAD ?? 'none')"], { stdout: "pipe" });
   expect(child.stdout.toString().trim()).toBe("none");
 });`;
