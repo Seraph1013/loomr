@@ -24,6 +24,7 @@ import { fake, reset } from "./loomr/stub/herdr.mjs";
 import { byId, textOf } from "./loomr/stub/ui.mjs";
 import { fakeCx } from "./loomr/fake-cx.mjs";
 import { run } from "../cli/main.js";
+import { withIdleHc } from "./hc-stub.js";
 
 const snap = (thread, status, extra = {}) => ({ thread, status, repo: "r", title: thread + " title", updated: "2026-12-07T00:00:00Z", events: 1, terminal: null, needs: [], needs_open: [], verified: String(status).startsWith("VERIFIED"), ...extra });
 const ev = (id, role, kind, extra = {}) => ({ id, ts: "2026-12-07T00:00:00Z", role, kind, terminal: null, body: id + " body", evidence: null, assignee: null, ...extra });
@@ -173,7 +174,7 @@ test("badge click focuses the pane showing the terminal, else the agent, else pe
 
 test("against the real feed CLI, the panel's reply unblocks a thread with no terminal", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-"));
-  const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
+  const env = { ...withIdleHc(process.env), FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
   const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });
@@ -245,7 +246,7 @@ test("a blocked card's options are its answers, the recommended one marked; a cl
 
 test("against the real feed CLI, a recommended option answers a blocked thread and clears it from 待决", async () => {
   const dir = await mkdtemp(join(tmpdir(), "spec01-panel-opt-"));
-  const env = { ...process.env, FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
+  const env = { ...withIdleHc(process.env), FEED_FILE: join(dir, "feed.db"), FEED_LIVE: "", FEED_AUTHOR: "test" };
   const cli = fileURLToPath(new URL("../cli/main.js", import.meta.url));
   const feed = async (args) => {
     const proc = Bun.spawn(["bun", cli, ...args], { env, stdout: "pipe", stderr: "pipe" });

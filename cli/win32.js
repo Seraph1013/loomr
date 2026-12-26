@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 
-const KILL_ON_CLOSE = 0x2000, DIE_ON_EXCEPTION = 0x400, EXTENDED_LIMITS = 9, UI_LIMITS = 4, PROCESS_IDS = 3, QUERY = 0x1000, TERMINATE = 0x1, SYNC = 0x100000;
+const KILL_ON_CLOSE = 0x2000, DIE_ON_EXCEPTION = 0x400, EXTENDED_LIMITS = 9, UI_LIMITS = 4, PROCESS_IDS = 3, QUERY = 0x1000, TERMINATE = 0x1, SET_QUOTA = 0x100, SYNC = 0x100000;
 let libs = null, job = null;
 
 function api() {
@@ -73,6 +73,15 @@ export function makeJob({ name = null, flags = KILL_ON_CLOSE | DIE_ON_EXCEPTION,
     kill: (code = 1) => k.TerminateJobObject(handle, code),
     close: () => k.CloseHandle(handle),
   };
+}
+export function jobAround(pid) {
+  let made = null;
+  try {
+    made = makeJob({ flags: 0 });
+    if (opened(pid, TERMINATE | SET_QUOTA, (h) => made.add(h))) return made;
+  } catch {}
+  made?.close();
+  return null;
 }
 export function holdTree() {
   const { k } = api();

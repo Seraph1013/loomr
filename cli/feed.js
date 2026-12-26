@@ -1,7 +1,7 @@
 import { samePath } from "../core/path.js";
 import { statSync, existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
+import { makeRuntime, NoAnswer, noAnswer, runtimeOf, spawnExec } from "./runtime.js";
 import { armWatchdog, serveAlive } from "./notify-queue.js";
 import { isOrchestrator } from "./registry.js";
 import { quoted } from "../core/herd.js";
@@ -9,11 +9,11 @@ import { clip, oneLine, isLive, viewedThreads } from "../core/view.js";
 import { formatRatchet, ratchetNotice, REWORK_LIMIT, RETHINK_MIN } from "../core/ratchet.js";
 import { fail, usage, setpointProblem, observeWindowProblem, KINDS, LEAD_ROLE, shownRole, AUTO_TIERS, DEFAULT_FILE, Exit, newEventId, look, readFeed, readThread, readThreads, sha256, preview, fullBody, bodyOrPreview, parseDuration, pruneCandidates, sortThreads, FILTERS, selectThreads, relTime, fmtElapsed } from "./ledger.js";
 import { withLock } from "./db.js";
-import { RETIRE_KINDS, shortHead, sameHead, expansions, threadStatus, withStatus } from "../core/ledger.js";
+import { RETIRE_KINDS, shortHead, sameHead, expansions, threadStatus } from "../core/ledger.js";
 import { BREAKER, confirmed } from "../core/reconciler.js";
 import { CONTRACT_PATH, matchesCritical, setpointTrigger } from "../core/contract.js";
 import { decisionOf } from "./config.js";
-import { foreignLead, callerOf, appendAs, liveTerminals, liveThreads, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, tellLead, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
+import { foreignLead, callerOf, appendAs, liveTerminals, liveThreads, showStatus, unknownNote, executeBrief, executeReply, headOf, pickRole, reworkGate, announceUnlocked, executeObserve, executeVerify, tellLead, VERIFY_FAILS, VERIFY_LIMIT_MS } from "./commands.js";
 import { homeOf } from "./db.js";
 import { fitWords, takeWords, wordsField, wordsFor, wordsLine } from "./words.js";
 import { addLimit, deskLimits, dropLimit, formatLimits, leadScope, limitsFor, limitsText, onlyPerson, proposeLimit, repoAt, settledLimit, untilOf } from "./limits.js";
@@ -32,14 +32,14 @@ export function workerClockLine(t, now = Date.now(), prevUpdated = t?.updated) {
 const verifyTag = ({ thread, verify: v }) => (v && (!v.thread || v.thread === thread) ? `v:${shortHead(v.head)}${v.exit === 0 ? "✓" : "✗"}` : null);
 const needsTag = (t) => t.needs.length && "needs:" + t.needs.map((k) => k + (k in t.needs_retired ? "⊘" + (t.needs_retired[k] ? "→" + t.needs_retired[k] : "") : t.needs_open.includes(k) ? "✗" : "✓")).join(",");
 export const formatLsLine = (t, now = Date.now()) => [
-  t.thread, t.status, t.unconfined && isLive(t) && "UNCONFINED", t.repo, t.parent_thread && "^" + t.parent_thread, needsTag(t),
-  t.terminal && FILTERS.open(t) && !isLive(t) && "@" + t.terminal,
+  t.thread, t.status, t.unconfined && (isLive(t) || t.status.startsWith("UNKNOWN")) && "UNCONFINED", t.repo, t.parent_thread && "^" + t.parent_thread, needsTag(t),
+  t.terminal && FILTERS.open(t) && !t.status.endsWith(":" + t.terminal) && "@" + t.terminal,
   verifyTag(t), relTime(t.updated, now), clip(t.title ?? "(no intent)", 40), t.blocked_kind && "⟂ " + clip(t.blocked_reason, 36),
 ].filter(Boolean).join(" ");
-export function formatLs(shown, now = Date.now(), hidden = 0, clipped = 0) {
+export function formatLs(shown, now = Date.now(), hidden = 0, clipped = 0, dark = null) {
   const c = (p) => shown.filter((t) => t.status.startsWith(p)).length;
   return [
-    `${shown.length} threads · blocked ${c("BLOCKED")} · live ${c("LIVE")} · open ${shown.filter(FILTERS.open).length}${hidden ? ` · ${hidden} retired hidden, --all shows them` : ""}`,
+    `${shown.length} threads · blocked ${c("BLOCKED")} · live ${c("LIVE")} · open ${shown.filter(FILTERS.open).length}${dark ? " · " + dark : ""}${hidden ? ` · ${hidden} retired hidden, --all shows them` : ""}`,
     ...shown.map((t) => formatLsLine(t, now)),
     ...(clipped ? [`⋯ ${clipped} more threads hidden · loomr ls --limit 0`] : []),
   ].join("\n") + "\n";
@@ -59,11 +59,12 @@ function threadView(feed, id, since, kind = null) {
   return { thread, events: kind ? sliced.filter((e) => e.kind === kind) : sliced, cursor: own.at(-1).id, ...(words ? { words } : {}) };
 }
 const KEEP_KINDS = new Set(["intent", "dispatch", "decision", "evidence", "blocked", "verify", "observe_ok", "observe_drift"]);
-export function formatShow({ thread: t, events, cursor, words = 0 }, { since = null, now = Date.now(), full = false, kind = null, workerThread = null } = {}) {
+export function formatShow({ thread: t, events, cursor, words = 0 }, { since = null, now = Date.now(), full = false, kind = null, workerThread = null, dark = null } = {}) {
   const lines = [
     [t.thread, t.status, t.repo, t.parent_thread && "^" + t.parent_thread, needsTag(t), t.children.length && "children:" + t.children.join(","), verifyTag(t), relTime(t.updated, now)].filter(Boolean).join(" "),
     "# " + (t.title ?? "(no intent)"),
   ];
+  if (dark) lines.push(dark);
   if (t.owns?.length) lines.push("OWNS: " + t.owns.join(", "));
   if (words) lines.push("User's own words: loomr words " + t.thread + " (they win over the Lead's text)");
   if (t.setpoint) lines.push("Setpoint: " + oneLine(t.setpoint) + (t.observe_window_s ? " · window " + t.observe_window_s + "s" : "") + (t.observed_ok_head ? " · ok @" + shortHead(t.observed_ok_head) : "") + (t.observe_drift_heads.length ? " · drift @" + t.observe_drift_heads.join(", @") : ""));
@@ -337,7 +338,11 @@ export async function run(argv, deps = {}) {
   const claim = (id, k, act) => withLock(file, "claim:" + (id || usage(command + " needs <thread>")), async () => {
     const { prior, t } = look(file, (feed) => { const prior = k === null ? null : feed.keyed(k); return { prior, t: prior ? null : openIn(feed, id) }; });
     if (prior) return written(prior, true);
-    if (t.terminal && !v.force && await makeRuntime(t.runtime, { env, exec }).isLive(t.terminal)) throw new Exit(1, `busy: ${t.thread} is held by live ${t.runtime} terminal ${t.terminal} (worker ${t.worker}); --force takes it over`);
+    if (t.terminal && !v.force) {
+      const { ok, live, why } = await makeRuntime(t.runtime, { env, exec }).status();
+      if (!ok) throw new Exit(1, `busy: ${t.runtime} terminal ${t.terminal} (worker ${t.worker}) may still hold ${t.thread}: ${noAnswer(t.runtime, why)}; --force takes it over`);
+      if (live.has(t.terminal)) throw new Exit(1, `busy: ${t.thread} is held by live ${t.runtime} terminal ${t.terminal} (worker ${t.worker}); --force takes it over`);
+    }
     const foreign = v.force ? null : await foreignLead(file, { caller: terminal, t, env, exec });
     if (foreign) throw new Exit(1, foreign);
     const allowed = (feed) => {
@@ -443,7 +448,8 @@ export async function run(argv, deps = {}) {
   };
   const reclaim = async (targets, opts = {}) => {
     const { retireOne, retireLine } = await import("./retire.js"), results = [];
-    for (const t of targets) results.push(await retireOne(t, { exec, env, ...opts, record: (x, body) => write(() => ({ kind: "progress", role: "system", thread: x.thread, repo: x.repo, body }), null) }));
+    const silent = new Map();
+    for (const t of targets) results.push(await retireOne(t, { exec, env, ...opts, silent, record: (x, body) => write(() => ({ kind: "progress", role: "system", thread: x.thread, repo: x.repo, body }), null) }));
     return { results, retireLine, text: results.filter((r) => r.action !== "skip" && r.action !== "nothing").map(retireLine).join("\n") };
   };
   const reclaimRetired = async (ids) => {
@@ -505,9 +511,10 @@ export async function run(argv, deps = {}) {
     const limit = v.limit === undefined ? 5 : /^[1-9]\d*$/.test(v.limit) ? Number(v.limit) : usage("--limit must be a positive integer");
     const { hits, total } = look(file, (feed) => feed.search(query, { repo: v.repo ?? null, all: Boolean(v.all), limit }));
     const snaps = hits.map((h) => h.thread);
-    if (snaps.length) withStatus(snaps, await liveTerminals(snaps, env, exec));
+    const seen = await liveTerminals(snaps, env, exec), note = unknownNote(seen.unknown);
+    showStatus(snaps, seen);
     const ranked = hits.map((h) => ({ ...h.thread, score: h.score, event_id: h.event_id, snippet: h.snippet }));
-    return emit(ranked, ranked.length ? ranked.map((t) => formatSearchHit(t, now)).join("\n") + "\n" : `no hits for "${query}" in ${total} threads (--all includes retired)\n`);
+    return emit(ranked, ranked.length ? [...ranked.map((t) => formatSearchHit(t, now)), ...(note ? [note] : [])].join("\n") + "\n" : `no hits for "${query}" in ${total} threads (--all includes retired)\n`);
   }
   const lsFilter = () => (v.all ? "all" : v.ready ? "ready" : v.stale ? "stale" : v.filter ?? "current");
   if (command === "ls") {
@@ -515,12 +522,12 @@ export async function run(argv, deps = {}) {
     if (!FILTERS[filter]) usage("filter must be one of " + Object.keys(FILTERS).join("|"));
     const limit = v.limit === undefined ? (v.json ? 0 : LS_DEFAULT_LIMIT) : /^\d+$/.test(v.limit) ? Number(v.limit) : usage("--limit must be a non-negative integer");
     const candidates = look(file, (feed) => feed.lsLiveCandidates(repo));
-    const liveMap = await liveTerminals(candidates, env, exec);
-    const liveIds = [...(liveMap instanceof Map ? liveMap.keys() : liveMap)];
-    const { rows: shown, total, retiredHidden } = look(file, (feed) => feed.ls({ filter, repo, liveIds, limit }));
-    withStatus(shown, liveMap);
+    const seen = await liveTerminals(candidates, env, exec);
+    const maybe = filter === "live" || filter === "stale" ? candidates.filter((t) => seen.unknown.has(t.runtime)).map((t) => t.terminal) : [];
+    const { rows: shown, total, retiredHidden } = look(file, (feed) => feed.ls({ filter, repo, liveIds: [...new Set([...seen.live.keys(), ...maybe])], limit }));
+    showStatus(shown, seen);
     const clipped = Math.max(0, total - shown.length);
-    return emit(shown, formatLs(shown, now, retiredHidden, clipped));
+    return emit(shown, formatLs(shown, now, retiredHidden, clipped, unknownNote(seen.unknown)));
   }
   if (command === "deliver") {
     if (process.platform !== "win32" || !v.watch) usage("deliver --watch runs under the Herdr window on Windows; loomr serve does the same elsewhere");
@@ -529,19 +536,20 @@ export async function run(argv, deps = {}) {
   }
   if (command === "view") {
     if (positionals.length) usage("view takes no positional arguments: --threads <a,b> names threads");
-    const { seq, threads: snapshots } = await liveThreads({ file, env, exec }), threads = selectThreads(snapshots, { filter: lsFilter(), repo: v.repo ?? null });
+    const { seq, threads: snapshots, unknown } = await liveThreads({ file, env, exec }), note = unknownNote(unknown), threads = selectThreads(snapshots, { filter: lsFilter(), repo: v.repo ?? null });
     const named = (v.threads ?? "").split(",").map((t) => t.trim()).filter(Boolean), own = look(file, (feed) => new Map(viewedThreads(threads, named).map((t) => [t.thread, feed.timeline(t.thread, 0, seq)])));
     const desk = v.desk ? await (await import("./desk.js")).deskView({ file, env, exec, threads: snapshots }) : {};
-    return emit({ threads, events: Object.fromEntries(own), ...look(file, (feed) => deskLimits(feed, snapshots, now)), ...desk }, formatLs(threads, now, 0) + `events of ${own.size} threads: --json prints them\n`);
+    return emit({ threads, events: Object.fromEntries(own), ...(note ? { unknown: note } : {}), ...look(file, (feed) => deskLimits(feed, snapshots, now)), ...desk }, formatLs(threads, now, 0, 0, note) + `events of ${own.size} threads: --json prints them\n`);
   }
   if (command === "show") {
     const id = positionals[0] || usage("show needs <thread>");
     const kind = v.kind ?? null;
     if (kind !== null && !KINDS.includes(kind)) usage("--kind must be one of " + KINDS.join("|"));
     const view = look(file, (feed) => threadView(feed, id, v.since ?? null, kind));
-    withStatus([view.thread], await liveTerminals([view.thread], env, exec));
+    const seen = await liveTerminals([view.thread], env, exec);
+    showStatus([view.thread], seen);
     if (v.full) view.events = view.events.map((e) => (e.body_ref ? { ...e, body: fullBody(file, e) } : e));
-    return emit(view, formatShow(view, { since: v.since ?? null, now, full: Boolean(v.full), kind, workerThread: env.FEED_THREAD ?? null }));
+    return emit(view, formatShow(view, { since: v.since ?? null, now, full: Boolean(v.full), kind, workerThread: env.FEED_THREAD ?? null, dark: unknownNote(seen.unknown) }));
   }
   if (command === "brief") {
     const after = v.after === undefined ? null : /^\d+$/.test(v.after) ? Number(v.after) : usage("--after must be a non-negative integer");
@@ -562,7 +570,7 @@ export async function run(argv, deps = {}) {
     }
     if (v.check) {
       const [{ leadCheck }, { resolve }] = await Promise.all([import("./lead-check.js"), import("node:path")]);
-      const isLive = async (list) => { const up = await liveTerminals(list.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec); return up instanceof Map ? up.keys() : up; };
+      const isLive = async (list) => { const up = await liveTerminals(list.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec); if (up.unknown.size) throw new NoAnswer(unknownNote(up.unknown)); return up.live.keys(); };
       const r = await leadCheck({ flags: v, cwd: resolve(v.dir ?? process.cwd()), env, file, isLive, guardCheck: process.platform === "win32" && !v.unguarded ? (await import("./guard-check.js")).leadGuardProblem : null });
       return emit(r, (r.ok ? "ready" : "not ready") + r.problems.map((p) => "\n  " + JSON.stringify(p)).join("") + "\n");
     }
@@ -584,9 +592,9 @@ export async function run(argv, deps = {}) {
     if (unlisted) throw new Exit(1, "lead refused, nothing started: " + unlisted + ". See loomr lead models");
     const others = v.force ? [] : otherOrchs(file, { repo, env });
     if (others.length) {
-      const up = await liveTerminals(others.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec);
-      const ids = new Set(up instanceof Map ? up.keys() : up), live = others.filter((o) => ids.has(o.terminal));
+      const up = await liveTerminals(others.map((o) => ({ terminal: o.terminal, runtime: runtimeOf(o.terminal) })), env, exec), live = others.filter((o) => up.live.has(o.terminal));
       if (live.length) throw new Exit(1, refusal(repo, live));
+      if (up.unknown.size) throw new Exit(1, `${repo} may already have a live lead (${others.map((o) => o.terminal).join(", ")}), ${unknownNote(up.unknown)}; pass --force to start another`);
     }
     return { code: (await startOrch(plan, { file, env, now, spawn: deps.spawnTty, check: deps.guardCheck ?? (process.platform === "win32" && !deps.spawnTty && !v.unguarded ? (await import("./guard-check.js")).leadGuardProblem : null) })) ?? 0, out: "" };
   }
@@ -776,9 +784,10 @@ export async function run(argv, deps = {}) {
   }
   if (command === "prune") {
     const dur = v["older-than"] ?? "48h", olderThan = parseDuration(dur) ?? usage("--older-than must be <N>m|<N>h|<N>d, e.g. 48h");
-    const stale = pruneCandidates(await live(), { repo: v.repo ?? null, olderThan, now });
-    if (!stale.length) return { code: 0, out: `nothing to prune: no OPEN/STALE thread idle > ${dur}\n` };
-    const rows = stale.map((t) => formatLsLine(t, now)).join("\n") + "\n";
+    const { threads: snapshots, unknown } = await liveThreads({ file, env, exec }), stale = pruneCandidates(snapshots, { repo: v.repo ?? null, olderThan, now });
+    const note = unknown.size ? unknownNote(unknown) + ": their threads are kept\n" : "";
+    if (!stale.length) return { code: 0, out: `nothing to prune: no OPEN/STALE thread idle > ${dur}\n${note}` };
+    const rows = stale.map((t) => formatLsLine(t, now)).join("\n") + "\n" + note;
     if (v["dry-run"]) return { code: 0, out: `would prune ${stale.length} threads idle > ${dur} (dry run, nothing written)\n${rows}` };
     let out = `pruned ${stale.length} threads idle > ${dur}\n${rows}`;
     for (const t of stale) out += write(() => ({ kind: "withdraw", role: LEAD_ROLE, thread: t.thread, repo: t.repo, body: `pruned: stale thread > ${dur}` }), "prune:" + t.thread).out;

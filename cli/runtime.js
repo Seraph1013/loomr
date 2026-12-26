@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import { firstLine } from "../core/view.js";
+import { basename, delimiter, dirname, join } from "node:path";
+import { clip, firstLine } from "../core/view.js";
 import { terminalRuntime } from "../core/ledger.js";
+import { jobAround } from "./win32.js";
 
 export const REX_APP = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
 
@@ -10,6 +11,7 @@ export const RUNTIMES = {
   hc: {
     bin: () => "hc",
     ls: ["ls", "--json"],
+    rows: "terminals",
     live: (l) => (l.terminals ?? []).filter((t) => t.state === "live").flatMap((t) => [t.address, t.name].filter(Boolean).map((id) => [id, t.status ?? null])),
     send: (id, text) => [["send", id, text]],
     codes: { 9: "blocked" },
@@ -20,6 +22,7 @@ export const RUNTIMES = {
   rex: {
     bin: (env) => env.REX_BIN || Bun.which("rex") || REX_APP,
     ls: ["block", "ls", "--json"],
+    rows: "blocks",
     live: (l) => (l.blocks ?? []).map((b) => [b.block_id, null]),
     send: (id, text) => [["send", "-b", id, text], ["send-key", "-b", id, "enter"]],
     codes: {},
@@ -59,12 +62,37 @@ function gitTools(name) {
   for (let at = Bun.which("git"); at && dirname(at) !== at; at = dirname(at)) if (existsSync(join(at, "usr", "bin", name + ".exe"))) return join(at, "usr", "bin");
   return null;
 }
-export async function spawnExec(cmd) {
+const ANSWER_MS = 15_000, SLOWER_MS = { run: 30_000, kill: 30_000, send: 75_000 };
+export function answerLimit(argv) {
+  const program = basename(String(argv[0])).replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
+  if (program !== "hc" && program !== "rex" && argv[0] !== process.env.REX_BIN) return null;
+  const own = argv[1] === "interrupt" ? Number(argv[argv.indexOf("--timeout") + 1]) : 0;
+  return (SLOWER_MS[argv[1]] ?? ANSWER_MS) + (own > 0 ? own * 1000 : 0);
+}
+
+export async function spawnExec(cmd, { limitMs = answerLimit(cmd) } = {}) {
   const tools = gitTools(cmd[0]), [argv, more] = tools ? [[join(tools, cmd[0] + ".exe"), ...cmd.slice(1)], { env: { ...process.env, PATH: tools + delimiter + (process.env.PATH ?? "") } }] : [cmd, {}];
   const proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", ...more });
-  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  return { code, stdout, stderr };
+  const out = new Response(proc.stdout).text(), err = new Response(proc.stderr).text();
+  const done = Promise.all([out, err, proc.exited]).then(([stdout, stderr, code]) => ({ code, stdout, stderr }));
+  if (!limitMs) return done;
+  const job = process.platform === "win32" ? jobAround(proc.pid) : null;
+  let timer = null;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      job?.kill();
+      proc.kill("SIGKILL");
+      proc.unref();
+      done.catch(() => {});
+      resolve({ code: 124, stdout: "", stderr: basename(cmd[0]) + " " + (cmd[1] ?? "") + " timed out after " + limitMs / 1000 + "s" });
+    }, limitMs);
+  });
+  try { return await Promise.race([done, late]); }
+  finally { clearTimeout(timer); job?.close(); }
 }
+
+export class NoAnswer extends Error {}
+export const noAnswer = (name, why) => name + " did not answer: " + why;
 
 const LINE_MOST = 32_000;
 export const lineLength = (argv) => argv.reduce((n, a) => n + 3 + a.length + [...a.matchAll(/(\\*)(?:"|$)/g)].reduce((x, m) => x + m[1].length + (m[0].endsWith('"') ? 1 : 0), 0), 0);
@@ -101,10 +129,19 @@ export function makeRuntime(name, { env = process.env, exec = spawnExec } = {}) 
   };
   const runtime = {
     name,
+    async query() {
+      const r = await call(spec.ls), list = r.code === 0 ? jsonOf(r.stdout)?.[spec.rows] : null;
+      if (Array.isArray(list) && list.every((x) => x && typeof x === "object")) return { ok: true, list, why: null };
+      return { ok: false, list: [], why: clip(r.code === 0 ? spec.ls.join(" ") + " printed no list of " + spec.rows : errNote(r), 160) };
+    },
+    async status() {
+      const { ok, list, why } = await runtime.query();
+      return { ok, live: new Map(spec.live({ [spec.rows]: list })), why };
+    },
     async liveStatus() {
-      const r = await call(spec.ls);
-      if (r.code !== 0) return new Map();
-      try { return new Map(spec.live(JSON.parse(r.stdout))); } catch { return new Map(); }
+      const { ok, live, why } = await runtime.status();
+      if (!ok) throw new NoAnswer(noAnswer(name, why));
+      return live;
     },
     async liveTerminals() { return [...(await runtime.liveStatus()).keys()]; },
     async isLive(id) { return (await runtime.liveTerminals()).includes(id); },

@@ -1,6 +1,5 @@
 import { readEvents, readThreads, relTime } from "./ledger.js";
-import { withStatus } from "../core/ledger.js";
-import { liveTerminals, tickObserveLaunch, tickObserveTimeouts } from "./commands.js";
+import { liveTerminals, showStatus, tickObserveLaunch, tickObserveTimeouts } from "./commands.js";
 import { readBots } from "./config.js";
 import { webhookTick, WEBHOOK_TICK_MS } from "./bot.js";
 import { makeRuntime, spawnExec } from "./runtime.js";
@@ -29,7 +28,7 @@ export function idleThreads(snapshots, { now = Date.now(), minIdleMs = DAY_MS } 
       const c = byId.get(stack.pop());
       if (!c || c.retired || seen.has(c.thread)) continue;
       seen.add(c.thread);
-      busy = /^(LIVE|BLOCKED)/.test(c.status);
+      busy = /^(LIVE|BLOCKED|UNKNOWN)/.test(c.status);
       if ((c.updated ?? "") > last) last = c.updated;
       stack.push(...c.children);
     }
@@ -41,7 +40,7 @@ export function idleThreads(snapshots, { now = Date.now(), minIdleMs = DAY_MS } 
 export async function nudgeIdle({ file, env = process.env, exec = spawnExec, chat = null, now = Date.now(), minIdleMs = DAY_MS, nudgedMap = new Map() } = {}) {
   try {
     const snaps = readThreads(file);
-    withStatus(snaps, await liveTerminals(snaps, env, exec));
+    showStatus(snaps, await liveTerminals(snaps, env, exec));
     const due = idleThreads(snaps, { now, minIdleMs }).filter((t) => !(now - (nudgedMap.get(t.thread) ?? -Infinity) < DAY_MS));
     if (!due.length) return 0;
     let agents = null;

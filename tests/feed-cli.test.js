@@ -181,7 +181,7 @@ test("ls asks only the runtimes that own a dispatched terminal and shows LIVE fr
   expect(quiet.calls).toEqual([]);
 });
 
-test("hc and rex adapters parse live terminals, send text, and fail soft when the runtime is missing", async () => {
+test("hc and rex adapters parse live terminals, send text, and a missing runtime is unknown, not empty", async () => {
   const rt = fakeRuntimes({ hc: ["t1"], rex: ["block:1"] });
   const hc = makeRuntime("hc", { env: {}, exec: rt.exec });
   const rex = makeRuntime("rex", { env: { REX_BIN: "/x/rex" }, exec: rt.exec });
@@ -193,7 +193,7 @@ test("hc and rex adapters parse live terminals, send text, and fail soft when th
   expect(rt.calls.slice(-3)).toEqual([["hc", "send", "t1", "hi"], ["/x/rex", "send", "-b", "block:1", "hi"], ["/x/rex", "send-key", "-b", "block:1", "enter"]]);
 
   const missing = makeRuntime("hc", { env: {}, exec: async () => { throw new Error("ENOENT: hc"); } });
-  expect(await missing.liveTerminals()).toEqual([]);
+  await expect(missing.liveTerminals()).rejects.toThrow("hc did not answer: ENOENT: hc");
   expect(await missing.send("t1", "x")).toEqual({ ok: false, note: "ENOENT: hc" });
   const refused = makeRuntime("hc", { env: {}, exec: async () => ({ code: 11, stdout: "", stderr: "error: t1 has finished\nmore" }) });
   expect(await refused.send("t1", "x")).toEqual({ ok: false, note: "error: t1 has finished" });

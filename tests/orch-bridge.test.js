@@ -81,7 +81,7 @@ test("listLiveOrchestrators: guarded first, then working; drops child workers, s
   expect((await listLiveOrchestrators({ file, exec, env: {}, repo: "beta" })).map((o) => [o.terminal, o.agent])).toEqual([["t14", "pi"]]);
   const unguarded = join(mkdtempSync(join(tmpdir(), "orch-bridge-")), "loomr.db");
   expect((await listLiveOrchestrators({ file: unguarded, exec, env: {}, repo: "alpha" })).map((o) => o.terminal)).toEqual(["t11", "t10"]);
-  expect(await listLiveOrchestrators({ file: unguarded, env: {}, exec: async () => { throw new Error("no hc"); } })).toEqual([]);
+  await expect(listLiveOrchestrators({ file: unguarded, env: {}, exec: async () => { throw new Error("no hc"); } })).rejects.toThrow("hc did not answer: no hc");
 });
 
 test("parseModfeed + foldOrch: keeps user/assistant/footer, folds <loomr>/<hc> notes and tool chips into quiet chips", () => {
