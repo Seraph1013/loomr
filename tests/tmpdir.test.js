@@ -28,6 +28,25 @@ test("bun test loads the TMPDIR scope before anything else", () => {
   expect(readFileSync(join(ROOT, "bunfig.toml"), "utf8")).toMatch(/preload = \["\.\/tests\/tmpdir\.js"/);
 });
 
+const SEALED = `import { expect, test } from "bun:test"; import { join } from "node:path";
+test("sealed", async () => {
+  const { DEFAULT_FILE } = await import(join(process.env.CLI, "db.js")), { makeRuntime } = await import(join(process.env.CLI, "runtime.js"));
+  const scope = process.env.TMPDIR.replaceAll("\\\\", "/"), inside = (p) => p.replaceAll("\\\\", "/").startsWith(scope);
+  expect(["FEED_THREAD", "FEED_TERMINAL", "HC_TERMINAL_ID", "REX_BLOCK", "LOOMR_OUTBOX"].filter((k) => k in process.env)).toEqual([]);
+  expect([inside(process.env.FEED_FILE), inside(DEFAULT_FILE)]).toEqual([true, true]);
+  for (const name of ["hc", "rex"]) expect(Bun.spawnSync([name, "ls"], { stderr: "pipe" }).stderr.toString()).toContain("a test run has no terminals");
+  expect((await makeRuntime("hc").liveStatus()).size).toBe(0);
+  const child = Bun.spawnSync([process.execPath, "-e", "console.log(process.env.FEED_THREAD ?? 'none')"], { stdout: "pipe" });
+  expect(child.stdout.toString().trim()).toBe("none");
+});`;
+
+test("a run inside a Loomr worker sees none of its ledger, terminal or outbox, and no real hc or rex", () => {
+  const f = fixture(["sealed"], SEALED), leak = join(f.dir, "leak");
+  const r = f.run([], { CLI: join(ROOT, "cli"), FEED_FILE: join(leak, "loomr.db"), FEED_THREAD: "T1", FEED_TERMINAL: "t1", HC_TERMINAL_ID: "t1", REX_BLOCK: "b1", LOOMR_OUTBOX: leak });
+  expect([r.exitCode, r.stderr.toString()]).toEqual([0, expect.stringContaining(" 0 fail")]);
+  f.done();
+});
+
 for (const [how, args] of [["one file", null], ["several files in one process", []], ["--parallel, a fresh scope per file", ["--parallel=2"]]])
   test(`what a run leaves in its TMPDIR is gone when it ends: ${how}`, () => {
     const f = fixture(args ? ["uninstall", "lead", "self"] : ["uninstall"]), r = f.run(args ?? []);
