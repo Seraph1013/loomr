@@ -1,6 +1,8 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { atomicReplace } from "./modfeed/win.js";
 import { basename, dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { clip } from "../core/view.js";
 import { winboxUsable } from "./winbox.js";
 import { CD_EVAL, CD_EXEC } from "../core/contract.js";
 
@@ -204,9 +206,7 @@ function readDraft(path) {
   if (!st.isFile()) return { why: "not a regular file" };
   if (st.nlink !== 1) return { why: "hard link" };
   if (st.size > DRAFT_BYTES) return { why: "over " + DRAFT_BYTES + " bytes" };
-  let fd;
-  try { fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); }
-  catch (e) { return { why: "cannot open (" + e.code + ")" }; }
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const f = fstatSync(fd);
     if (!f.isFile() || f.ino !== st.ino || f.size > DRAFT_BYTES) return { why: "changed while read" };
@@ -225,13 +225,22 @@ function eventOf(text, meta, key) {
     idempotency_key: "outbox:" + meta.thread + ":" + meta.attempt + ":" + (isText(d.idempotency_key) ? d.idempotency_key : key) } };
 }
 
-export async function drainOutbox(root, { append }) {
-  const out = { drained: [], refused: [] }, why = (e) => String(e?.code ?? e?.message ?? e);
+const noteOf = (meta, key, body) => ({ kind: "progress", role: "system", author: "loomr", thread: meta.thread, repo: meta.repo, attempt: meta.attempt, body, idempotency_key: [key, meta.thread, meta.attempt].join(":") });
+
+export async function drainOutbox(root, { check, append }) {
+  const out = { drained: [], refused: [], failed: [] }, why = (e) => String(e?.code ?? e?.message ?? e);
   const unlock = (p) => { if (!lstatSync(p).isDirectory()) return; chmodSync(p, 0o700); for (const f of readdirSync(p)) unlock(join(p, f)); };
   const remove = (file) => {
     try { rmSync(file, { recursive: true, force: true }); } catch {
-      try { unlock(file); rmSync(file, { recursive: true, force: true }); } catch (e) { out.refused.push({ file, why: "cannot remove (" + why(e) + ")" }); }
+      try { unlock(file); rmSync(file, { recursive: true, force: true }); } catch (e) { out.failed.push({ file, why: "cannot remove (" + why(e) + ")" }); }
     }
+  };
+  const read = (file, name, meta) => {
+    const got = readDraft(file);
+    if (got.why) return got;
+    const ev = eventOf(got.text, meta, name);
+    if (ev.fields) try { check(ev.fields); } catch (e) { return { why: String(e?.message ?? e), keep: got.text }; }
+    return ev.why ? { why: ev.why, keep: got.text } : { fields: ev.fields, text: got.text };
   };
   let names;
   try { names = readdirSync(root).sort(); } catch (e) { if (e.code === "ENOENT") return out; throw e; }
@@ -244,13 +253,24 @@ export async function drainOutbox(root, { append }) {
       files = readdirSync(dir).filter((n) => n.endsWith(".json")).sort();
     } catch (e) { out.refused.push({ file: dir, why: "cannot read (" + why(e) + ")" }); continue; }
     for (const f of files) {
-      const file = join(dir, f);
-      let ev;
-      try { const got = readDraft(file); ev = got.why ? got : eventOf(got.text, meta, f); } catch (e) { ev = { why: "cannot read (" + why(e) + ")" }; }
-      if (ev.why) { out.refused.push({ file, why: ev.why }); remove(file); continue; }
-      try { out.drained.push({ file, event: await append(ev.fields, meta) }); }
-      catch (e) { if (typeof e?.code === "string") throw e; out.refused.push({ file, why: String(e?.message ?? e) }); }
-      remove(file);
+      const file = join(dir, f), shown = ["outbox", name, f].join("/");
+      try {
+        let got = read(file, f, meta);
+        if (got.fields) {
+          try { out.drained.push({ file, event: await append(got.fields, meta) }); remove(file); continue; }
+          catch (e) { if (e?.exit !== 2) throw e; got = { why: e.message, keep: got.text }; }
+        }
+        const kept = got.keep !== undefined, digest = createHash("sha256").update(got.why + "\0" + (got.keep ?? "")).digest("hex").slice(0, 16);
+        await append(noteOf(meta, "outbox_refused:" + f + ":" + digest, "not delivered: loomr refused an outbox draft of " + meta.author + ": " + clip(got.why, 240) + ". " + (kept ? "Kept as " + shown + ".refused" : "Deleted " + shown)), meta);
+        out.refused.push({ file, why: got.why });
+        if (kept) renameSync(file, file + ".refused"); else remove(file);
+      } catch (e) {
+        if (e?.code === "ENOENT" && !existsSync(file)) continue;
+        const said = clip([e?.code, e?.message ?? e].filter(Boolean).join(": "), 240);
+        out.failed.push({ file, why: said });
+        if (/^SQLITE_BUSY/.test(e?.code)) return out;
+        try { await append(noteOf(meta, "outbox_held:" + f, "not delivered yet: an outbox draft of " + meta.author + " is kept at " + shown + " and tried again: " + said), meta); } catch {}
+      }
     }
   }
   return out;

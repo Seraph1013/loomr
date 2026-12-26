@@ -106,7 +106,7 @@ export const autoOf = (feed) => foldAutoState(feed.events());
 const stateOf = (feed) => ({ threads: feed.threads(), autoState: autoOf(feed) });
 
 export async function runReconcileTick(opts = {}) {
-  const drainError = opts.dryRun ? null : await drainOutboxes(opts.file ?? DEFAULT_FILE).then(() => null, (e) => String(e?.message ?? e));
+  const drainError = opts.dryRun ? null : await drainOutboxes(opts.file ?? DEFAULT_FILE).then((r) => r?.failed.map((x) => x.file + ": " + x.why).join("; ") || null, (e) => String(e?.message ?? e));
   const step = await tickOnce(opts);
   return drainError ? { ...step, drain_error: drainError } : step;
 }
@@ -149,13 +149,10 @@ export async function drainOutboxes(file) {
   const root = outboxRoot(file);
   if (!existsSync(root)) return null;
   openDb(file);
-  return drainOutbox(root, { append: async (fields, meta) => {
-    makeEvent(fields);
+  return drainOutbox(root, { check: makeEvent, append: async (fields, meta) => {
     const lost = fields.kind === "evidence" && meta?.clone && meta.origin ? await takeOver(meta) : null;
     if (lost) appendEvent(file, null, () => makeEvent({ kind: "progress", role: "system", author: AUTHOR, thread: meta.thread, repo: meta.repo, body: "loomr could not take the commits of " + meta.author + " over from " + meta.clone + ": " + clip(lost, 300) }));
-    try {
-      return appendEvent(file, fields.idempotency_key, (feed) => makeEvent(externalize(feed, { ...fields, blocked_head: fields.blocked_head ?? askedHead(fields.blocked_kind, feed.thread(fields.thread)) }))).event;
-    } catch (e) { throw typeof e?.code === "string" ? e : Object.assign(new Error(String(e?.message ?? e)), { code: "STORE" }); }
+    return appendEvent(file, fields.idempotency_key, (feed) => makeEvent(externalize(feed, { ...fields, blocked_head: fields.blocked_head ?? askedHead(fields.blocked_kind, feed.thread(fields.thread)) }))).event;
   } });
 }
 

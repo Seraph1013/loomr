@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deliverOnce, watchDeliveries, windowOf } from "../cli/deliver.js";
@@ -9,7 +9,7 @@ import { prepareOutbox, outboxRoot, writeOutboxDraft } from "../cli/confine.js";
 import { deliverReply, unsentOf, unsentWhy, waitingIn } from "../core/view.js";
 import { claimName, nameTaken } from "../cli/winbox.js";
 import { run } from "../cli/feed.js";
-import { change, queued, rows } from "./store-fixture.js";
+import { change, queued, refuse, rows } from "./store-fixture.js";
 import { drainOutboxes } from "../cli/reconciler.js";
 import { setRole } from "../cli/guard.js";
 import { WAKE } from "../cli/ledger.js";
@@ -218,3 +218,13 @@ win("a notice held for a busy Lead goes back to its own Lead when that one retur
   const other = await rig({ leads: { t1: "idle", t2: "working" } }); await ask(other); delete other.at.t1; await answer(other); await other.tick(); other.at.t2 = "idle"; await other.tick();
   expect(other.sent).toEqual([["t2", expect.stringContaining("its own Lead t1 is gone")]]);
 });
+
+win("a draft the drain could not post keeps the watcher trying until it lands, and what it posts still reaches the Lead", async () => {
+  const r = await rig();
+  await boxed(r);
+  const path = leaves(r, proof("green")), allow = refuse(r.file, "NEW.role = 'worker'");
+  let ticks = 0;
+  const once = async (args) => { if (++ticks === 2) allow(); return deliverOnce({ ...args, env: { FEED_FILE: r.file } }); };
+  await watchDeliveries({ file: r.file, env: {}, exec: r.exec, owner: process.pid, sleep: () => Bun.sleep(100), lingerMs: 500, stayMs: 8000, seat: () => true, once });
+  expect([ticks >= 2, existsSync(path), heard(r, "evidence ready (green)").length]).toEqual([true, false, 1]);
+}, 15000);

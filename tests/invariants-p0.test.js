@@ -215,7 +215,7 @@ test("C-a.5: a directory, or a dir nobody may read, in a worker's outbox is refu
   mkdirSync(join(box, "aaa.json", "deep"), { recursive: true }); writeFileSync(join(box, "aaa.json", "deep", "x"), "x");
   mkdirSync(join(box, "bbb.json")); chmodSync(join(box, "bbb.json"), 0o000);
   writeOutboxDraft(box, { kind: "progress", body: "still here" });
-  const out = await drainOutbox(root, { append: async (f) => { posted.push(f.body); return f; } });
+  const out = await drainOutbox(root, { check: () => {}, append: async (f) => { if (f.role === "worker") posted.push(f.body); return f; } });
   expect(posted).toEqual(["still here"]);
   expect(out.refused.map((x) => [x.file.slice(box.length + 1), x.why])).toEqual([["aaa.json", "not a regular file"], ["bbb.json", "not a regular file"]]);
   expect(readdirSync(box)).toEqual([]);
