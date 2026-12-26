@@ -280,7 +280,7 @@ function decisionInput(d, old) {
   return next;
 }
 export function saveWebConfig(env, input) {
-  if (!isObj(input)) bad('settings must be an object like {"lead": {...}, "worker": {...}, "workers": [...], "auto": {...}, "decision": {...}}');
+  if (!isObj(input)) bad('settings must be an object like {"lead": {...}, "worker": {...}, "workers": [...], "decision": {...}}');
   const extra = Object.keys(input).filter((k) => !WEB_KEYS.includes(k));
   if (extra.length) bad(`settings take ${WEB_KEYS.join(", ")}, not ${extra.join(", ")}`);
   const path = configPath(env), data = readConfig(path), next = { ...data };
