@@ -1,6 +1,6 @@
 # The Windows write sandbox
 
-On Windows `loomr dispatch --launch` and the autonomous loop start each worker through `loomr confine`. It needs no administrator, registry change or system setting. It is a **write** sandbox, not full isolation: read "What it does not stop" before you trust a worker with anything.
+On Windows `loomr dispatch --launch` starts each worker through `loomr confine`. It needs no administrator, registry change or system setting. It is a **write** sandbox, not full isolation: read "What it does not stop" before you trust a worker with anything.
 
 ## How it works
 

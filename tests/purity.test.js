@@ -39,16 +39,12 @@ function closure(entry, load = read) {
 }
 
 test("core/ holds the kernel: every pure module the shells share", () => {
-  for (const f of ["core/view.js", "core/herd.js", "core/agylog.js", "core/outline.js", "core/slash.js", "core/manifold.js", "core/contract.js", "core/policy.js", "core/ratchet.js", "core/bot-contract.js", "core/bot-spike.js", "core/version.js", "core/ledger.js", "core/reconciler.js"]) expect(CORE).toContain(f);
+  for (const f of ["core/view.js", "core/herd.js", "core/agylog.js", "core/outline.js", "core/slash.js", "core/contract.js", "core/policy.js", "core/ratchet.js", "core/bot-contract.js", "core/bot-spike.js", "core/version.js", "core/ledger.js"]) expect(CORE).toContain(f);
 });
 
 for (const entry of CORE) test("pure, with all it imports: " + entry, () => {
   const files = closure(entry);
   expect(files.map((f) => [f, impurities(f, read(f))]).filter(([, found]) => found.length)).toEqual([]);
-});
-
-test("core/manifold.js imports nothing: the kernel's health gate is arithmetic alone", () => {
-  expect(imports(read("core/manifold.js"))).toEqual([]);
 });
 
 test("the scan sees every way in, and is not fooled by comments or look-alike names", () => {

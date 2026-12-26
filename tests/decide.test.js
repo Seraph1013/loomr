@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../cli/feed.js";
-import { decide, decisionSettings, routeModel, classifyTier, parseDecideArgs, checkQuestions, chatRequest, PROVIDERS, ROUTE_QUESTION, TIER_QUESTION } from "../cli/decide.js";
+import { decide, decisionSettings, routeModel, parseDecideArgs, checkQuestions, chatRequest, PROVIDERS, ROUTE_QUESTION } from "../cli/decide.js";
 import { OPEN } from "./launch-fixture.js";
 
 const ON = { LOOMR_DECISION_PROVIDER: "gemini-decision-2", GEMINI_API_KEY: "k-test" };
@@ -276,27 +276,6 @@ test("fail-open is the same for every provider: HTTP errors, bad JSON, a timeout
     }
     expect([file.provider, reasons]).toEqual([file.provider, ["HTTP 502: bad gateway", "response is not JSON", "timed out after 200ms", "timed out after 200ms", "network error: socket hang up"]]);
   }
-});
-
-test("classifyTier asks one L0|L1|L2 choice about the title, OWNS and body, and returns the tier; null when off or on any failure", async () => {
-  expect(Object.keys(TIER_QUESTION.criteria)).toEqual(["L0", "L1", "L2"]);
-  expect(checkQuestions({ tier: TIER_QUESTION })).toBeNull();
-  const settings = on({ JEV_API_KEY: "k" }, { provider: "jev" });
-  for (const tier of ["L0", "L1", "L2"]) {
-    const m = mockFetch(() => ({ status: 200, body: { answers: { tier: { type: "choice", choice: tier, probabilities: {}, confidence: 0.7 } } } }));
-    expect(await classifyTier({ title: "Deploy to prod", body: "ship it", owns: ["cli/a.js", "tests/a.test.js"] }, { env: { JEV_API_KEY: "k" }, settings, fetch: m.fetch })).toEqual({ tier, confidence: 0.7, provider: "jev", model: "jev-latest" });
-    expect(m.calls[0].body.questions).toEqual({ tier: TIER_QUESTION });
-    expect(m.calls[0].body.input).toBe("Title: Deploy to prod\n\nOwns: cli/a.js, tests/a.test.js\n\nBody:\nship it");
-  }
-  const m = mockFetch(() => ({ status: 200, body: { answers: { tier: { type: "choice", choice: "L3", confidence: 0.9 } } } }));
-  expect(await classifyTier({ title: "t", owns: "docs/" }, { env: { JEV_API_KEY: "k" }, settings, fetch: m.fetch })).toBeNull();
-  expect(m.calls[0].body.input).toBe("Title: t\n\nOwns: docs/");
-  expect(await classifyTier({ title: "t" }, { env: { JEV_API_KEY: "k" }, settings, fetch: mockFetch(() => ({ status: 500, body: "" })).fetch })).toBeNull();
-  expect(await classifyTier({ title: "t" }, { env: { JEV_API_KEY: "k" }, settings, fetch: mockFetch(hang({ honor: false })).fetch, timeoutMs: 30 })).toBeNull();
-  const idle = mockFetch();
-  expect(await classifyTier({ title: "t" }, { env: {}, fetch: idle.fetch })).toBeNull();
-  expect(await classifyTier({ title: "t" }, { env: {}, settings: on({}, { provider: "jev" }), fetch: idle.fetch })).toBeNull();
-  expect(idle.calls.length).toBe(0);
 });
 
 const loomr = async (args, { env = {}, fetch = mockFetch().fetch, input = "" } = {}) => {

@@ -59,7 +59,7 @@ test("no words: a reminder and no refusal; --no-words is recorded and keeps quie
   expect(r.prompt()).not.toContain("OWN WORDS");
   expect(await out("post", "--repo", "app", "--title", "T", "--thread", "B", "--no-words", ...r.launch)).not.toContain("own words");
   expect(await out("dispatch", "B", ...r.launch, "--force")).not.toContain("own words");
-  expect(await out("post", "--repo", "app", "--title", "T", "--thread", "C", "--auto", "--owns", "a.js")).toContain("none of the user's own words");
+  await out("post", "--repo", "app", "--title", "T", "--thread", "C", "--owns", "a.js");
   expect(await out("dispatch", "C", "--worker", "w", "--terminal", "t9", "--accept", "go")).toContain("none of the user's own words");
 });
 
@@ -93,7 +93,7 @@ test("a plan carries words for all steps or one", async () => {
 
 test("a fence the words themselves hold is not used", () => {
   const sha = "ab".repeat(32), text = "x " + sha.slice(0, 12) + " y";
-  expect(firstPrompt("T", "x", [], [], null, null, { words: [{ text, sha }] })).toContain("begin " + sha.slice(0, 13) + " -----");
+  expect(firstPrompt("T", "x", [], [], null, { words: [{ text, sha }] })).toContain("begin " + sha.slice(0, 13) + " -----");
 });
 
 win("a shell known to change words is refused, not trusted", async () => {

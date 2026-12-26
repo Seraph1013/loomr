@@ -14,7 +14,6 @@ import { SNOOZE_KEY, snoozeStore } from "../web/src/snooze.js";
 import { chatMode, orchLabel, pickOrch, quietText, quietDetail, pendingOf, settled, prunePending, withPending, orchKey, orchNote, orchStale, composing, NO_ECHO, PENDING_TTL_MS } from "../web/src/orch.js";
 import { SEND_NOTE } from "../cli/runtime.js";
 import { CODEX_FALLBACK, DECISION_PROVIDERS, EFFORT_LEVELS } from "../cli/config.js";
-import { AUTO_DEFAULTS } from "../core/reconciler.js";
 import { API_FORMATS } from "../cli/decide.js";
 import { VERSION } from "../cli/update.js";
 import { closeDb } from "../cli/db.js";
@@ -766,17 +765,16 @@ function configRig(initial, { env = {}, exec = async () => ({ code: 0, stdout: "
 const NO_DECISION = { provider: null, model: null, base_url: null, api_format: null, api_key_env: null, light_model: null, heavy_model: null,
   status: { active: false, provider: null, from: null, keyEnv: null, keySet: false, model: null, base_url: null, api_format: null, reason: expect.stringContaining("no decision model") } };
 
-test("GET /api/config: the file's lead and worker, auto as it runs (defaults where unset), the CLIs on PATH and the defaults", async () => {
+test("GET /api/config: the file's lead and worker, and the CLIs on PATH", async () => {
   const empty = configRig();
   const [code, view] = await empty.get();
   expect(code).toBe(200);
   expect(view).toEqual({ ok: true, path: empty.path, agents: ["agy", "claude", "codex", "pi"], installed: ["agy", "claude"], efforts: EFFORT_LEVELS, lead: { agent: null, model: null, effort: null }, worker: { agent: null, model: null, effort: null }, workers: [],
-    auto: AUTO_DEFAULTS, autoProblem: null, defaults: AUTO_DEFAULTS, decision: NO_DECISION, decisionProviders: DECISION_PROVIDERS, apiFormats: API_FORMATS });
+    decision: NO_DECISION, decisionProviders: DECISION_PROVIDERS, apiFormats: API_FORMATS });
   expect(view.decisionProviders.map((p) => p.name)).toEqual(["gemini-decision-2", "jev", "jev-omni", "custom"]);
-  const set = configRig({ lead: { agent: "agy", effort: "xhigh" }, worker: { agent: "claude", model: "opus" }, auto: { wip: 3, l0: ["claude:sonnet:max"], l1: ["claude:opus", { agent: "agy", effort: "none" }, "agy::low"] } });
+  const set = configRig({ lead: { agent: "agy", effort: "xhigh" }, worker: { agent: "claude", model: "opus" } });
   const [, v] = await set.get();
-  expect([v.lead, v.worker, v.auto]).toEqual([{ agent: "agy", model: null, effort: "xhigh" }, { agent: "claude", model: "opus", effort: null },
-    { wip: 3, l0: [{ agent: "claude", model: "sonnet", effort: "max" }], l1: [{ agent: "claude", model: "opus", effort: null }, { agent: "agy", model: null, effort: "none" }, { agent: "agy", model: null, effort: "low" }] }]);
+  expect([v.lead, v.worker]).toEqual([{ agent: "agy", model: null, effort: "xhigh" }, { agent: "claude", model: "opus", effort: null }]);
   const keyed = configRig({ decision: { provider: "custom", base_url: "http://box:8000/v1", model: "m1", api_format: "openai-chat", api_key: "sk-inline-secret", light_model: "sonnet", heavy_model: "opus" } });
   const [, k] = await keyed.get();
   expect(k.decision).toEqual({ provider: "custom", model: "m1", base_url: "http://box:8000/v1", api_format: "openai-chat", api_key_env: null, light_model: "sonnet", heavy_model: "opus",
@@ -786,25 +784,22 @@ test("GET /api/config: the file's lead and worker, auto as it runs (defaults whe
   expect(missing.decision.status).toMatchObject({ active: false, provider: "gemini-decision-2", keyEnv: "GEMINI_API_KEY", keySet: false, model: "gemini-decision-2", reason: "GEMINI_API_KEY is not set" });
   const [, on] = await configRig({ decision: { provider: "gemini-decision-2" } }, { env: { GEMINI_API_KEY: "g-secret-key" } }).get();
   expect([on.decision.status.active, on.decision.status.keySet, JSON.stringify(on).includes("g-secret-key")]).toEqual([true, true, false]);
-  const [, broken] = await configRig({ auto: { wip: 0 } }).get();
-  expect([broken.auto, broken.autoProblem]).toEqual([AUTO_DEFAULTS, expect.stringContaining("auto.wip must be a positive integer")]);
   const notJson = configRig();
   writeFileSync(notJson.path, "{");
   const [badCode, bad] = await notJson.get();
   expect([badCode, bad.ok, bad.error]).toEqual([500, false, expect.stringContaining("is not valid JSON")]);
 });
 
-test("POST /api/config saves lead, worker and auto, keeps every other key (decision), and reads back the same", async () => {
-  const c = configRig({ decision: { provider: "gemini-decision-2", light_model: "flash" }, lead: { agent: "claude", model: "opus", note: "mine" }, auto: { wip: 2, extra: true } });
-  const body = { lead: { agent: "agy", model: "" }, worker: { agent: "claude", model: " sonnet " }, auto: { wip: 4, l0: [{ agent: "claude", model: "opus" }], l1: [{ agent: "claude", model: "opus" }, { agent: "agy", model: null }, "codex:gpt-5"] } };
+test("POST /api/config saves lead and worker, keeps every other key (decision), and reads back the same", async () => {
+  const c = configRig({ decision: { provider: "gemini-decision-2", light_model: "flash" }, lead: { agent: "claude", model: "opus", note: "mine" } });
+  const body = { lead: { agent: "agy", model: "" }, worker: { agent: "claude", model: " sonnet " } };
   const [code, out] = await c.post(body);
   expect(code).toBe(200);
-  expect(c.saved()).toEqual({ decision: { provider: "gemini-decision-2", light_model: "flash" }, lead: { agent: "agy", note: "mine" }, worker: { agent: "claude", model: "sonnet" },
-    auto: { wip: 4, extra: true, l0: ["claude:opus"], l1: ["claude:opus", "agy", "codex:gpt-5"] } });
+  expect(c.saved()).toEqual({ decision: { provider: "gemini-decision-2", light_model: "flash" }, lead: { agent: "agy", note: "mine" }, worker: { agent: "claude", model: "sonnet" } });
   const [, back] = await c.get();
   expect(back.decision).toMatchObject({ provider: "gemini-decision-2", light_model: "flash" });
   expect(out).toEqual(back);
-  expect([back.lead, back.worker, back.auto.wip, back.auto.l1.map((x) => x.agent)]).toEqual([{ agent: "agy", model: null, effort: null }, { agent: "claude", model: "sonnet", effort: null }, 4, ["claude", "agy", "codex"]]);
+  expect([back.lead, back.worker]).toEqual([{ agent: "agy", model: null, effort: null }, { agent: "claude", model: "sonnet", effort: null }]);
   await c.post({ lead: { agent: null, model: null } });
   expect(c.saved().lead).toEqual({ note: "mine" });
   expect(c.saved().worker).toEqual({ agent: "claude", model: "sonnet" });
@@ -814,7 +809,7 @@ test("POST /api/config saves lead, worker and auto, keeps every other key (decis
   expect(readdirSync(dirname(c.path)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
 });
 
-test("POST /api/config refuses a mismatched model, an unknown agent, wip < 1, an empty or bad portfolio, with a 400 and the file untouched", async () => {
+test("POST /api/config refuses a mismatched model, an unknown agent, a bad effort or decision, with a 400 and the file untouched", async () => {
   const start = { decision: { provider: "off" }, worker: { agent: "claude", model: "opus" } };
   const c = configRig(start);
   const cases = [
@@ -823,17 +818,8 @@ test("POST /api/config refuses a mismatched model, an unknown agent, wip < 1, an
     [{ worker: { agent: "cursor", model: "x" } }, "worker.agent must be agy|claude|codex|pi"],
     [{ worker: { agent: "claude", model: "" } }, "worker: claude workers need a model"],
     [{ lead: "claude" }, "lead must be an object"],
-    [{ auto: { wip: 0, l0: ["claude:opus"], l1: ["agy"] } }, "auto.wip must be a positive integer"],
-    [{ auto: { wip: 1.5 } }, "auto.wip must be a positive integer"],
-    [{ auto: { wip: 2, l0: [], l1: ["agy"] } }, "auto.l0 must be a non-empty array"],
-    [{ auto: { wip: 2, l0: ["claude:opus"], l1: [{ agent: "claude", model: null }] } }, "auto.l1: claude needs a model"],
-    [{ auto: { wip: 2, l0: [{ agent: "agy", model: "opus" }], l1: ["agy"] } }, 'auto.l0: model "opus" belongs to claude, not agy'],
-    [{ auto: { wip: 2, l0: ["vim"], l1: ["agy"] } }, "auto.l0: the agent must be agy|claude|codex|pi"],
     [{ lead: { agent: "claude", effort: "xhigh" } }, 'lead.effort "xhigh" is not a level of claude: pick low|medium|high|max'],
     [{ worker: { agent: "", model: "", effort: "high" } }, "worker.effort needs an agent"],
-    [{ auto: { wip: 2, l0: ["claude::high"], l1: ["agy"] } }, "auto.l0: claude needs a model"],
-    [{ auto: { wip: 2, l0: ["agy::max"], l1: ["codex::none"] } }, 'auto.l1: effort "none" is not a level of codex'],
-    [{ auto: { wip: 2, l0: [{ agent: "pi", effort: "huge" }], l1: ["agy"] } }, 'auto.l0: effort "huge" is not a level of pi'],
     [{ decision: { provider: "openai" } }, "decision.provider must be off|gemini-decision-2|jev|jev-omni|custom"],
     [{ decision: { provider: "custom", api_format: "grpc" } }, "decision.api_format must be decisions|systemone|openai-chat"],
     [{ decision: { provider: "jev", api_format: "decisions" } }, "decision.api_format: jev speaks systemone only"],
@@ -843,7 +829,7 @@ test("POST /api/config refuses a mismatched model, an unknown agent, wip < 1, an
     [{ decision: { provider: "custom", api_key: "sk-1" } }, "decision takes provider, model, base_url, api_format, api_key_env, light_model, heavy_model, not api_key"],
     [{ decision: { provider: "custom", model: 5 } }, "decision.model must be a string"],
     [{ decision: "gemini" }, "decision must be an object"],
-    [{ prefs: {} }, "settings take lead, worker, workers, auto, decision, bots, not prefs"],
+    [{ prefs: {} }, "settings take lead, worker, workers, decision, bots, not prefs"],
     [null, "settings must be an object"],
   ];
   for (const [body, error] of cases) {
@@ -856,15 +842,12 @@ test("POST /api/config refuses a mismatched model, an unknown agent, wip < 1, an
   expect(c.saved()).toEqual(start);
 });
 
-test("POST /api/config saves each role's effort and every shorthand of an auto entry, and reads them back", async () => {
+test("POST /api/config saves each role's effort and reads them back", async () => {
   const c = configRig({ lead: { agent: "claude", model: "opus", effort: "high" } });
-  const [code, out] = await c.post({ lead: { agent: "codex", model: "gpt-5", effort: "xhigh" }, worker: { agent: "pi", model: "ollama/qwen3:8b", effort: "minimal" },
-    auto: { wip: 2, l0: [{ agent: "claude", model: "opus", effort: "max" }], l1: ["agy::high", "pi:ollama/qwen3:8b", "pi:ollama/qwen3:8b:off", { agent: "codex", model: null, effort: "low" }] } });
+  const [code, out] = await c.post({ lead: { agent: "codex", model: "gpt-5", effort: "xhigh" }, worker: { agent: "pi", model: "ollama/qwen3:8b", effort: "minimal" } });
   expect(code).toBe(200);
-  expect(c.saved()).toEqual({ lead: { agent: "codex", model: "gpt-5", effort: "xhigh" }, worker: { agent: "pi", model: "ollama/qwen3:8b", effort: "minimal" },
-    auto: { wip: 2, l0: ["claude:opus:max"], l1: ["agy::high", "pi:ollama/qwen3:8b", "pi:ollama/qwen3:8b:off", "codex::low"] } });
+  expect(c.saved()).toEqual({ lead: { agent: "codex", model: "gpt-5", effort: "xhigh" }, worker: { agent: "pi", model: "ollama/qwen3:8b", effort: "minimal" } });
   expect([out.lead, out.worker]).toEqual([{ agent: "codex", model: "gpt-5", effort: "xhigh" }, { agent: "pi", model: "ollama/qwen3:8b", effort: "minimal" }]);
-  expect(out.auto.l1).toEqual([{ agent: "agy", model: null, effort: "high" }, { agent: "pi", model: "ollama/qwen3:8b", effort: null }, { agent: "pi", model: "ollama/qwen3:8b", effort: "off" }, { agent: "codex", model: null, effort: "low" }]);
   await c.post({ lead: { agent: "codex", model: "gpt-5", effort: "" } });
   expect(c.saved().lead).toEqual({ agent: "codex", model: "gpt-5" });
 });
@@ -1294,7 +1277,7 @@ test("POST /api/orch/rename invalidates hcBox and pokes /api/state/stream on suc
     }
     return { code: 0, stdout: "", stderr: "" };
   };
-  const server = serve({ port: 0, env: { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" }, exec, chat: { watch() {}, close: async () => {} }, stateTickMs: 60_000, stateStampMs: 0, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0, updateMs: 0, observeMs: 0 });
+  const server = serve({ port: 0, env: { FEED_FILE: file, FEED_AUTHOR: "orch", FEED_TERMINAL: "t1" }, exec, chat: { watch() {}, close: async () => {} }, stateTickMs: 60_000, stateStampMs: 0, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0, updateMs: 0, observeMs: 0 });
   servers.push(server);
   const base = "http://127.0.0.1:" + server.port;
   const post = (body) => fetch(base + "/api/orch/rename", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

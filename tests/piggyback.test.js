@@ -5,8 +5,6 @@ import { dirname, join } from "node:path";
 import { WAKE, readEvents } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
 import { spawnExec } from "../cli/runtime.js";
-import { runReconcileTick } from "../cli/reconciler.js";
-import { foldAutoState } from "../core/reconciler.js";
 import { serve } from "../cli/serve.js";
 import { buildDeltaDigest, classifyInterrupt, commitLeadCursor, flushNotifyQueue, formatDigest, leadKey, pidPath, readLeadCursor } from "../cli/notify-queue.js";
 import { rows } from "./store-fixture.js";
@@ -47,38 +45,29 @@ function rig() {
   mkdirSync(dirname(file), { recursive: true });
   markLead(file, "lead1", "app");
   const cli = async (args, more = {}) => (await run(args, { env: { ...env, ...more }, stdin: () => "", cwd: dir, ...stand(args, exec) })).out;
-  const tick = () => runReconcileTick({ file, repoDir: dir, env, exec });
-  const auto = async (t) => foldAutoState(await readEvents(file)).threads.get(t);
-  const deliver = async (t) => {
-    const a = (await auto(t)).attempts[0], head = commit(a.worktree, "src/" + t + ".js", t + "\n");
-    await cli(["reply", t, "--kind", "evidence", "--cmd", "bun test", "--exit", "0", "--head", head, "--summary", "AC green", "done"], { FEED_THREAD: t, FEED_ATTEMPT: a.id, FEED_AUTHOR: a.worker, FEED_TERMINAL: a.terminal });
-    return head;
-  };
   const toLead = () => hc.sent.filter(([to]) => to === "lead1");
   const api = () => {
-    const server = serve({ port: 0, env, exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0 });
+    const server = serve({ port: 0, env, exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0 });
     servers.push(server);
     return async (text) => { const r = await fetch("http://127.0.0.1:" + server.port + "/api/orch/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ terminal: "lead1", text }) }); return { status: r.status, body: await r.json() }; };
   };
-  return { root, dir, file, env, hc, exec, cli, tick, auto, deliver, toLead, api };
+  return { root, dir, file, env, hc, exec, cli, toLead, api };
 }
 const promptOf = (plan) => { const i = plan.args.indexOf("--append-system-prompt"); return i >= 0 ? plan.args[i + 1] : null; };
 const staticPart = (prompt) => prompt.split("\n\nL0 brief")[0];
 
-test("B1..B3 routine ships send nothing to the Lead; the next human send carries them as one <= 400 B digest line, once", async () => {
+test("B1..B3 verifies send nothing to the Lead; the next human send carries them as one <= 400 B digest line, once", async () => {
   const r = rig(), send = r.api();
   const lead = async () => JSON.parse(await r.cli(["lead", "--agent", "claude", "--repo", "app", "--dir", r.dir, "--print-cmd"]));
   const before = await lead();
   expect(await send("start")).toEqual({ status: 200, body: { ok: true, terminal: "lead1", synced: [] } });
   expect(r.toLead()).toEqual([["lead1", "start"]]);
   r.hc.sent.length = 0;
-  const heads = {};
-  for (const id of ["B1", "B2", "B3"]) {
-    await r.cli(["post", "--repo", "app", "--title", "Goal " + id, "--thread", id, "--owns", "src/", "--auto"]);
-    expect(await r.tick()).toMatchObject({ action: "launch", thread: id });
-    heads[id] = await r.deliver(id);
-    expect(await r.tick()).toMatchObject({ action: "verify_proof", thread: id, ok: true });
-    expect(await r.tick()).toMatchObject({ action: "ship", thread: id, ok: true });
+  const heads = { B1: "b1b1b1b1b1", B2: "b2b2b2b2b2", B3: "b3b3b3b3b3" };
+  for (const [id, head] of Object.entries(heads)) {
+    await r.cli(["post", "--repo", "app", "--title", "Task " + id, "--thread", id]);
+    await r.cli(["reply", id, "--kind", "evidence", "--cmd", "bun test", "--exit", "0", "--head", head, "--summary", "AC green", "done"], { FEED_AUTHOR: "w", FEED_TERMINAL: "w9", LOOM_NO_NOTIFY: "1" });
+    await r.cli(["verify", "--repo", "app", "--head", head, "--", "true"], { FEED_TERMINAL: "ci" });
   }
   expect(r.hc.sent).toEqual([]);
   expect(rows(r.file, "SELECT id FROM notify_queue")).toEqual([]);
@@ -87,11 +76,11 @@ test("B1..B3 routine ships send nothing to the Lead; the next human send carries
   const undelivered = await lead();
   const res = await send("status?");
   expect(res.status).toBe(200);
-  expect(res.body.synced.map((i) => [i.thread, i.kind, i.sha])).toEqual(["B1", "B2", "B3"].map((id) => [id, "shipped", heads[id].slice(0, 7)]));
+  expect(res.body.synced.map((i) => [i.thread, i.kind, i.sha])).toEqual(["B1", "B2", "B3"].map((id) => [id, "verified", heads[id].slice(0, 7)]));
   expect(r.toLead().length).toBe(1);
   const [line, ...rest] = r.toLead()[0][1].split("\n");
   expect(line).toMatch(DIGEST);
-  expect(line).toBe("[since last turn: " + ["B1", "B2", "B3"].map((id) => id + " shipped " + heads[id].slice(0, 7)).join(" \u00b7 ") + "]");
+  expect(line).toBe("[since last turn: " + ["B1", "B2", "B3"].map((id) => id + " verified " + heads[id].slice(0, 7)).join(" \u00b7 ") + "]");
   expect(Buffer.byteLength(line)).toBeLessThanOrEqual(400);
   expect(rest).toEqual(["status?"]);
   expect(await send("thanks")).toEqual({ status: 200, body: { ok: true, terminal: "lead1", synced: [] } });
@@ -157,11 +146,6 @@ test("high-entropy blocked interrupts an idle Lead at once and piggybacks the co
   expect(await r.cli(["reply", "H1", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "drop the table?"], { FEED_AUTHOR: "w", FEED_TERMINAL: "w7" })).toContain("notified lead1");
   expect(r.toLead()).toEqual([["lead1", "[since last turn: V1 verified 1234567]\n<loomr> H1 BLOCKED:awaiting_approval (drop the table?) · loomr show H1"]]);
   await r.cli(["withdraw", "H1", "not needed"], { FEED_TERMINAL: "lead1" });
-  await r.cli(["post", "--repo", "app", "--title", "Goal G", "--thread", "G", "--owns", "src/", "--auto"]);
-  await r.cli(["dispatch", "G", "--worker", "w", "--terminal", "gone", "--accept", "go"], { FEED_TERMINAL: "x9" });
-  r.hc.sent.length = 0;
-  expect(await r.tick()).toMatchObject({ action: "reap_dead_attempt", notified: "notified lead1" });
-  expect(r.toLead()).toEqual([["lead1", expect.stringMatching(/^<loomr> G held: every attempt failed: .* · loomr show G$/)]]);
 }, 30_000);
 
 test("multi-AC evidence on one thread collapses to one notice: the latest, with the digest in front", async () => {
@@ -180,10 +164,9 @@ test("multi-AC evidence on one thread collapses to one notice: the latest, with 
   expect(r.toLead()).toEqual([["lead1", "[since last turn: U verified 8888888]\n<loomr> T evidence ready (ac3) · loomr show T"]]);
 }, 30_000);
 
-test("classifyInterrupt: questions, holds and failures interrupt; ships, verifies and L0/L1 evidence ride the digest; unknown interrupts", () => {
-  for (const kind of ["blocked", "hold", "reply", "critical", "needs_unlocked", "attempt_failed", "evidence", "something_new"]) expect([kind, classifyInterrupt({ kind })]).toEqual([kind, "interrupt"]);
+test("classifyInterrupt: questions, holds and failures interrupt; ships, verifies and retirements ride the digest; unknown interrupts", () => {
+  for (const kind of ["blocked", "hold", "reply", "critical", "needs_unlocked", "evidence", "something_new"]) expect([kind, classifyInterrupt({ kind })]).toEqual([kind, "interrupt"]);
   for (const kind of ["shipped", "verified", "retired"]) expect([kind, classifyInterrupt({ kind })]).toEqual([kind, "piggyback"]);
-  expect(classifyInterrupt({ kind: "evidence", auto: true })).toBe("piggyback");
   expect(classifyInterrupt({})).toBe("interrupt");
 });
 

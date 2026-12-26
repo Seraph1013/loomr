@@ -5,8 +5,8 @@ import { dirname, join, parse } from "node:path";
 import { confineArgv, detectSandbox, prepareOutbox, outboxRoot } from "../cli/confine.js";
 import { boxEnv, engineBox, grantable, programOf } from "../cli/box.js";
 import { capOf, commandLine, peerTrust, selfTest, trustOf } from "../cli/winbox.js";
-import { WORKER_PROTOCOL, ensureClone } from "../cli/launch.js";
-import { drainOutboxes, launchAttempt, runReconcileTick } from "../cli/reconciler.js";
+import { ensureClone } from "../cli/launch.js";
+import { drainOutboxes } from "../cli/outbox.js";
 import { makeEvent, readEvents, readThread } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
 import { serve } from "../cli/serve.js";
@@ -109,7 +109,7 @@ win("a confined process cannot speak for a human, write the ledger or serve", as
 });
 
 win("serve answers a trusted local client and refuses a confined one, on every route", async () => {
-  const r = await rig(), server = serve({ port: 0, env: r.env, exec: async () => ({ code: 1, stdout: "", stderr: "" }), notifyFlushMs: 0, autoTickMs: 0, observeMs: 0, webhookMs: 0, updateMs: 0, nudgeEveryMs: 0, outlineFlushMs: 0 });
+  const r = await rig(), server = serve({ port: 0, env: r.env, exec: async () => ({ code: 1, stdout: "", stderr: "" }), notifyFlushMs: 0, workspaceMs: 0, observeMs: 0, webhookMs: 0, updateMs: 0, nudgeEveryMs: 0, outlineFlushMs: 0 });
   try {
     expect((await fetch(server.url + "api/health")).status).toBe(200);
     const js = join(r.clone, "c.js");
@@ -171,20 +171,6 @@ win("when the self-test cannot pass, nothing starts and the ledger is untouched"
   expect(readEvents(r.file).length).toBe(before);
 });
 
-win("launchAttempt starts without env or sh, and tells the worker how main reaches it on Windows", async () => {
-  const r = await rig(), runs = [], exec = async (c) => (runs.push(c), { code: 0, stdout: '{"address":"w1","block_ids":["w1"]}', stderr: "" });
-  const seat = await launchAttempt({ file: r.file, repoDir: r.main, thread: readThread(r.file, "T"), threads: [], attempt: "a1", agent: "agy", model: null, env: r.env, exec, sandbox: "winbox" });
-  const argv = runs[0].slice(runs[0].indexOf("--") + 1);
-  expect([argv.includes("env"), argv.includes("confine"), argv.includes("FEED_ATTEMPT=a1")]).toEqual([false, true, true]);
-  expect(WORKER_PROTOCOL.startsWith("---")).toBe(false);
-  expect(seat.accept).not.toContain("git pull --rebase origin main");
-  const bundle = /git pull --rebase "([^"]+)" main/.exec(seat.accept)[1];
-  writeFileSync(join(r.main, "c.txt"), "3\n"); git(r.main, "add", "-A"); git(r.main, "commit", "-qm", "moved");
-  const { bundleMain } = await import("../cli/box.js"); await bundleMain(bundle, r.main, spawnExec);
-  const got = Bun.spawnSync(confineArgv({ argv: ["git", "pull", "-q", "--rebase", bundle, "main"], workspace: seat.worktree, tmp: r.tmp, env: r.env, sandbox: "winbox" }).argv, { cwd: seat.worktree, env: r.env });
-  expect([got.exitCode, String(got.stderr), existsSync(join(seat.worktree, "c.txt"))]).toEqual([0, "", true]);
-});
-
 win("a confined clone is retired only once its commits are taken over, and the check of a candidate runs confined", async () => {
   const { retireOne } = await import("../cli/retire.js"), r = await rig(), exec = async (c) => (c[0] === "hc" ? { code: 0, stdout: '{"terminals":[]}', stderr: "" } : spawnExec(c)), t = { thread: "T", verified: true, terminal: null, runtime: null, worktree: r.clone };
   writeFileSync(join(r.clone, "b.txt"), "b\n");
@@ -196,23 +182,6 @@ win("a confined clone is retired only once its commits are taken over, and the c
   expect(await retireOne(t, { exec, env: r.env })).toMatchObject({ action: "retired" });
   expect([existsSync(r.clone), existsSync(join(r.main, "a.txt"))]).toEqual([false, true]);
 });
-
-win("the autonomous loop runs in the real sandbox: launch, commit, outbox evidence, the check, a proof; a red check is refused", async () => {
-  for (const [check, ok] of [["if exist src\\new.js (exit 0) else (exit 1)", true], ["echo x>..\\escaped.txt", false]]) {
-    const root = temp("wa-"), main = join(root, "app"), file = join(root, "state", "loomr.db"), env = { ...process.env, ...GITENV, FEED_FILE: file, LOOMR_CONFIG: join(root, "none.json"), LOOM_NO_NOTIFY: "1", LOOMR_NO_SANDBOX: "" };
-    mkdirSync(join(main, ".loomr"), { recursive: true }); mkdirSync(join(main, "src")); git(main, "init", "-q", "-b", "main");
-    writeFileSync(join(main, "src", "a.js"), "1\n"); writeFileSync(join(main, ".loomr", "contract.json"), JSON.stringify({ version: 1, critical: [], check, deliver: "exit 0", probe: null })); git(main, "add", "-A"); git(main, "commit", "-qm", "init");
-    const live = [], exec = async (c) => { if (c[1] === "run") { live.push("w1"); return { code: 0, stdout: '{"address":"w1","block_ids":["w1"]}', stderr: "" }; } if (c[0] === "hc" || c[1] === "block") return { code: 0, stdout: JSON.stringify({ terminals: live.map((address) => ({ address, state: "live" })), blocks: live.map((block_id) => ({ block_id })) }), stderr: "" }; return spawnExec(c); };
-    await run(["post", "--repo", "app", "--title", "Goal", "--thread", "A", "--owns", "src/", "--auto"], { env, exec, cwd: main });
-    const tick = () => runReconcileTick({ file, repoDir: main, env, exec }), clone = join(root, "app-a-a1"), box = (...argv) => { const b = confineArgv({ argv: ["env", "FEED_THREAD=A", "FEED_ATTEMPT=a1", "FEED_FILE=" + file, ...argv], workspace: clone, tmp: join(root, "state", "workers", "a-a1", "tmp"), outbox: join(outboxRoot(file), "a-a1"), env, sandbox: "winbox" }).argv, r = Bun.spawnSync(b, { cwd: clone, env }); expect([argv.at(-1), r.exitCode, String(r.stderr)]).toEqual([argv.at(-1), 0, ""]); };
-    expect(await tick()).toMatchObject({ action: "launch", launched: [{ attempt: "a1" }], failed: [] });
-    box("cmd.exe", "/d", "/s", "/c", "echo 2 >src\\new.js"); box("git", "-c", "core.safecrlf=false", "add", "-A"); box("git", "commit", "-qm", "new");
-    box(process.execPath, MAIN, "reply", "A", "--kind", "evidence", "--cmd", "x", "--exit", "0", "--head", git(clone, "rev-parse", "HEAD"), "done");
-    const judged = await tick();
-    expect(judged).toMatchObject({ action: "verify_proof", ok });
-    expect(existsSync(join(root, "escaped.txt"))).toBe(false);
-  }
-}, 60000);
 
 win("engines: agy gets its own home, claude its own config with a token and -p without one, the rest are refused by name", () => {
   const home = "H:\\w\\home", cwd = "H:\\w\\ws";

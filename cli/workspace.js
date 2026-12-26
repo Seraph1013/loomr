@@ -1,22 +1,21 @@
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { lstatSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { appendEvents, makeEvent, readFeed, readThreads } from "./ledger.js";
-import { humanCaller } from "./commands.js";
-import { makeRuntime } from "./runtime.js";
+import { DEFAULT_FILE, appendEvent, makeEvent, readEvents, readFeed, readThreads } from "./ledger.js";
+import { tryLock } from "./db.js";
+import { makeRuntime, spawnExec } from "./runtime.js";
 import { terminalMarkers } from "./registry.js";
-import { bare, gitRepoName, listLiveOrchestrators, SHELLS } from "./terminals.js";
-import { readBots, readWorkspaceRoot } from "./config.js";
+import { bare, findCheckout, gitRepoName, listLiveOrchestrators, SHELLS } from "./terminals.js";
+import { addBotRepo, readBots, readWorkspaceRoot } from "./config.js";
 import { initContract } from "./contract.js";
 import { kvAll, kvPut } from "./store.js";
 import { REPO_RE } from "./chat.js";
 import { isDir } from "./skills.js";
 import { selfArgv } from "./confine.js";
-import { confirmed, foldAutoState } from "../core/reconciler.js";
-import { knownRepos, isValidWorkspaceSlug, WORKSPACE_SLUG_RE } from "../core/workspace.js";
+import { betaTrust, foldWorkspaces, isValidWorkspaceSlug, knownRepos, planWorkspaces, WORKSPACE_SLUG_RE } from "../core/workspace.js";
+import { oneLine } from "../core/view.js";
 import { homeOf } from "./db.js";
 
-export const PAUSE_REASON = "the human closed this workspace from the web";
 const DIRS = "workspace_dir";
 const statOf = (p) => { try { return lstatSync(p); } catch { return null; } };
 const folder = (p) => typeof p === "string" && isAbsolute(p) && !p.includes("\0") && isDir(p);
@@ -123,22 +122,12 @@ export async function openWorkspace({ file, env, exec, terminals, input }) {
 
 export async function closeWorkspace({ file, env, exec, terminals, input }) {
   if (!input || typeof input !== "object" || Array.isArray(input)) return refuse(400, "close needs a JSON object body");
-  const { repo, stopWorkers, pauseAuto } = input;
+  const { repo, stopWorkers } = input;
   if (typeof repo !== "string" || !REPO_RE.test(repo)) return refuse(400, "repo must match " + REPO_RE.source);
-  if (!flag(stopWorkers) || !flag(pauseAuto)) return refuse(400, "stopWorkers and pauseAuto are booleans when set");
+  if (!flag(stopWorkers)) return refuse(400, "stopWorkers is a boolean when set");
   const orchs = (await listLiveOrchestrators({ file, env, exec, terminals })).filter((o) => o.guarded && o.repo === repo);
   if (!orchs.length) return refuse(409, repo + " has no live Lead: it is closed already");
   const leads = orchs.map((o) => o.terminal), workers = workersOf({ repo, leads, threads: readThreads(file), terminals });
-  let autoPaused = false;
-  if (pauseAuto !== false) {
-    const { author } = humanCaller(env);
-    appendEvents(file, (feed) => {
-      const state = foldAutoState(feed.events());
-      const open = [...state.threads.values()].some((g) => { const t = feed.thread(g.thread); return g.repo === repo && t && !t.retired && !confirmed(t, g); });
-      autoPaused = open && !state.repos.get(repo)?.paused;
-      return autoPaused ? [makeEvent({ kind: "auto_pause", role: "human", author, terminal: null, thread: null, repo, body: PAUSE_REASON })] : [];
-    });
-  }
   const dir = orchs.map((o) => o.cwd).find(folder);
   if (dir) rememberDir(file, repo, dir);
   const hc = makeRuntime("hc", { env, exec }), stop = async (ids) => {
@@ -147,7 +136,84 @@ export async function closeWorkspace({ file, env, exec, terminals, input }) {
     return { done, failed };
   };
   const lead = await stop(leads), crew = stopWorkers === true ? await stop(workers) : { done: [], failed: [] };
-  const out = { repo, stoppedLeads: lead.done, stoppedWorkers: crew.done, keptWorkers: stopWorkers === true ? [] : workers, autoPaused };
+  const out = { repo, stoppedLeads: lead.done, stoppedWorkers: crew.done, keptWorkers: stopWorkers === true ? [] : workers };
   const failed = [...lead.failed, ...crew.failed];
   return failed.length ? refuse(502, "hc could not stop " + failed.join("; "), out) : { ok: true, ...out };
+}
+
+const WS_AUTHOR = "loomr-workspace";
+export async function liveLead({ file, repo, env, exec }) {
+  const live = await makeRuntime("hc", { env, exec }).liveStatus(), alive = (t) => live.has(t) || live.has("hc:" + t) || live.has(t.replace(/^hc:/, ""));
+  return live.has(leadName(repo)) || terminalMarkers(file).some((m) => m.terminal && (m.repo ?? basename(m.cwd ?? "")) === repo && alive(m.terminal));
+}
+export const startLead = ({ dir, repo, thread, env, exec }) => makeRuntime("hc", { env, exec }).launch({ cwd: dir, argv: [...selfArgv(), "lead"], label: thread, name: leadName(repo) });
+const lstatOf = (p) => { try { return lstatSync(p); } catch (e) { if (e.code === "ENOENT") return null; throw e; } };
+
+export async function tickWorkspaces({ file = DEFAULT_FILE, env = process.env, exec = spawnExec, dryRun = false, now = () => Date.now(), startLeadFn = startLead, leadsLive = liveLead, onStep = () => {}, root = null } = {}) {
+  const events = readEvents(file), at = new Date(now()).toISOString();
+  let roster = [];
+  try { roster = readBots(env); } catch {}
+  const known = knownRepos(events, roster.flatMap((b) => b.repos));
+  const first = foldWorkspaces(events, { knownRepos: known, liveOrchs: [], now: at }), live = [];
+  for (const w of first.values()) if ((w.state === "S2" || w.state === "S5") && (w.state === "S2" || w.wakes.some((r) => !r.done && !r.expired)) && (await leadsLive({ file, repo: w.slug, env, exec }))) live.push(w.slug);
+  const workspaces = foldWorkspaces(events, { knownRepos: known, liveOrchs: live, now: at }), trust = new Map();
+  const plan = planWorkspaces({ workspaces, trustOf: (bot) => trust.get(bot) ?? trust.set(bot, betaTrust(events, bot, { now: at })).get(bot) });
+  if (dryRun || !plan.length) return { action: "workspaces", steps: plan, ...(dryRun ? { dryRun: true } : {}) };
+  const unlock = tryLock(file, "workspace");
+  if (!unlock) return { action: "busy" };
+  try {
+    const write = (step, kind, fields, key = null) => appendEvent(file, key, () => makeEvent({ author: WS_AUTHOR, role: "system", terminal: null, thread: step.thread, repo: step.slug, kind, idempotency_key: key, ...fields }, now()));
+    const hold = async (step, op, reason, dir = null) => { await write(step, "workspace_hold", { body: reason, workspace: { op, of: step.proposal, dir } }); return { held: reason }; };
+    const out = [];
+    for (const step of plan) {
+      if (step.action === "ask_wake") out.push({ ...step, ...(await hold(step, "wake", "The Lead of " + step.slug + " is dormant and " + step.bot + " proposed this; " + step.bot + "'s record does not let it wake the Lead alone. Confirm to wake it.")) });
+      else if (step.action === "nucleate") out.push({ ...step, ...(await nucleate(step, { file, env, exec, root: root ?? readWorkspaceRoot(env), startLeadFn, leadsLive, onStep, hold, write })) });
+      else if (step.action === "wake") out.push({ ...step, ...(await wake(step, { file, env, exec, root, startLeadFn, leadsLive, hold, write })) });
+    }
+    return { action: "workspaces", steps: out };
+  } finally { unlock(); }
+}
+
+async function nucleate(step, { file, env, exec, root, startLeadFn, leadsLive, onStep, hold, write }) {
+  const { slug } = step, dir = join(root, slug);
+  if (!isValidWorkspaceSlug(slug)) return hold(step, "create", "refused: " + JSON.stringify(slug) + " is not a workspace slug");
+  mkdirSync(root, { recursive: true });
+  const realRoot = realpathSync(root), here = () => lstatOf(dir), git = join(dir, ".git");
+  let st = here();
+  if (st?.isSymbolicLink()) return hold(step, "create", dir + " is a symbolic link: nothing was changed", dir);
+  if (st && !st.isDirectory()) return hold(step, "create", dir + " exists and is not a folder: nothing was changed", dir);
+  if (realpathSync(dirname(dir)) !== realRoot) return hold(step, "create", dir + " does not sit right under " + root + ": nothing was changed", dir);
+  if (st && !lstatOf(git) && readdirSync(dir).length) return hold(step, "create", dir + " exists, is not empty and is not a git repo: nothing was changed. Empty or move it, then confirm again", dir);
+  if (lstatOf(git)?.isSymbolicLink()) return hold(step, "create", git + " is a symbolic link: nothing was changed", dir);
+  if (!st) {
+    try { mkdirSync(dir); } catch (e) { if (e.code !== "EEXIST") throw e; }
+    st = here();
+    if (!st?.isDirectory() || st.isSymbolicLink() || realpathSync(dir) !== join(realRoot, slug)) return hold(step, "create", dir + " changed under the tick: nothing more was done", dir);
+  }
+  await onStep("mkdir", step);
+  if (!lstatOf(git)) {
+    const r = await exec(["git", "init", "--quiet", "--", dir]);
+    if (r.code !== 0 || !lstatOf(git)) return hold(step, "create", "git init " + dir + " failed: " + oneLine(r.stderr || r.stdout || "exit " + r.code), dir);
+  }
+  await onStep("git", step);
+  if (!(await leadsLive({ file, repo: slug, env, exec }))) {
+    const r = await startLeadFn({ file, dir, repo: slug, thread: step.thread, env, exec });
+    if (!r?.ok) return hold(step, "create", "the Lead of " + slug + " did not start: " + (r?.note ?? "no answer"), dir);
+  }
+  await onStep("lead", step);
+  const scoped = addBotRepo(env, step.bot.replace(/^bot:/, ""), slug);
+  await onStep("scope", step);
+  await write(step, "workspace_ready", { body: "Workspace " + slug + " is ready at " + dir + ": git, its Lead, and " + step.bot + (scoped.bot ? " may act in it" : " is no longer on the roster"), workspace: { op: "create", of: step.proposal, dir } }, "workspace_ready:" + step.proposal);
+  return { dir, ready: true };
+}
+
+async function wake(step, { file, env, exec, root, startLeadFn, leadsLive, hold, write }) {
+  const dir = step.dir || (await findCheckout({ file, repo: step.slug, env, exec, root }));
+  if (!dir) return hold(step, "wake", "the Lead of " + step.slug + " cannot be woken: no checkout of it was found");
+  if (!(await leadsLive({ file, repo: step.slug, env, exec }))) {
+    const r = await startLeadFn({ file, dir, repo: step.slug, thread: step.thread, env, exec });
+    if (!r?.ok) return hold(step, "wake", "the Lead of " + step.slug + " did not start: " + (r?.note ?? "no answer"), dir);
+  }
+  await write(step, "workspace_ready", { body: "Woke the Lead of " + step.slug + " for " + step.bot + "'s proposal", workspace: { op: "wake", of: step.proposal, dir } }, "workspace_ready:" + step.proposal);
+  return { dir, woken: true };
 }

@@ -5,7 +5,7 @@ import { outboxRoot } from "./confine.js";
 import { WAKE, feedSeq, look, readThreads } from "./ledger.js";
 import { enqueueNotification, flushNotifyQueue, readArms, seatName, registerPosts, tickWorkerWatchdog, waitsForLead } from "./notify-queue.js";
 import { noticeOutboxPosts, outboxNotices } from "./commands.js";
-import { drainOutboxes } from "./reconciler.js";
+import { drainOutboxes } from "./outbox.js";
 import { kvDrop, kvGet, kvPut } from "./store.js";
 import { claimName } from "./winbox.js";
 

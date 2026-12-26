@@ -77,7 +77,7 @@ test("the brief is a minimal worker prompt: executable check only, red-before-gr
   for (const s of ["Why: 1 dead end; cli/feed.js fixed 3 times in 14d.", "- tried A; failed because B", "Hot files (fixed again and again): cli/feed.js",
     "executable regression test or lint check ONLY", "Never add prose warnings to AGENTS.md", "red-before-green", "passes on the current HEAD",
     "standard gate", HARD_SET.join(", "), "--ack-critical"]) expect(brief).toContain(s);
-  expect(HARD_SET.join(", ")).toBe("cli/guard.js, cli/registry.js, cli/policy.js, core/policy.js, cli/kernel.js, cli/contract.js, core/contract.js, core/manifold.js, cli/cache.js, cli/confine.js, cli/box.js, cli/winbox.js, scripts/harness.sh, install.sh, tests/acyclic.test.js, tests/purity.test.js, tests/layers.test.js, tests/cache.test.js, tests/dst.test.js, tests/comments.test.js, core/bot-contract.js, core/bot-contract.lock.json, tests/bot-contract.test.js, tests/bot-redteam.test.js, core/workspace.js, tests/workspace-phase.test.js, core/bot-spike.js, tests/bot-webhook.test.js, core/ledger.js, core/reconciler.js, .loomr/contract.json");
+  expect(HARD_SET.join(", ")).toBe("cli/guard.js, cli/registry.js, cli/policy.js, core/policy.js, cli/contract.js, core/contract.js, cli/cache.js, cli/confine.js, cli/box.js, cli/winbox.js, scripts/harness.sh, install.sh, tests/acyclic.test.js, tests/purity.test.js, tests/layers.test.js, tests/cache.test.js, tests/comments.test.js, core/bot-contract.js, core/bot-contract.lock.json, tests/bot-contract.test.js, tests/bot-redteam.test.js, core/workspace.js, tests/workspace-phase.test.js, core/bot-spike.js, tests/bot-webhook.test.js, core/ledger.js, .loomr/contract.json");
 });
 
 function desk() {

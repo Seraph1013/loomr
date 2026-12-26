@@ -574,7 +574,7 @@ test("I7: a peer that hangs holds up neither /api nor /v1 of a running serve; th
   await setHook(env, "grok", rx.url);
   console.error = (...a) => errors.push(a.join(" "));
   const srv = serve({ host: "127.0.0.1", port: 0, env, exec: async () => ({ code: 0, stdout: '{"terminals":[]}', stderr: "" }), chat: { watch: () => {}, close: async () => {} },
-    nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 50, webhook: (o) => webhookTick({ ...o, timeoutMs: 1500 }) });
+    nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 50, webhook: (o) => webhookTick({ ...o, timeoutMs: 1500 }) });
   try {
     await Bun.sleep(200);
     await newAsk(s, "app");

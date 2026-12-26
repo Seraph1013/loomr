@@ -133,9 +133,9 @@ test("no product module but cli/main.js imports cli/feed.js, and cli/commands.js
 });
 
 const verifyExits = (files, readFile) => files.flatMap((f) => [...readFile(f).matchAll(/\bkind: "verify",[^\n]*?\bevidence\b(?:: \{[^}\n]*?\bexit: ([^,}\n]+))?/g)].map((m) => f + ": " + (m[1]?.trim() ?? "evidence")));
-test("I2: a verify event takes its exit from the command loomr ran; until C3 the reconciler's confirm is the one place that writes a zero of its own", () => {
+test("I2: a verify event takes its exit from the command loomr ran", () => {
   expect(files.reduce((n, f) => n + read(f).split('kind: "verify"').length - 1, 0)).toBe(verifyExits(files, read).length);
-  expect(verifyExits(files, read).sort()).toEqual(["cli/commands.js: ran.exit", "cli/commands.js: v.exit", "cli/feed.js: evidence", "cli/import-sample.js: r.code", "cli/reconciler.js: 0"]);
+  expect(verifyExits(files, read).sort()).toEqual(["cli/commands.js: ran.exit", "cli/commands.js: v.exit", "cli/feed.js: evidence", "cli/import-sample.js: r.code"]);
   const commands = read("cli/commands.js"), feed = read("cli/feed.js");
   expect(commands).toMatch(/const ran = await runCheck\(argv, /);
   expect(commands).toContain('evidence: { cmd: ran.cmd, exit: ran.exit, head, tree, ');

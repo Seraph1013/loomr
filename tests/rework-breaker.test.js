@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeEvent, readEvents, LEAD_ROLE } from "../cli/ledger.js";
+import { makeEvent, readEvents, } from "../cli/ledger.js";
 import { run } from "../cli/feed.js";
 import { reworkRoundsOf, REWORK_LIMIT, RETHINK_MIN } from "../core/ratchet.js";
 import { spawnExec } from "../cli/runtime.js";
@@ -55,23 +55,6 @@ async function threeRounds(c) {
     expect((await c.rounds()).rounds).toBe(i + 1);
   }
 }
-
-test("the reconciler's relaunches are no Lead rework: 4 resumes and relaunches count 0 rounds, and a Lead's 3 reworks still trip", () => {
-  let n = 0;
-  const ev = (o) => makeEvent({ id: "r" + ++n, repo: "app", thread: T, author: "x", ...o });
-  const evidence = () => ev({ role: "worker", terminal: "w" + n, kind: "evidence", evidence: { cmd: "check", exit: 0, head: String(n).padStart(40, "c"), summary: "ok" } });
-  const relaunch = (id) => ev({ author: "loomr-auto", role: LEAD_ROLE, kind: "dispatch", attempt: id, branch: "wt/t-" + id, assignee: { worker: "claude", terminal: "w" + id, runtime: "hc" } });
-  const events = [ev({ role: LEAD_ROLE, kind: "intent", title: "goal", tier: "L0", owns: ["src/**"] }), relaunch("a1")], rounds = [];
-  for (let i = 2; i <= 5; i++) {
-    events.push(evidence(), ev({ role: "system", kind: "attempt_fail", attempt: "a" + (i - 1), gate: "check", body: "check gate: red" }), ev({ role: "system", kind: "auto_hold", body: "every attempt failed" }), ev({ role: "human", author: "human", kind: "auto_resume", body: "resume" }), relaunch("a" + i));
-    rounds.push(reworkRoundsOf(events, T));
-  }
-  expect(rounds).toEqual(Array(4).fill({ rounds: 0, state: "SUBMITTED", tripped: false }));
-  for (let i = 1; i <= REWORK_LIMIT; i++) {
-    events.push(evidence(), relaunch("b" + i), ev({ role: LEAD_ROLE, kind: i === 2 ? "dispatch" : "reply", ...(i === 2 ? { assignee: { worker: "w", terminal: "t9" } } : {}), body: "redo" }));
-    expect(reworkRoundsOf(events, T)).toEqual({ rounds: i, state: "IDLE", tripped: i === REWORK_LIMIT });
-  }
-});
 
 test("pure counter: multi-AC evidence is one submission, consecutive lead messages are one rework", () => {
   const ev = (kind, role, extra = {}) => makeEvent({ thread: T, repo: "app", author: "a", role, kind, ...extra });

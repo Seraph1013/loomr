@@ -95,7 +95,7 @@ test("opening the settings starts nothing, both buttons say what they do first, 
   const v = new SettingsView(cx); await new Promise((r) => setTimeout(r, 5));
   const el = v.render(cx);
   assert.deepEqual([did("run").length, did("kill").length, applied.length], [0, 0, 0]);
-  assert.match(textOf(byId(el, "set-service")), /may start workers and merge code/); assert.match(textOf(byId(el, "set-worker")), /uses your Claude quota/);
+  assert.match(textOf(byId(el, "set-service")), /runs the repo's observe command/); assert.match(textOf(byId(el, "set-worker")), /uses your Claude quota/);
   assert.ok(byId(el, "service-start") && byId(el, "worker-claude"));
   const dir = new URL("../../mods/loomr/", import.meta.url), users = readdirSync(dir).filter((f) => f.endsWith(".js")).filter((f) => /\bnew (?:Service|WorkerEngine)\(/.test(readFileSync(new URL(f, dir), "utf8")));
   assert.deepEqual(users.sort(), ["newlead.js", "settings.js"], "no command, key, menu or link holds one");

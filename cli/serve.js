@@ -16,7 +16,6 @@ import { mapTerminals, terminalRepos, listLiveOrchestrators } from "./terminals.
 import { isDir, scanSkills } from "./skills.js";
 import { closeWorkspace, openWorkspace, workspaceList } from "./workspace.js";
 import { readPrompts, writePrompts } from "./prompts.js";
-import { autoStatus } from "./reconciler.js";
 import { outlineView, saveOutline, promoteOutlineNode } from "./outline.js";
 import { startLoops } from "./serve-loop.js";
 import { VERSION } from "./update.js";
@@ -474,11 +473,6 @@ export function handler({ env = process.env, exec, chat, modfeedTimeoutMs, state
         const r = await configHandoff({ file, env, exec: runExec, repo, terminal, terminals: (await getHc()).list, chat });
         if (r.delivered?.terminal) dropFeed(r.delivered.terminal);
         return json(r, 200, { "cache-control": "no-store" });
-      }
-      if (req.method === "GET" && path === "/api/auto/status") {
-        const repo = url.searchParams.get("repo") || null;
-        if (repo && !REPO_RE.test(repo)) return bad(400, "repo must match " + REPO_RE.source);
-        return json({ ok: true, repos: await autoStatus({ file, repo, env, exec: runExec }) }, 200, { "cache-control": "no-store" });
       }
       if (req.method === "GET" && path === "/api/body") {
         const id = url.searchParams.get("id");

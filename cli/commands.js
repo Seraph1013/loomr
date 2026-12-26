@@ -7,7 +7,7 @@ import { SAFE_GIT, realPath } from "./confine.js";
 import { nameTaken, selfTrust } from "./winbox.js";
 import { loadContract } from "./contract.js";
 import { kvClaim, kvDrop, kvKeys } from "./store.js";
-import { seatName, insteadOf, ownerOf, armWatchdog, classifyInterrupt, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
+import { seatName, insteadOf, ownerOf, armWatchdog, deliverToLead, enqueueNotification, holds, liveSnapshot, serveAlive, workerNotice } from "./notify-queue.js";
 import { terminalMarkers } from "./registry.js";
 import { quoted } from "../core/herd.js";
 import { exitReader, holdTree } from "./win32.js";
@@ -24,9 +24,9 @@ export class Stale extends Exit { constructor(message) { super(2, message); this
 
 export const callerOf = (env) => ({
   author: env.FEED_AUTHOR || env.USER || "unknown", terminal: env.FEED_TERMINAL || env.HC_TERMINAL_ID || env.REX_BLOCK || null,
-  outbox: env.LOOMR_OUTBOX || null, thread: env.FEED_THREAD || null, attempt: env.FEED_ATTEMPT || null,
+  outbox: env.LOOMR_OUTBOX || null, thread: env.FEED_THREAD || null,
 });
-export const humanCaller = (env) => ({ author: callerOf(env).author, terminal: null, outbox: null, thread: null, attempt: null });
+export const humanCaller = (env) => ({ author: callerOf(env).author, terminal: null, outbox: null, thread: null });
 
 export const appendAs = ({ file, caller, key = null, now = Date.now() }, build) =>
   appendEvent(file, key, (feed) => makeEvent({ author: caller.author, terminal: caller.terminal, idempotency_key: key, ...externalize(feed, build(feed)) }, now));
@@ -152,22 +152,21 @@ function routeReply({ kind, role, body, summary, blockedKind }) {
   if (kind === "blocked" && role !== LEAD_ROLE) return { kind, lead: true, summary: short, text: `BLOCKED:${blockedKind} (${short})` };
   return null;
 }
-const routineOf = (feed, thread) => feed.timeline(thread).some((e) => e.kind === "intent" && (e.tier === "L0" || e.tier === "L1"));
 export async function noticeOutboxPosts({ file, env, exec, posted }) {
   if (!posted.length || env.LOOM_NO_NOTIFY === "1") return [];
   const snap = liveSnapshot({ file, env, exec }), said = [];
   for (const e of posted) {
-    const { target, routine } = look(file, (feed) => ({ target: feed.thread(e.thread), routine: routineOf(feed, e.thread) })), note = target && routeReply({ kind: e.kind, role: e.role, body: e.body, summary: e.evidence?.summary || e.body, blockedKind: e.blocked_kind });
-    if (note && classifyInterrupt({ kind: note.kind, auto: routine }) !== "piggyback") said.push(await noticeToLead({ file, env, exec, snap, target, note, sender: null }).catch(() => null));
+    const target = readThread(file, e.thread), note = target && routeReply({ kind: e.kind, role: e.role, body: e.body, summary: e.evidence?.summary || e.body, blockedKind: e.blocked_kind });
+    if (note) said.push(await noticeToLead({ file, env, exec, snap, target, note, sender: null }).catch(() => null));
   }
   return said;
 }
 const WIN = process.platform === "win32";
 export function outboxNotices(file, posted) {
   return posted.flatMap((e) => {
-    const { target, routine } = look(file, (feed) => ({ target: feed.thread(e.thread), routine: routineOf(feed, e.thread) }));
+    const target = readThread(file, e.thread);
     const note = target && routeReply({ kind: e.kind, role: e.role, body: e.body, summary: e.evidence?.summary || e.body, blockedKind: e.blocked_kind });
-    if (!note || classifyInterrupt({ kind: note.kind, auto: routine }) === "piggyback") return [];
+    if (!note) return [];
     return [{ to: ownerOf(file, target), runtime: "hc", thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, event: e.id }];
   });
 }
@@ -375,7 +374,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     const { writeOutboxDraft } = await import("./confine.js"), path = writeOutboxDraft(caller.outbox, { kind, body, evidence, options: opts, dead_ends: dead, idempotency_key: idempotencyKey, blocked_kind: blockedKind ?? null, blocked_head: blocking ? blockedHead : null });
     return { outbox: path, thread };
   }
-  let target = null, prevUpdated = null, routine = false, unclear = false, limit = null, agreed = false;
+  let target = null, prevUpdated = null, unclear = false, limit = null, agreed = false;
   const foreign = rework && !takeOver ? await foreignLead(file, { caller: caller.terminal, t: readThread(file, thread), env, exec }) : null;
   if (foreign) fail(foreign);
   const says = kind === "reply" && role === "human" && approvesNow({ approve, body });
@@ -391,7 +390,6 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
   const written = appendAs({ file, caller, key: idempotencyKey, now }, (feed) => {
     target = threadIn(feed, thread); prevUpdated = target.updated;
     if (rework) reworkGate(feed.trail(target.thread), target.thread, rethink);
-    routine = routineOf(feed, target.thread);
     const stale = pinned && staleApproval(target, forEvent, forHead);
     if (stale) throw new Stale(stale);
     const approves = says && target.blocked_kind === "awaiting_approval";
@@ -399,7 +397,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
     if (approve && !approves) throw new Stale("nothing in " + target.thread + " waits for an approval now");
     limit = role === "human" && (kind === "reply" || kind === "decision") && target.blocked_event_id ? feed.event(target.blocked_event_id)?.limit ?? null : null; agreed = approves;
     unclear = !approves && kind === "reply" && role === "human" && target.blocked_kind === "awaiting_approval";
-    return { kind, role, thread: target.thread, repo: target.repo, blocked_kind: blockedKind ?? null, body, evidence, options: opts, dead_ends: dead, attempt: caller.thread === target.thread ? caller.attempt : null,
+    return { kind, role, thread: target.thread, repo: target.repo, blocked_kind: blockedKind ?? null, body, evidence, options: opts, dead_ends: dead,
       blocked_head: blocking ? blockedHead ?? askedHead(blockedKind, target) : null,
       approval_of: approves ? target.blocked_event_id : null, approved_head: approves ? target.blocked_head : null, approve: approves && approve ? true : null, rethink, to_bot: toBot || null };
   });
@@ -433,7 +431,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
         note = role === "human" && !delivered ? { kind: "reply", lead: true, summary: clip(summary, 80), text: limit ? settledLimit(limit, agreed, clip(summary, 80), now) : `human answered (${clip(summary, 80)})${miss ? " · " + miss : ""}` } : null;
         if (miss && !note) notes.push("recorded only, " + miss);
       }
-      if (note && classifyInterrupt({ kind: note.kind, auto: routine }) !== "piggyback") {
+      if (note) {
         const said = await noticeToLead({ file, env, exec, snap, target, note, sender: caller.terminal });
         if (said) notes.push(said);
       }
@@ -445,7 +443,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
 }
 const threadIn = (feed, id) => { if (!id) usage("reply needs <thread>"); return feed.thread(id) ?? usage("unknown thread: " + id); };
 
-export const unlockedBy = (changes) => changes.filter(({ before, after: t }) => !t.retired && !t.verified && !t.tier && t.needs.length > 0 && t.needs_open.length === 0 && (before?.needs_open.length ?? 0) > 0)
+export const unlockedBy = (changes) => changes.filter(({ before, after: t }) => !t.retired && !t.verified && t.needs.length > 0 && t.needs_open.length === 0 && (before?.needs_open.length ?? 0) > 0)
   .map((c) => c.after).sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : 0));
 export async function announceUnlocked({ file, env, exec, sender, changes }) {
   const unlocked = unlockedBy(changes), lines = [];

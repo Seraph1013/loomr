@@ -197,23 +197,6 @@ export async function routeModel({ title, body }, { env = {}, settings = decisio
   return { tier, model: settings[tier + "_model"], provider: r.provider, confidence };
 }
 
-export const TIER_QUESTION = {
-  type: "choice",
-  instructions: "Which autonomous delivery tier fits this software goal? Pick the lightest one that is safe.",
-  criteria: {
-    L0: "One worker is enough: a well-scoped, reversible change whose acceptance a machine can check",
-    L1: "Race several models, the first proven branch wins: harder or ambiguous work one attempt may well get wrong, still reversible and machine-checkable",
-    L2: "A human approves before it starts: an irreversible boundary such as a production deploy, a public push or deleting data, or a visual or taste sign-off",
-  },
-};
-export async function classifyTier({ title, body, owns }, { env = {}, settings = decisionSettings(env), fetch, timeoutMs } = {}) {
-  if (!settings.active) return null;
-  const r = await decide({ input: taskInput({ title, body, owns }), questions: { tier: TIER_QUESTION } }, { env, settings, fetch, timeoutMs });
-  if (!r.ok) return null;
-  const { value: tier, confidence } = r.answers.tier;
-  return { tier, confidence, provider: r.provider, model: r.model };
-}
-
 export function parseDecideArgs(args) {
   const res = { input: null, questions: null, questionsJson: null, json: false, help: false }, qs = [];
   const err = (error) => ({ error });

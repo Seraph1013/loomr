@@ -21,8 +21,8 @@ test("classifyFiles: the guard, the harness and the installer are critical, alon
   }
 });
 
-test("classifyFiles: the merge judge, its manifold, the action cache, the contract reader, the pure halves in core/ and the contract are critical", () => {
-  for (const f of ["cli/kernel.js", "core/manifold.js", "cli/cache.js", "cli/contract.js", "core/contract.js", "core/policy.js", "tests/layers.test.js", ".loomr/contract.json"]) {
+test("classifyFiles: the action cache, the contract reader, the pure halves in core/ and the contract are critical", () => {
+  for (const f of ["cli/cache.js", "cli/contract.js", "core/contract.js", "core/policy.js", "tests/layers.test.js", ".loomr/contract.json"]) {
     expect([f, classifyFiles([f])]).toEqual([f, "critical"]);
     expect([f, classifyFiles(["README.md", "cli/feed.js", f])]).toEqual([f, "critical"]);
   }

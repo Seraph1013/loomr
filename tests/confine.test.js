@@ -8,8 +8,7 @@ import { appendEvent, fullBody, makeEvent, readEvents, readThread } from "../cli
 import { logText, refuse, rows, seed } from "./store-fixture.js";
 import { run } from "../cli/feed.js";
 import { DRAFT_BYTES, HOST_SECRET_ENV, SANDBOX_EXEC, bwrapArgv, scrubbedEnv, claudeSlug, confineArgv, darwinProfile, detectSandbox, drainOutbox, engineState, outboxRoot, prepareOutbox, readOutboxMeta, realPath, writeOutboxDraft } from "../cli/confine.js";
-import { detectContract, runContract } from "../cli/contract.js";
-import { drainOutboxes, runReconcileTick } from "../cli/reconciler.js";
+import { drainOutboxes } from "../cli/outbox.js";
 import { serve } from "../cli/serve.js";
 import { NOTIFY_FLUSH_MS, postOutboxes } from "../cli/serve-loop.js";
 import { dropClone, ensureClone } from "../cli/launch.js";
@@ -233,7 +232,7 @@ test("outbox: an append that fails on I/O keeps the draft for the next drain", a
   expect(r.events().at(-1).body).toBe("later");
 });
 
-test("loomr reply with LOOMR_OUTBOX writes a draft and never opens the store; the reconciler's tick posts it, its long body in the store", async () => {
+test("loomr reply with LOOMR_OUTBOX writes a draft and never opens the store; the host's drain posts it, its long body in the store", async () => {
   const r = await feedRig(), before = logText(r.file), env = { FEED_FILE: r.file, LOOMR_OUTBOX: r.box, FEED_AUTHOR: "spoof", LOOM_NO_NOTIFY: "1", FEED_LIVE: "" };
   closeDb(r.file);
   chmodSync(r.file, 0o000);
@@ -246,7 +245,7 @@ test("loomr reply with LOOMR_OUTBOX writes a draft and never opens the store; th
   await expect(run(["reply", "T1", "--kind", "progress", "x"], { env: { ...env, LOOMR_OUTBOX: join(r.root, "nobody") } })).rejects.toThrow("no outbox meta");
   chmodSync(r.file, 0o644);
   expect(logText(r.file)).toBe(before);
-  expect((await runReconcileTick({ file: r.file, env: { ...env, HOME: r.dir } })).action).toBe("sweep");
+  expect((await drainOutboxes(r.file)).drained).toHaveLength(2);
   const [ev, blocked] = r.events().slice(1);
   expect(ev).toMatchObject({ kind: "evidence", role: "worker", author: "claude-T1", attempt: "a1", evidence: { cmd: "./scripts/harness.sh check", exit: 0, head: "abc1234", summary: "green" } });
   expect(ev.body_ref.bytes).toBe(long.length);
@@ -298,7 +297,7 @@ test("serve's 2s loop drains a confined worker's outbox into the ledger and tell
   expect(await postOutboxes({ file: r.file, env: { FEED_FILE: r.file }, exec, state })).toEqual([]);
   expect(calls.filter((c) => c[1] === "send")).toHaveLength(1);
   expect(NOTIFY_FLUSH_MS).toBe(2000);
-  const s = serve({ port: 0, env: { FEED_FILE: r.file, LOOM_NO_NOTIFY: "1" }, exec, chat: { watch() {}, async close() {} }, nudgeEveryMs: 0, notifyFlushMs: 25, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0, updateMs: 0 });
+  const s = serve({ port: 0, env: { FEED_FILE: r.file, LOOM_NO_NOTIFY: "1" }, exec, chat: { watch() {}, async close() {} }, nudgeEveryMs: 0, notifyFlushMs: 25, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0, updateMs: 0 });
   try {
     writeOutboxDraft(r.box, { kind: "progress", body: "via serve" });
     const t0 = Date.now();
@@ -361,24 +360,6 @@ test("retire: with no sandbox on the host and no LOOMR_NO_SANDBOX=1, a clone is 
   if (detectSandbox()) return;
   const r = cloneRig(), c = await ensureClone(r.main, "T1-a1");
   expect((await worktreeGuard(spawnExec, c.dir, true, { ...NO, LOOMR_NO_SANDBOX: undefined })).note).toContain("no sandbox here");
-});
-
-test("the scaffolded deliver runs no hook and no fsmonitor a branch could have planted in .git", () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "dlv-"))), pwn = (n) => join(dir, "pwned-" + n);
-  sh("git init -q -b main r && cd r && echo 1 > a && git add a && git commit -qm a && git checkout -qb wt/x && echo 2 > b && git add b && git commit -qm b && git checkout -q main && echo 3 > c && git add c && git commit -qm c", dir);
-  const repo = join(dir, "r"), head = sh("git rev-parse wt/x", repo).out.trim();
-  writeFileSync(join(repo, ".git/hooks/post-merge"), "#!/bin/sh\ntouch " + pwn("hook") + "\n", { mode: 0o755 });
-  writeFileSync(join(dir, "fsm.sh"), "#!/bin/sh\ntouch " + pwn("fsmonitor") + "\n", { mode: 0o755 });
-  sh("git config core.fsmonitor " + join(dir, "fsm.sh"), repo);
-  const { deliver } = detectContract(repo);
-  expect(deliver).toContain("-c core.hooksPath=/dev/null -c core.fsmonitor=false");
-  return runContract(repo, deliver, { ...GITENV, LOOMR_HEAD: head }).then((r) => {
-    expect(r).toEqual({ ok: true, note: null });
-    expect(existsSync(join(repo, "b"))).toBe(true);
-    expect([existsSync(pwn("hook")), existsSync(pwn("fsmonitor"))]).toEqual([false, false]);
-    sh("git checkout -qb wt/y HEAD~1 && echo 4 > d && git add d && git commit -qm d && git checkout -q main && git merge -q --no-edit wt/y", repo);
-    expect([existsSync(pwn("hook")), existsSync(pwn("fsmonitor"))]).toEqual([true, true]);
-  });
 });
 
 describe.skipIf(SBX !== "sandbox-exec")("sandbox-exec", () => {

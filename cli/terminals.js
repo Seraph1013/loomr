@@ -1,9 +1,12 @@
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
 import { readFileSync, statSync } from "node:fs";
 import { makeRuntime, NoAnswer, noAnswer, spawnExec } from "./runtime.js";
 import { customNames, guardedTerminals, terminalMarkers } from "./registry.js";
 import { readThreads, repoOfCwd, DEFAULT_FILE } from "./ledger.js";
 import { REPO_RE } from "./chat.js";
+import { readWorkspaceRoot } from "./config.js";
+import { homeOf } from "./db.js";
 
 export const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell", "nu", "pwsh", "tmux"]);
 export const bare = (a) => String(a ?? "").replace(/^hc:/, "");
@@ -41,6 +44,21 @@ export function gitRepoName(dir) {
     }
     if (d === dirname(d)) return null;
   }
+}
+
+export async function findCheckout({ file, repo, env, exec, root = null }) {
+  const here = (dir) => typeof dir === "string" && gitRepoName(dir) === repo;
+  const trees = readThreads(file).filter((t) => t.repo === repo && t.worktree).sort((a, b) => (a.dispatched_at < b.dispatched_at ? 1 : -1)).map((t) => t.worktree);
+  let under = root;
+  if (!under) try { under = readWorkspaceRoot(env); } catch {}
+  return trees.find(here) ?? (await hcTerminals(exec)).map((t) => t.cwd).find(here) ?? [...(under ? [join(under, repo)] : []), join(homeOf(env) || homedir(), repo)].find(here) ?? null;
+}
+
+export async function checkoutOf({ file, repo, env, exec }) {
+  const dir = await findCheckout({ file, repo, env, exec });
+  if (!dir) return null;
+  const r = await exec(["git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir"]).catch(() => null), common = r?.code === 0 ? String(r.stdout).trim() : "";
+  return common.endsWith("/.git") ? dirname(common) : dir;
 }
 
 export function terminalRepos({ file = null, threads = [], terminals = [] } = {}) {

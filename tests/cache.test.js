@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { ACTION_CLOSURES, DEFAULT_CLOSURES, areClosuresDisjoint, cacheCommand, closureKey, readActionCache, touchedClosures, writeActionCache } from "../cli/cache.js";
+import { ACTION_CLOSURES, DEFAULT_CLOSURES, cacheCommand, closureKey, readActionCache, touchedClosures, writeActionCache } from "../cli/cache.js";
 
 const kernel = (path) => path.replace(/^mods\/[^/]+\/core\/([^/]+\.js)$/, "core/$1");
 
@@ -116,36 +116,6 @@ test("touchedClosures: a custom closure takes paths, folders with or without a s
   expect(of("app/[id]/*", "app/[id]/page.js", "app/i/page.js")).toEqual([1, 0]);
 });
 
-test("areClosuresDisjoint: strictly orthogonal edits commute, in either order", () => {
-  const both = (a, b, closures) => { const r = areClosuresDisjoint(a, b, closures); expect([a, b, areClosuresDisjoint(b, a, closures)]).toEqual([a, b, r]); return r; };
-  expect(both(["web/index.html"], ["mods/loomr/main.js"])).toBe(true);
-  expect(both(["web/index.html", "web/smoke.js"], ["scripts/bench.js", "tests/kernel.test.js"])).toBe(true);
-  expect(both(["web/package.json"], ["mods/loomr/main.js", "tests/loomr/a.test.mjs"])).toBe(true);
-  for (const [a, b] of [
-    [["web/src/app.js"], ["core/herd.js"]], [["web/src/app.js"], ["tests/kernel.test.js"]], [["core/herd.js"], ["cli/kernel.js"]], [["web/index.html"], ["cli/kernel.js"]],
-    [["web/a.js"], ["web/a.js"]], [["web/a.js"], ["web/b.js"]],
-    [["core/view.js"], ["web/a.js"]], [["core/view.js"], ["core/herd.js"]], [["core/view.js"], ["cli/kernel.js"]],
-    [["cli/feed.js"], ["web/a.js"]], [["cli/feed.js"], ["core/herd.js"]], [["cli/feed.js"], ["cli/kernel.js"]],
-    [["cli/serve.js"], ["web/a.js"]], [["tests/loomr/a.test.mjs"], ["cli/kernel.js"]], [["package.json"], ["web/a.js"]], [["web/a.js", "cli/feed.js"], ["core/herd.js"]],
-  ]) expect([a, b, both(a, b)]).toEqual([a, b, false]);
-  const own = { api: ["api/", "shared/"], ui: ["ui/", "shared/"] };
-  expect([both(["api/a.go"], ["ui/b.ts"], own), both(["shared/s.ts"], ["ui/b.ts"], own), both(["web/a.js"], ["cli/kernel.js"], own)]).toEqual([true, false, false]);
-});
-
-test("areClosuresDisjoint: a file no closure reads, or a change with no known files, is never disjoint", () => {
-  for (const unknown of [["install.sh"], ["web/a.js", "install.sh"], [], undefined, null]) for (const pair of [[unknown, ["cli/kernel.js"]], [["cli/kernel.js"], unknown], [unknown, unknown]]) expect([pair, areClosuresDisjoint(...pair)]).toEqual([pair, false]);
-});
-
-test("closures compile each glob once, however many files and pairs they judge", () => {
-  const Glob = Bun.Glob, made = [];
-  Bun.Glob = class extends Glob { constructor(p) { super(p); made.push(p); } };
-  try {
-    const own = { once: ["once/*/x.js"], other: ["other/**/y.js"] };
-    for (let i = 0; i < 20; i++) expect([areClosuresDisjoint(["once/" + i + "/x.js"], ["other/" + i + "/y.js"], own), areClosuresDisjoint(["once/a/x.js"], ["once/b/x.js"], own)]).toEqual([true, false]);
-  } finally { Bun.Glob = Glob; }
-  expect(made.sort()).toEqual(["once/*/x.js", "other/**/y.js"]);
-});
-
 test("every declared closure is closed under import: what a file in it loads, statically or not, is in it too", () => {
   const ROOT = join(import.meta.dir, ".."), js = new Bun.Transpiler({ loader: "jsx" });
   const tracked = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "-z"]).stdout.toString().split("\0").filter(Boolean), code = (f) => /\.(m?js|jsx)$/.test(f);
@@ -161,8 +131,6 @@ test("every declared closure is closed under import: what a file in it loads, st
     for (const f of tracked.filter((f) => code(f) && covered(f))) walk(f, "declared");
   }
   expect(leaks).toEqual({});
-  expect(areClosuresDisjoint(["core/herd.js"], ["web/src/chat.jsx"])).toBe(false);
-  expect(areClosuresDisjoint(["core/herd.js"], ["mods/loomr/loomr.js"])).toBe(false);
   expect(touchedClosures(["core/herd.js"])).toEqual(["web", "mods", "cli"]);
   expect(kernel("mods/loomr/core/herd.js")).toBe("core/herd.js");
 });

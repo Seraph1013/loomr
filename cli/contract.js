@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnExec } from "./runtime.js";
-import { CONTRACT_PATH, contractCommand, parseContract } from "../core/contract.js";
+import { CONTRACT_PATH, parseContract } from "../core/contract.js";
 import { quoted } from "../core/herd.js";
 
 export async function loadContract(repoDir, { ref = "main", exec = spawnExec } = {}) {
@@ -48,13 +48,6 @@ export async function verifyPlan({ dir, argv, exec, vars = {} }) {
   if (!same) return { basis: "reference", steps: [argv], check, note: null, vars: {} };
   const { steps, note } = contractSteps(check);
   return steps[0][0] === null ? { error: "its check needs sh, which Git for Windows brings, and there is none here" } : { basis: "contract", steps, check, note, vars };
-}
-
-export async function runContract(dir, command, vars, exec = spawnExec) {
-  const r = await Promise.resolve().then(() => exec(contractCommand(dir, command, vars))).catch((e) => ({ code: 127, stdout: "", stderr: String(e?.message ?? e) }));
-  if (r.code === 0) return { ok: true, note: null };
-  const said = (String(r.stderr ?? "").trim() || String(r.stdout ?? "").trim()).replace(/\s+/g, " ");
-  return { ok: false, note: said.length > 400 ? said.slice(0, 200) + " \u2026 " + said.slice(-200) : said || "exited " + r.code };
 }
 
 const MERGE = `git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }; [ "$(git symbolic-ref --short HEAD)" = main ] || { echo 'main is not checked out' >&2; exit 1; }; git merge --no-edit "$LOOMR_HEAD" || { git merge --abort; exit 1; }`;

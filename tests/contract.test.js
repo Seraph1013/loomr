@@ -2,11 +2,10 @@ import { test, expect } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { detectContract, initContract, loadContract, runContract } from "../cli/contract.js";
-import { CONTRACT_PATH, contractCommand, parseContract, setpointTrigger } from "../core/contract.js";
+import { detectContract, initContract, loadContract } from "../cli/contract.js";
+import { CONTRACT_PATH, parseContract, setpointTrigger } from "../core/contract.js";
 import { run } from "../cli/feed.js";
 import { readEvents } from "../cli/ledger.js";
-import { spawnExec } from "../cli/runtime.js";
 
 const GOOD = { version: 1, critical: ["infra/"], check: "make check", deliver: "make deploy", probe: "curl -f x" };
 const MISSING = { ok: false, missing: true, error: "missing .loomr/contract.json \u2014 run loomr init" };
@@ -44,7 +43,7 @@ test("a contract is strict, and always guards itself", () => {
 test("loomr's own contract is valid, ships through the harness and never pushes", async () => {
   const own = parseContract(readFileSync(join(import.meta.dir, "..", CONTRACT_PATH), "utf8"));
   expect(own).toEqual({ ok: true, contract: {
-    version: 1, critical: ["cli/guard.js", "cli/registry.js", "cli/policy.js", "core/policy.js", "cli/kernel.js", "cli/contract.js", "core/contract.js", "core/manifold.js", "cli/cache.js", "cli/confine.js", "cli/box.js", "cli/winbox.js", "scripts/harness.sh", "install.sh", "tests/acyclic.test.js", "tests/purity.test.js", "tests/layers.test.js", "tests/cache.test.js", "tests/dst.test.js", "tests/comments.test.js", "core/bot-contract.js", "core/bot-contract.lock.json", "tests/bot-contract.test.js", "tests/bot-redteam.test.js", "core/workspace.js", "tests/workspace-phase.test.js", "core/bot-spike.js", "tests/bot-webhook.test.js", "core/ledger.js", "core/reconciler.js", CONTRACT_PATH],
+    version: 1, critical: ["cli/guard.js", "cli/registry.js", "cli/policy.js", "core/policy.js", "cli/contract.js", "core/contract.js", "cli/cache.js", "cli/confine.js", "cli/box.js", "cli/winbox.js", "scripts/harness.sh", "install.sh", "tests/acyclic.test.js", "tests/purity.test.js", "tests/layers.test.js", "tests/cache.test.js", "tests/comments.test.js", "core/bot-contract.js", "core/bot-contract.lock.json", "tests/bot-contract.test.js", "tests/bot-redteam.test.js", "core/workspace.js", "tests/workspace-phase.test.js", "core/bot-spike.js", "tests/bot-webhook.test.js", "core/ledger.js", CONTRACT_PATH],
     check: "./scripts/harness.sh check", deliver: './scripts/harness.sh ship --merge "$LOOMR_BRANCH" --retire', probe: null, observe: "./scripts/observe.sh", require_setpoint: false, observe_fanin: true, observe_paths: ["cli/serve.js", "cli/orch-bridge.js", "cli/db.js", "cli/migrate.js", "web/src/chat.jsx", "web/src/data.js"] } });
   expect(JSON.stringify(own)).not.toMatch(/--push|--ack-critical/);
   for (const p of own.contract.critical) expect([p, existsSync(join(import.meta.dir, "..", p))]).toEqual([p, true]);
@@ -84,19 +83,6 @@ test("only a repo without a single commit is read from its working tree", async 
   expect(await loadContract(fresh.dir, { exec: async () => { throw new Error("no git"); } })).toMatchObject({ ok: false, error: expect.stringContaining("no git") });
 });
 
-test("a command runs in its folder with its variables, and a failure is told by its start and its end", async () => {
-  const { dir } = repo(), odd = "a b; $(touch PWNED) 'q'";
-  const r = await spawnExec(contractCommand(dir, 'pwd; printf "%s|%s" "$LOOMR_BRANCH" "${HOME-unset}"', { LOOMR_BRANCH: odd, HOME: null }));
-  expect([r.code, r.stdout, existsSync(join(dir, "PWNED"))]).toEqual([0, dir + "\n" + odd + "|unset", false]);
-  expect(await runContract(dir, "true", {})).toEqual({ ok: true, note: null });
-  expect(await runContract(dir, "echo out; echo err >&2; exit 3", {})).toEqual({ ok: false, note: "err" });
-  expect(await runContract(dir, "exit 3", {})).toEqual({ ok: false, note: "exited 3" });
-  const { note } = await runContract(dir, "echo first; seq 1 2000; echo last; exit 1", {});
-  expect(note).toMatch(/^first 1 2 .* \u2026 .* 2000 last$/);
-  expect(note.length).toBeLessThan(410);
-  expect((await runContract(join(dir, "gone"), "true", {})).ok).toBe(false);
-});
-
 const STACKS = {
   "a harness that ships": [{ "scripts/harness.sh": "usage: check | ship --merge <b> --retire", "package.json": { scripts: { test: "x" } } }, "./scripts/harness.sh check", './scripts/harness.sh ship --merge "$LOOMR_BRANCH" --retire', ["scripts/harness.sh", "package.json"]],
   "a harness that only checks": [{ "scripts/harness.sh": "usage: check" }, "./scripts/harness.sh check", /git merge/, ["scripts/harness.sh"]],
@@ -124,7 +110,7 @@ test("with no check to be found, the scaffolded one fails until a person sets it
   for (const files of [{ "notes.txt": "" }, { "package.json": { scripts: { test: 'echo "Error: no test specified" && exit 1' } } }, { "package.json": "broken" }]) {
     const r = repo(files), { out } = await run(["init", "--dir", r.dir], { env: {} });
     expect(out).toContain("! no check command found");
-    expect(await runContract(r.dir, detectContract(r.dir).check, {})).toEqual({ ok: false, note: "set the check command in " + CONTRACT_PATH });
+    expect(detectContract(r.dir).check).toBe("echo 'set the check command in " + CONTRACT_PATH + "' >&2; exit 1");
   }
 });
 
@@ -139,23 +125,6 @@ test("init keeps an existing contract unless --force, writes at the repo's root,
   const plain = mkdtempSync(join(tmpdir(), "plain-"));
   for (const bad of [["--dir", plain], ["--dir", join(plain, "gone")], ["extra"]]) await expect(init(...bad)).rejects.toMatchObject({ exit: 2 });
   expect((await run(["--help"], { env: {} })).out).toContain("loomr init [--dir <path>] [--force]");
-});
-
-test("the scaffolded deliver merges the proven commit into main, twice is once, and a conflict leaves main as it was", async () => {
-  const r = repo({ "a.txt": "1\n" }), { deliver } = detectContract(r.dir), me = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-  r.git("checkout", "-q", "-b", "wt/a"); r.save({ "b.txt": "2\n" });
-  const head = r.git("rev-parse", "HEAD"), go = (LOOMR_HEAD) => runContract(r.dir, deliver, { ...me, LOOMR_HEAD });
-  expect(await go(head)).toEqual({ ok: false, note: "main is not checked out" });
-  r.git("checkout", "-q", "main"); r.save({ "c.txt": "3\n" });
-  expect(await go(head)).toEqual({ ok: true, note: null });
-  const merged = r.git("rev-parse", "HEAD");
-  expect([await go(head), r.git("rev-parse", "HEAD"), existsSync(join(r.dir, "b.txt"))]).toEqual([{ ok: true, note: null }, merged, true]);
-  r.git("checkout", "-q", "-b", "wt/b"); r.save({ "a.txt": "branch\n" });
-  const clash = r.git("rev-parse", "HEAD");
-  r.git("checkout", "-q", "main"); r.save({ "a.txt": "main\n" });
-  const before = r.git("rev-parse", "HEAD");
-  expect((await go(clash)).ok).toBe(false);
-  expect([r.git("rev-parse", "HEAD"), r.git("status", "--porcelain")]).toEqual([before, ""]);
 });
 
 test("require_setpoint on main: post and apply refuse a thread without a setpoint, and write nothing", async () => {

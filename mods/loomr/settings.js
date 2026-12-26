@@ -82,7 +82,7 @@ export class SettingsView {
     const s = this.service, act = (id, label, fn, kind = "sec", off = false) => D.button(div().id(id), t, { kind, off, fn: (cx) => cx.spawn((cx) => fn.call(s, cx)) }).child(label);
     const body = h_flex().gap(SPACE.s1).when(s.sure, (el) => el.child(act("service-stop-yes", tr("Stop it"), s.stop, "dan")).child(act("service-stop-no", tr("Cancel"), s.keep, "ghost")))
       .when(!s.sure && s.can(), (el) => el.child(act("service-start", tr("Start"), s.start, "pri", s.running()))).when(!s.sure && s.state === "on" && Boolean(s.address), (el) => el.child(act("service-stop", tr("Stop"), s.stop)));
-    return settingLine(t, "set-service", tr("Background service"), [tr("The web page, editing the outline and automatic goals need it. While it runs it moves automatic goals on: it may start workers and merge code."), s.sure ? tr("Stopping ends the web page and automatic goals, and breaks off a check or a merge that is under way. Workers it started keep running.") : s.says()].join("\n"), body);
+    return settingLine(t, "set-service", tr("Background service"), [tr("The web page and editing the outline need it. While it runs it also delivers notices and runs the repo's observe command."), s.sure ? tr("Stopping ends the web page and breaks off a check that is under way. Workers keep running.") : s.says()].join("\n"), body);
   }
 
   engineLine(t) {

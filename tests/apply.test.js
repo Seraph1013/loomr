@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { readEvents, fullBody } from "../cli/ledger.js";
 import { foldThreads } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
-import { foldAutoState, planReconcile } from "../core/reconciler.js";
 import { logText, refuse } from "./store-fixture.js";
 
 function rig() {
@@ -14,26 +13,25 @@ function rig() {
   const apply = (plan, args = [], now) => cli(["apply", "-", ...args], typeof plan === "string" ? plan : JSON.stringify(plan), now);
   return { dir, file, cli, apply, log: () => (existsSync(file) ? logText(file) : ""), events: () => readEvents(file) };
 }
-const step = (id, needs = [], more = {}) => ({ id, title: "Step " + id, body: "do " + id, tier: "L0", owns: ["cli/" + id + ".js"], needs, ...more });
-const PLAN = { repo: "app", steps: [step("a"), step("b", ["a"], { tier: "L1" }), step("c", ["b"], { tier: "L2", owns: ["deploy/"] })] };
+const step = (id, needs = [], more = {}) => ({ id, title: "Step " + id, body: "do " + id, owns: ["cli/" + id + ".js"], needs, ...more });
+const PLAN = { repo: "app", steps: [step("a"), step("b", ["a"]), step("c", ["b"], { owns: ["deploy/"] })] };
 
-test("apply posts every step as a goal, with local needs turned into the new thread ids", async () => {
+test("apply posts every step as a thread, with local needs turned into the new thread ids", async () => {
   const r = rig(), out = JSON.parse(await r.apply(PLAN, ["--json"]));
   const [a, b, c] = out.created.map((x) => x.thread);
   expect(out).toEqual({ ok: true, repo: "app", created: [
-    { alias: "a", thread: a, tier: "L0", needs: [], owns: ["cli/a.js"] },
-    { alias: "b", thread: b, tier: "L1", needs: [a], owns: ["cli/b.js"] },
-    { alias: "c", thread: c, tier: "L2", needs: [b], owns: ["deploy/"] },
+    { alias: "a", thread: a, needs: [], owns: ["cli/a.js"] },
+    { alias: "b", thread: b, needs: [a], owns: ["cli/b.js"] },
+    { alias: "c", thread: c, needs: [b], owns: ["deploy/"] },
   ] });
   expect(new Set([a, b, c]).size).toBe(3);
   const events = await r.events();
-  expect(events.map((e) => [e.kind, e.role, e.author, e.terminal, e.repo, e.thread, e.title, e.body, e.tier, e.owns, e.needs])).toEqual([
-    ["intent", "orchestrator", "lead", "t1", "app", a, "Step a", "do a", "L0", ["cli/a.js"], []],
-    ["intent", "orchestrator", "lead", "t1", "app", b, "Step b", "do b", "L1", ["cli/b.js"], [a]],
-    ["intent", "orchestrator", "lead", "t1", "app", c, "Step c", "do c", "L2", ["deploy/"], [b]],
+  expect(events.map((e) => [e.kind, e.role, e.author, e.terminal, e.repo, e.thread, e.title, e.body, e.owns, e.needs])).toEqual([
+    ["intent", "orchestrator", "lead", "t1", "app", a, "Step a", "do a", ["cli/a.js"], []],
+    ["intent", "orchestrator", "lead", "t1", "app", b, "Step b", "do b", ["cli/b.js"], [a]],
+    ["intent", "orchestrator", "lead", "t1", "app", c, "Step c", "do c", ["deploy/"], [b]],
   ]);
-  const threads = foldThreads(events), autoState = foldAutoState(events);
-  expect(planReconcile({ threads, autoState, liveTerminals: [], wipLimit: 9, repo: "app" })).toMatchObject({ action: "launch", thread: a });
+  const threads = foldThreads(events);
   expect(threads.map((t) => t.needs_open)).toEqual([[], [a], [b]]);
 });
 
@@ -45,13 +43,13 @@ test("steps are written in topological order whatever the plan's order, ties in 
   expect((await r.events()).map((e) => e.thread)).toEqual(created.map((x) => x.thread));
 });
 
-test("needs may name an existing thread; tier defaults to L0, L2 may leave owns out, --repo wins over the plan", async () => {
+test("needs may name an existing thread; owns may be left out, --repo wins over the plan", async () => {
   const r = rig();
   await r.cli(["post", "--repo", "app", "--title", "old", "--thread", "T1"]);
-  const plan = { repo: "app", steps: [{ id: "a", title: "A", owns: ["./src/", "src/"], needs: ["T1", "T1"] }, { id: "z", title: "Z", tier: "L2", needs: ["a"] }] };
+  const plan = { repo: "app", steps: [{ id: "a", title: "A", owns: ["./src/", "src/"], needs: ["T1", "T1"] }, { id: "z", title: "Z", needs: ["a"] }] };
   const out = JSON.parse(await r.apply(plan, ["--json", "--repo", "other"]));
-  expect(out).toMatchObject({ repo: "other", created: [{ tier: "L0", needs: ["T1"], owns: ["src/", "src/"] }, { tier: "L2", needs: [out.created[0].thread], owns: [] }] });
-  expect((await r.events()).slice(1).map((e) => [e.repo, e.tier, "owns" in e, e.body])).toEqual([["other", "L0", true, null], ["other", "L2", false, null]]);
+  expect(out).toMatchObject({ repo: "other", created: [{ needs: ["T1"], owns: ["src/", "src/"] }, { needs: [out.created[0].thread], owns: [] }] });
+  expect((await r.events()).slice(1).map((e) => [e.repo, "owns" in e, e.body])).toEqual([["other", true, null], ["other", false, null]]);
 });
 
 const BAD = {
@@ -67,10 +65,7 @@ const BAD = {
   "duplicate id": [{ repo: "app", steps: [step("a"), step("a")] }, /duplicate step id: a/],
   "blank title": [{ repo: "app", steps: [step("a", [], { title: " " })] }, /non-empty title/],
   "body no string": [{ repo: "app", steps: [step("a", [], { body: 1 })] }, /body must be a string/],
-  "bad tier": [{ repo: "app", steps: [step("a", [], { tier: "L3" })] }, /tier must be L0\|L1\|L2/],
-  "L0 without owns": [{ repo: "app", steps: [step("a", [], { owns: undefined })] }, /step a is L0 and must declare owns/],
-  "L1 with empty owns": [{ repo: "app", steps: [step("a"), step("b", ["a"], { tier: "L1", owns: [] })] }, /step b is L1 and must declare owns/],
-  "owns that cover nothing": [{ repo: "app", steps: [step("a", [], { owns: ["./"] })] }, /must declare owns/],
+  "a tier": [{ repo: "app", steps: [step("a", [], { tier: "L0" })] }, /step a has an unknown key: tier/],
   "owns no array": [{ repo: "app", steps: [step("a", [], { owns: "cli/" })] }, /owns must be an array/],
   "needs no array": [{ repo: "app", steps: [step("a"), step("b", "a")] }, /needs must be an array/],
   "unknown reference": [{ repo: "app", steps: [step("a"), step("b", ["ghost"])] }, /step b needs ghost, which is neither/],
@@ -90,9 +85,9 @@ for (const [name, [plan, message]] of Object.entries(BAD)) {
 
 test("--dry-run prints the resolved order with placeholders and never touches the log", async () => {
   const r = rig(), plan = { ...PLAN, steps: [...PLAN.steps].reverse() };
-  expect(await r.apply(plan, ["--dry-run"])).toBe("would apply 3 steps to app (dry run, nothing written)\n  1. a L0 owns:cli/a.js\n  2. b L1 needs:<a> owns:cli/b.js\n  3. c L2 needs:<b> owns:deploy/\n");
+  expect(await r.apply(plan, ["--dry-run"])).toBe("would apply 3 steps to app (dry run, nothing written)\n  1. a owns:cli/a.js\n  2. b needs:<a> owns:cli/b.js\n  3. c needs:<b> owns:deploy/\n");
   expect(JSON.parse(await r.apply(plan, ["--dry-run", "--json"]))).toEqual({ ok: true, repo: "app", dryRun: true, planned: [
-    { alias: "a", thread: "<a>", tier: "L0", needs: [], owns: ["cli/a.js"] }, { alias: "b", thread: "<b>", tier: "L1", needs: ["<a>"], owns: ["cli/b.js"] }, { alias: "c", thread: "<c>", tier: "L2", needs: ["<b>"], owns: ["deploy/"] },
+    { alias: "a", thread: "<a>", needs: [], owns: ["cli/a.js"] }, { alias: "b", thread: "<b>", needs: ["<a>"], owns: ["cli/b.js"] }, { alias: "c", thread: "<c>", needs: ["<b>"], owns: ["deploy/"] },
   ] });
   expect(existsSync(join(r.dir, "state"))).toBe(false);
 });
@@ -100,7 +95,7 @@ test("--dry-run prints the resolved order with placeholders and never touches th
 test("the plan comes from a file, - or a bare stdin; a missing file and a second argument are refused", async () => {
   const r = rig(), path = join(r.dir, "plan.json");
   writeFileSync(path, JSON.stringify(PLAN));
-  expect(await r.cli(["apply", path])).toMatch(/^applied 3 steps to app\n  1\. a t\w{10} L0 owns:cli\/a\.js\n  2\. b t\w{10} L1 needs:t\w{10} owns:cli\/b\.js\n  3\. c /);
+  expect(await r.cli(["apply", path])).toMatch(/^applied 3 steps to app\n  1\. a t\w{10} owns:cli\/a\.js\n  2\. b t\w{10} needs:t\w{10} owns:cli\/b\.js\n  3\. c /);
   expect(await r.cli(["apply"], JSON.stringify({ repo: "app", steps: [step("a")] }))).toStartWith("applied 1 step to app\n");
   await expect(r.cli(["apply", join(r.dir, "none.json")])).rejects.toMatchObject({ exit: 2 });
   await expect(r.cli(["apply", path, "x"])).rejects.toMatchObject({ exit: 2 });

@@ -163,13 +163,13 @@ const resetCursor = (file, key, cursor) => kvPin(file, "lead_cursor", key, stamp
 export const readLeadCursor = (file, key) => { const c = kvGet(file, "lead_cursor", key); return validCursor(c) ? { id: c.id, n: c.n } : null; };
 export const commitLeadCursor = (file, key, cursor) => validCursor(cursor) && kvAdvance(file, "lead_cursor", key, stamped(cursor), cursor.n);
 
-const INTERRUPT_KINDS = new Set(["blocked", "hold", "reply", "critical", "needs_unlocked", "attempt_failed"]);
+const INTERRUPT_KINDS = new Set(["blocked", "hold", "reply", "critical", "needs_unlocked"]);
 const PIGGYBACK_KINDS = new Set(["shipped", "verified", "retired"]);
 export function classifyInterrupt(item) {
   const kind = item?.kind ?? "evidence";
   if (INTERRUPT_KINDS.has(kind)) return "interrupt";
   if (PIGGYBACK_KINDS.has(kind)) return "piggyback";
-  return kind === "evidence" && item?.auto ? "piggyback" : "interrupt";
+  return "interrupt";
 }
 
 const oneLineOf = (s, n = 120) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "\u2026" : t; };
@@ -204,8 +204,7 @@ export function buildDeltaDigest(file, { repo, terminal, maxBytes = 400 } = {}) 
   if (!fresh.length) return none(tail);
   const sha7 = (h) => (typeof h === "string" && h.length >= 7 ? h.slice(0, 7) : null);
   for (const e of fresh) {
-    if (e.kind === "auto_ship_ok" && e.thread) latest.set(e.thread, { thread: e.thread, kind: "shipped", summary: oneLineOf(e.body), sha: sha7(snaps.get(e.thread)?.evidence_head) });
-    else if (e.kind === "verify" && e.evidence?.exit === 0 && e.evidence.head) {
+    if (e.kind === "verify" && e.evidence?.exit === 0 && e.evidence.head) {
       for (const t of snaps.values()) if (t.repo === repo && (!e.thread || t.thread === e.thread) && !t.retired && t.verified && sameHead(t.evidence_head, e.evidence.head))
         latest.set(t.thread, { thread: t.thread, kind: "verified", summary: oneLineOf(e.evidence.summary ?? e.evidence.cmd), sha: sha7(e.evidence.head) });
     } else if ((e.kind === "withdraw" || e.kind === "supersede") && e.thread) latest.set(e.thread, { thread: e.thread, kind: "retired", summary: oneLineOf(e.body ?? e.kind), sha: null });

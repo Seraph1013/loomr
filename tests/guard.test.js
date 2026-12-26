@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { readEvents } from "../cli/ledger.js";
 import { foldThreads } from "../core/ledger.js";
 import { run } from "../cli/feed.js";
-import { installPi, piExtension, hook, verdict, bashTargets, bareHcSend, install, asksHuman, asksToContinue, pseudoPromptVerdict, stopVerdict, lastAssistantText, TRANSCRIPT_TAIL, PIPELINE_REASON, STOP_REASON, preToolUse, stopGate, evidenceReason, questionReason, WAITING_REASON, EVIDENCE_WINDOW_MS, breakerAt, owedEvidence, ASK_QUESTION_REASON, brainBulkCopy, BRAIN_WATCH_REASON, installAgent, uninstall, homeBin, AGENT_HOOKS, HOOK_MATCHER, BRIEF_MATCHER, LEAD_READ_REASON, LEAD_READ_SLICE_MAX, LEAD_OBSERVE_OK_REASON, leadObserveOk } from "../cli/guard.js";
+import { installPi, piExtension, hook, verdict, bashTargets, bareHcSend, install, asksHuman, stopVerdict, lastAssistantText, TRANSCRIPT_TAIL, STOP_REASON, preToolUse, stopGate, evidenceReason, questionReason, WAITING_REASON, EVIDENCE_WINDOW_MS, breakerAt, owedEvidence, ASK_QUESTION_REASON, brainBulkCopy, BRAIN_WATCH_REASON, installAgent, uninstall, homeBin, AGENT_HOOKS, HOOK_MATCHER, BRIEF_MATCHER, LEAD_READ_REASON, LEAD_READ_SLICE_MAX, LEAD_OBSERVE_OK_REASON, leadObserveOk } from "../cli/guard.js";
 import { isOrchestrator, customNames, guardedTerminals, markerOf, nameTerminal } from "../cli/registry.js";
 import { checkWaitingForHuman, WAITING_QUESTION } from "../cli/decide.js";
 import { kvKeys } from "../cli/store.js";
@@ -224,86 +224,6 @@ test("stop: a fresh blocked card that is still blocked lets the lead stop; stale
   expect((await cli(b, ["guard", "stop"], msg)).code).toBe(2);
 });
 
-const continues = ["Step B is merged. Should I continue to step C?", "Want me to proceed with D?", "B is verified. Ready for step C.", "Shall I move on to the next step?", "Let me know if you want me to continue.", "Would you like me to go ahead with phase 2?",
-  "B \u5df2\u5408\u5e76\uff0c\u8981\u4e0d\u8981\u7ee7\u7eed\u63a8\u8fdb\uff1f", "\u662f\u5426\u7ee7\u7eed\u63a8\u8fdb C", "\u63a5\u4e0b\u6765\u8981\u4e0d\u8981\u505a D\uff1f", "\u8981\u6211\u7ee7\u7eed\u5417", "B \u5b8c\u6210\u4e86\uff0c\u9700\u8981\u6211\u73b0\u5728\u5f00\u59cb\u4e0b\u4e00\u6b65\u5417\uff1f", "\u53ef\u4ee5\u7ee7\u7eed\u63a8\u8fdb\u5230\u6b65\u9aa4 C \u5417\uff1f"];
-const summaries = ["Pipeline done: A, B, C and D are verified, main is green.", "Worker launched on step C; CI continues.", "B is verified, so I dispatched C and will continue with D once it lands.", "\u8fdb\u5c55\uff1aC \u5df2\u6d3e\u53d1\uff0c\u7ee7\u7eed\u76ef CI\u3002", "A\u3001B\u3001C\u3001D \u5168\u90e8\u9a8c\u6536\u901a\u8fc7\uff0c\u6d41\u6c34\u7ebf\u5df2\u5230\u7ec8\u6001\u3002"];
-async function pipeline() {
-  const b = box();
-  await cli(b, ["guard", "on", "--session", "S1"]);
-  const goal = (id, ...more) => cli(b, ["post", "--repo", "proj", "--title", id, "--thread", id, "--tier", "L0", "--owns", "src/", ...more]);
-  await goal("A"); await goal("B", "--needs", "A"); await cli(b, ["post", "--repo", "proj", "--title", "C", "--thread", "C", "--tier", "L2", "--needs", "B"]);
-  const verify = async (id, head) => { await cli(b, ["reply", id, "--kind", "evidence", "--cmd", "t", "--exit", "0", "--head", head, "done"]); expect((await cli(b, ["verify", "--repo", "proj", "--head", head, "--", "true"])).code).toBe(0); };
-  const said = async (msg, now = Date.now()) => (await stopVerdict(stop(b, msg), b.feed, {}, now))?.reason ?? null;
-  return { b, goal, verify, said, cli: (...a) => cli(b, a) };
-}
-const LATER = () => Date.now() + 11 * 60 * 1000;
-
-test("asksToContinue: leave to go on is caught in English and Chinese, reports and other questions are not", () => {
-  for (const m of continues) expect([m, asksToContinue(m)]).toEqual([m, true]);
-  for (const m of [...summaries, ...reports, "Should I merge it now?", "\u9009 A \u8fd8\u662f B\uff1f", "\u8981\u4e0d\u8981\u987a\u624b\u628a\u65e7\u8868\u5220\u4e86\uff1f"]) expect([m, asksToContinue(m)]).toEqual([m, false]);
-  expect(asksToContinue(undefined)).toBe(false);
-});
-
-test("stop: asking whether to go on is refused while a goal is ready or running", async () => {
-  const p = await pipeline();
-  for (const m of continues) {
-    expect([m, await p.said(m)]).toEqual([m, PIPELINE_REASON]);
-    expect([m, await pseudoPromptVerdict(m, p.b.feed, "proj")]).toEqual([m, PIPELINE_REASON]);
-  }
-  for (const m of summaries) expect([m, await p.said(m)]).toEqual([m, null]);
-  const r = await cli(p.b, ["guard", "stop"], stop(p.b, continues[0]));
-  expect([r.code, r.err]).toEqual([2, PIPELINE_REASON]);
-  expect((await cli(p.b, ["guard", "stop"], stop(p.b, continues[0], { stop_hook_active: true }))).code).toBe(0);
-  await p.cli("dispatch", "A", "--worker", "w", "--terminal", "w1", "--accept", "go");
-  expect(await p.said(continues[0])).toBe(PIPELINE_REASON);
-  expect(await pseudoPromptVerdict(continues[0], p.b.feed, "elsewhere")).toBeNull();
-  await p.verify("A", "a".repeat(40));
-  expect(await p.said(continues[0])).toBe(PIPELINE_REASON);
-});
-
-test("stop: at E = 0, or with only an L2 approval left, asking to go on is allowed; any other question still needs its card", async () => {
-  const p = await pipeline();
-  await p.verify("A", "a".repeat(40)); await p.verify("B", "b".repeat(40));
-  for (const m of [...continues, ...summaries]) expect([m, await p.said(m)]).toEqual([m, null]);
-  await p.verify("C", "c".repeat(40));
-  for (const m of [...continues, ...summaries]) expect([m, await p.said(m)]).toEqual([m, null]);
-  for (const m of asks) expect([m, await p.said(m)]).toEqual([m, STOP_REASON]);
-  expect(await p.said("\u8981\u4e0d\u8981\u7ee7\u7eed\uff1f\u53e6\u5916\u9009 A \u8fd8\u662f B\uff1f")).toBe(STOP_REASON);
-});
-
-test("stop: a hold, a pause and a blocked card are real barriers, however old; what they do not hold up still moves", async () => {
-  const held = await pipeline();
-  await held.cli("auto", "hold", "A", "--reason", "kernel refused it");
-  expect(await held.said(continues[0], LATER())).toBeNull();
-  await held.goal("X");
-  expect(await held.said(continues[0], LATER())).toBe(PIPELINE_REASON);
-  await held.cli("auto", "pause", "--repo", "proj", "--reason", "freeze");
-  expect(await held.said(continues[0], LATER())).toBeNull();
-
-  const asked = await pipeline(), card = (t) => ["reply", t, "--role", "lead", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", "A", "--option", "B", "drop the table?"];
-  await asked.cli(...card("A"));
-  for (const now of [Date.now(), LATER()]) for (const m of continues) expect([m, await asked.said(m, now)]).toEqual([m, null]);
-  await asked.cli("reply", "A", "--kind", "decision", "--role", "human", "B");
-  expect(await asked.said(continues[0])).toBe(PIPELINE_REASON);
-
-  const l2 = await pipeline();
-  await l2.cli(...card("C"));
-  expect(await l2.said(continues[0])).toBeNull();
-  expect(await l2.said(continues[0], LATER())).toBe(PIPELINE_REASON);
-});
-
-test("stop: the plan is the one of the lead's own repo; with no autonomous goal there the Inbox rule stands", async () => {
-  const p = await pipeline();
-  expect(await stopVerdict(stop(p.b, continues[0], { session_id: "W9" }), p.b.feed, {}, Date.now())).toBeNull();
-  const other = join(p.b.home, "other");
-  mkdirSync(join(other, ".git"), { recursive: true });
-  const from = async (cwd, msg) => (await stopVerdict(stop(p.b, msg, { cwd }), p.b.feed, {}, Date.now()))?.reason ?? null;
-  expect(await from(other, continues[0])).toBe(STOP_REASON);
-  expect(await from(other, "B is verified. Ready for step C.")).toBeNull();
-  writeFileSync(markerOf(p.b.feed, "S1"), JSON.stringify({ repo: "proj", terminal: null, cwd: other }));
-  expect(await from(other, continues[0])).toBe(PIPELINE_REASON);
-});
-
 const SOFT_WAIT = "\u4fdd\u6301\u5f85\u547d\uff0c\u7b49\u5f85\u4f60\u7684\u660e\u786e\u6307\u4ee4\u518d\u52a8\u3002";
 const WAIT_ON_WORKERS = "C is dispatched to a worker; CI is running and I will verify it when the evidence lands.";
 const model = (answer) => {
@@ -387,8 +307,6 @@ test("momentum L1: a verify naming the head, a lead's rework reply or decision, 
   expect((await p.gate("Done.", m))[0]).not.toBe("L1_STRUCTURE");
   await p.cli("post", "--repo", "elsewhere", "--title", "X", "--thread", "X1");
   await p.evidence("d".repeat(40), "X1");
-  await p.cli("post", "--repo", "proj", "--title", "G", "--thread", "G1", "--tier", "L0", "--owns", "src/");
-  await p.evidence("e".repeat(40), "G1");
   expect((await p.gate("Done.", m))[0]).not.toBe("L1_STRUCTURE");
 });
 
@@ -431,7 +349,7 @@ test("momentum S1 + S6: a declarative soft wait after a recent verify, with no I
   const p = await momentum(), m = model(true);
   await p.evidence("a".repeat(40));
   await p.verify("a".repeat(40));
-  expect(asksHuman(SOFT_WAIT) || asksToContinue(SOFT_WAIT)).toBe(false);
+  expect(asksHuman(SOFT_WAIT)).toBe(false);
   expect(await p.gate(SOFT_WAIT, m)).toEqual(["L2_SEMANTIC", false]);
   expect(m.calls.length).toBe(1);
   expect(m.calls[0].body.input).toBe(SOFT_WAIT);
@@ -877,21 +795,11 @@ test("AGY stop: an armed lead that asks in chat with no Inbox card is sent on by
   expect(await cli(b, STOPS[0], agyStop(b, asks[0]), { REX_BLOCK: "t42" })).toEqual(goOn(STOP_REASON));
 });
 
-test("AGY stop: asking to go on mid-plan while an E > 0 goal moves is sent on with the pipeline reason; at E = 0 it may stop", async () => {
-  const p = await pipeline(), at = { HC_TERMINAL_ID: "t42" };
-  await cli(p.b, ["guard", "on"], "", at);
-  for (const m of continues) expect([m, await cli(p.b, STOPS[0], agyStop(p.b, m), at)]).toEqual([m, goOn(PIPELINE_REASON)]);
-  for (const m of summaries) expect([m, (await cli(p.b, STOPS[0], agyStop(p.b, m), at)).out]).toEqual([m, ""]);
-  await p.verify("A", "a".repeat(40)); await p.verify("B", "b".repeat(40));
-  for (const m of continues) expect([m, (await cli(p.b, STOPS[0], agyStop(p.b, m), at)).out]).toEqual([m, ""]);
-  expect(await cli(p.b, STOPS[0], agyStop(p.b, asks[0]), at)).toEqual(goOn(STOP_REASON));
-});
-
 test("AGY stop: continuationActive, a stop it did not choose, another lead, a fresh Inbox card, no transcript or junk all let it stop", async () => {
-  const p = await pipeline(), at = { HC_TERMINAL_ID: "t42" }, none = { code: 0, out: "", err: "" };
+  const p = { b: box() }, at = { HC_TERMINAL_ID: "t42" }, none = { code: 0, out: "", err: "" };
   await cli(p.b, ["guard", "on"], "", at);
   const said = (msg, extra = {}, env = at) => cli(p.b, STOPS[0], agyStop(p.b, msg, extra), env);
-  for (const msg of [asks[0], continues[0]]) {
+  for (const msg of [asks[0]]) {
     expect(await said(msg, { continuationActive: true, executionNum: 1 })).toEqual(none);
     for (const terminationReason of ["USER_CANCELED", "ERROR", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_STEP_TYPE"]) expect([terminationReason, await said(msg, { terminationReason })]).toEqual([terminationReason, none]);
     for (const env of [{ HC_TERMINAL_ID: "t43" }, {}]) expect(await said(msg, {}, env)).toEqual(none);
@@ -900,8 +808,9 @@ test("AGY stop: continuationActive, a stop it did not choose, another lead, a fr
   }
   expect(await said(asks[0], { terminationReason: undefined })).toEqual(goOn(STOP_REASON));
   for (const junk of ["", "{", "null", "[]", "{}", '{"continuationActive":false}']) expect(await cli(p.b, STOPS[0], junk, at)).toEqual(none);
-  await p.cli("reply", "A", "--role", "lead", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", "A", "--option", "B", "drop the table?");
-  for (const msg of [asks[0], continues[0]]) expect(await said(msg)).toEqual(none);
+  await cli(p.b, ["post", "--repo", "proj", "--title", "A", "--thread", "A"]);
+  await cli(p.b, ["reply", "A", "--role", "lead", "--kind", "blocked", "--blocked-kind", "awaiting_approval", "--option", "A", "--option", "B", "drop the table?"]);
+  expect(await said(asks[0])).toEqual(none);
 });
 
 test("guard install/uninstall: AGY's and Codex's hooks come and go, the user's own stay byte for byte, positions too", async () => {

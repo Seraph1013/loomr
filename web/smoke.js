@@ -21,7 +21,7 @@
 // HERDR_HOME paste folder and sends image-only and text+image messages as Herdr's withFiles text.
 // Prompts: the manager writes the one library (a row of the store), a pinned prompt is a button over the composer
 // that inserts or sends, and "/" expands any of them.
-// Settings: a read-only document of the config file (0 inputs, 0 selects): Lead, Worker, Worker profiles, the fleet's L0/L1,
+// Settings: a read-only document of the config file (0 inputs, 0 selects): Lead, Worker, Worker profiles,
 // the decision model, the CLIs on PATH and their live models (/api/models), the raw JSON. A change written to the file or
 // through /api/config shows on Refresh or reopen. Edit with Lead posts /api/config/handoff: the sheet closes, the Chat
 // opens, and the live Lead t1 gets the <loomr> CONFIG: request.
@@ -4150,13 +4150,13 @@ scenes.workspaces = async () => {
     return { code: 0, stdout: JSON.stringify({ address }), stderr: "" };
   };
   const wsEnv = { FEED_FILE: fileWs, LOOMR_CONFIG: cfg };
-  await feed(["post", "--repo", "alpha", "--thread", "WS-AUTO", "--title", "alpha keeps an auto goal", "--tier", "L0", "--owns", "web"], "", wsEnv, execWs);
+  await feed(["post", "--repo", "alpha", "--thread", "WS-AUTO", "--title", "alpha keeps a goal", "--owns", "web"], "", wsEnv, execWs);
   await feed(["post", "--repo", "alpha", "--thread", "WS-UI", "--title", "alpha web ui"], "", wsEnv, execWs);
   await feed(["dispatch", "WS-UI", "--worker", "w-ui", "--terminal", "t9", "--accept", "builds"], "", wsEnv, execWs);
   await feed(["post", "--repo", "beta", "--thread", "WS-BETA", "--title", "beta is closed"], "", wsEnv, execWs);
   await feed(["post", "--repo", "gamma", "--thread", "WS-GAMMA", "--title", "gamma has threads and no checkout"], "", wsEnv, execWs);
   setRole(fileWs, "S-ws", true, { terminal: "t1", agent: "antigravity", repo: "alpha", cwd: alphaDir });
-  const serverWs = serve({ port: 0, env: { ...serveEnv, ...wsEnv }, exec: execWs, chat, autoTickMs: 0 });
+  const serverWs = serve({ port: 0, env: { ...serveEnv, ...wsEnv }, exec: execWs, chat, workspaceMs: 0 });
   try {
     const page = await open({ url: "http://127.0.0.1:" + serverWs.port, viewport: { width: 1440, height: 900 }, colorScheme: "light" });
     const rail = page.locator(RAIL), spaces = () => rail.locator("[data-space-row]").evaluateAll((els) => els.map((e) => e.dataset.spaceRow).join(" "));
@@ -4220,7 +4220,7 @@ scenes.workspaces = async () => {
       await picked("t61");
       same([existsSync(join(root, "fresh-app", ".git")), existsSync(join(root, "fresh-app", ".loomr", "contract.json")), hcCalls.at(-1)], [true, true, "run fresh-app"], "created on disk");
     });
-    await step("Close on a workspace with a live worker asks first: Close Lead only (keep 1 worker) / Close & stop 1 worker / Cancel; keeping it kills only the Lead and pauses auto", async () => {
+    await step("Close on a workspace with a live worker asks first: Close Lead only (keep 1 worker) / Close & stop 1 worker / Cancel; keeping it kills only the Lead", async () => {
       await settle(page);
       const dlg = await askClose("alpha");
       same(await dlg.locator("button[data-close-lead], button[data-close-all], button[data-close-cancel]").allInnerTexts(), ["Close Lead only (keep 1 worker)", "Close & stop 1 worker", "Cancel"], "the options");
@@ -4233,10 +4233,9 @@ scenes.workspaces = async () => {
       await dlg.waitFor({ state: "detached" });
       same([hcCalls.length, await spaces()], [before, "alpha beta fresh-app"], "Cancel stops nothing");
       await (await askClose("alpha")).locator("[data-close-lead]").click();
-      await page.locator('[role="status"]').getByText("Closed alpha \u00b7 1 worker still running \u00b7 auto paused").waitFor();
+      await page.locator('[role="status"]').getByText("Closed alpha \u00b7 1 worker still running").waitFor();
       await rail.locator('[data-orch-row="t1"]').waitFor({ state: "detached" });
       same([hcCalls.slice(before), HC_WS.terminals.find((t) => t.address === "t9").state], [["kill t1", "rm t1"], "live"], "only the Lead stopped");
-      same((await readEvents(fileWs)).filter((e) => e.kind === "auto_pause").map((e) => e.repo), ["alpha"], "auto paused");
       await rail.locator('[data-close-space="alpha"]').waitFor({ state: "detached" });
     });
     await step("Close on a workspace with no worker still asks: Close <repo>? with Cancel and Close; Close stops its Lead and takes it off the rail", async () => {
@@ -4282,7 +4281,7 @@ scenes.settings = async () => {
   const DECISION = { provider: "custom", model: "jev-omni-local", base_url: "http://127.0.0.1:9/v1", api_format: "openai-chat", api_key_env: "BOX_DECISION_KEY", light_model: "sonnet", heavy_model: "opus" };
   const PROFILES = [{ name: "docs", agent: "claude", model: "sonnet", effort: "high", when: "docs & small fixes" }, { name: "deep", agent: "codex", model: "gpt-5" }];
   // What a loomr config apply by the Lead leaves in the file, written here the way any author outside the page would.
-  const WRITTEN = { decision: DECISION, lead: { agent: "agy", effort: "xhigh" }, worker: { agent: "claude", model: "sonnet", effort: "high" }, workers: PROFILES, auto: { wip: 3, l0: ["claude:sonnet"], l1: ["claude:opus", "codex:gpt-5:xhigh"] } };
+  const WRITTEN = { decision: DECISION, lead: { agent: "agy", effort: "xhigh" }, worker: { agent: "claude", model: "sonnet", effort: "high" }, workers: PROFILES };
   const API_WORKER = { agent: "codex", model: "gpt-5", effort: "high" };
   // codex's own models cache in the servers' HOME: what /api/models reads for codex (agy and pi are not on the servers' PATH).
   const codexCache = (slugs) => { mkdirSync(join(HOME, ".codex"), { recursive: true }); writeFileSync(join(HOME, ".codex/models_cache.json"), JSON.stringify({ models: slugs.map((slug, priority) => ({ slug, priority, visibility: "list" })) })); };
@@ -4346,7 +4345,6 @@ scenes.settings = async () => {
       await fieldsAre("worker", { agent: "claude", model: "opus", effort: "Default" });
       same(await words(section("worker").locator("h3")), "## Worker (default)", "the Worker heading");
       same(await words(section("workers").locator("[data-settings-profiles-empty]")), "No profiles: every launch takes the Worker above.", "no profiles");
-      await fieldsAre("auto", { wip: "2 concurrent goals per repo", l0: "claude:opus", l1: "claude:opus agy" });
       same(await sheet.locator("[data-settings-decision-status]").getAttribute("data-settings-decision-status"), "off", "the decision status");
       same(await words(sheet.locator("[data-settings-decision-status]")), "Off", "the decision badge");
       await fieldsAre("decision", { provider: "Off" });
@@ -4356,7 +4354,7 @@ scenes.settings = async () => {
       same(await words(sheet.locator("[data-settings-installed]")), installed.length ? "On PATH: " + installed.join(", ") : "No agent CLI on PATH", "the PATH summary");
       await sheet.locator('[data-settings-cli="claude"]').getByText(/ · 3 live models$/).waitFor();
       await sheet.locator("[data-settings-catalog-status]").getByText(/^\d+ live models from the agent CLIs/).waitFor();
-      await rawIs({ lead: { agent: "agy" }, worker: { agent: "claude", model: "opus" }, workers: [], auto: { wip: 2, l0: ["claude:opus"], l1: ["claude:opus", "agy"] }, decision: { provider: "off" } });
+      await rawIs({ lead: { agent: "agy" }, worker: { agent: "claude", model: "opus" }, workers: [], decision: { provider: "off" } });
       if (phone) {
         // The phone's top bar gives the theme toggle's place to Settings; the sheet (and radial hub) carry it, and it still switches.
         if (await page.locator('[data-topbar] [aria-label$=" mode"]').count()) throw new Error("a theme toggle in the phone's top bar");
@@ -4370,7 +4368,7 @@ scenes.settings = async () => {
       same(cfg(), START, "config.json after reading it");
       await page.screenshot({ path: join(out, name + "-settings-document.png") });
     });
-    await step(name + " settings: the Lead writes the file; Refresh reads it and the agent CLIs' models again (/api/models?refresh=1) and the document shows every section: Lead, Worker, a Profile | Engine | Model | Effort | When table, L0/L1, an Active decision model", async () => {
+    await step(name + " settings: the Lead writes the file; Refresh reads it and the agent CLIs' models again (/api/models?refresh=1) and the document shows every section: Lead, Worker, a Profile | Engine | Model | Effort | When table, an Active decision model", async () => {
       writeFileSync(cfgPath, JSON.stringify(WRITTEN));
       const fresh = ["gpt-8-terra", "gpt-7-sol", "gpt-6-luna"].slice(phone ? 0 : 1).concat(phone ? ["gpt-5.6-luna"] : []);
       codexCache(fresh);
@@ -4390,11 +4388,10 @@ scenes.settings = async () => {
         const tops = await rows.first().locator("td").evaluateAll((els) => els.map((td) => [Math.round(td.getBoundingClientRect().top), getComputedStyle(td, "::before").content]));
         if (!tops.every(([t, label], i) => label === JSON.stringify(["Profile", "Engine", "Model", "Effort", "When"][i]) && (i === 0 || t > tops[i - 1][0]))) throw new Error("profile cells do not stack with their labels: " + JSON.stringify(tops));
       } else same(await section("workers").locator("th").allInnerTexts(), ["Profile", "Engine", "Model", "Effort", "When"], "the profile table's columns");
-      await fieldsAre("auto", { wip: "3 concurrent goals per repo", l0: "claude:sonnet", l1: "claude:opus codex:gpt-5:xhigh" });
       await sheet.locator("[data-settings-decision-status=green]").getByText("Active \u00b7 " + DECISION.model).waitFor();
       await fieldsAre("decision", { provider: "custom Custom", model: DECISION.model, base_url: DECISION.base_url, api_format: DECISION.api_format, key: "BOX_DECISION_KEY not set, optional", light_model: DECISION.light_model, heavy_model: DECISION.heavy_model });
       await sheet.locator('[data-settings-cli="codex"]').getByText(new RegExp(" \u00b7 " + fresh.length + " live models$")).waitFor();
-      await rawIs({ lead: WRITTEN.lead, worker: WRITTEN.worker, workers: PROFILES, auto: WRITTEN.auto, decision: DECISION });
+      await rawIs({ lead: WRITTEN.lead, worker: WRITTEN.worker, workers: PROFILES, decision: DECISION });
       await fits("the settings document with every section");
       same(cfg(), WRITTEN, "config.json after a Refresh");
       await page.screenshot({ path: join(out, name + "-settings-refreshed.png") });
@@ -4478,7 +4475,7 @@ scenes.keys = async () => {
 };
 scenes.update = async () => {
   const NOTICE = { current: "0.1.0", latest: "0.2.0", url: "https://github.com/victorGPT/loomr/releases/tag/v0.2.0", checked_at: 0 };
-  const serverU = serve({ port: 0, env: { ...serveEnv, LOOMR_NO_UPDATE_CHECK: "0" }, exec, chat, autoTickMs: 0, updateCheck: async () => NOTICE });
+  const serverU = serve({ port: 0, env: { ...serveEnv, LOOMR_NO_UPDATE_CHECK: "0" }, exec, chat, workspaceMs: 0, updateCheck: async () => NOTICE });
   const urlU = "http://127.0.0.1:" + serverU.port, rail = (p) => p.locator(RAIL);
   const badge = (p) => rail(p).locator('[data-update="0.2.0"]');
   try {
@@ -4556,7 +4553,7 @@ scenes.radial = async () => {
       clearDock: !nav || a.bottom <= nav.top + 1,
     };
   });
-  const serverLone = serve({ port: 0, env: serveEnv, exec: hcExec({ terminals: HC.terminals.filter((t) => !t.cwd.includes("/beta")) }), chat, autoTickMs: 0 });
+  const serverLone = serve({ port: 0, env: serveEnv, exec: hcExec({ terminals: HC.terminals.filter((t) => !t.cwd.includes("/beta")) }), chat, workspaceMs: 0 });
   try {
     await step("desktop 1440px: no radial switcher", async () => {
       const page = await open({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });

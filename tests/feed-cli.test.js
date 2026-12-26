@@ -273,8 +273,8 @@ test("schema rejects guessed or inconsistent fields, and close no longer exists"
   expect(() => makeEvent({ ...ok, role: "bot" })).toThrow(/bot:<id>/);
   expect(() => makeEvent({ ...bot, terminal: "t39x" })).toThrow(/bot:<id>/);
   expect(() => makeEvent({ ...bot, kind: "evidence", evidence: { cmd: "c", exit: 0, head: "h" } })).toThrow(/a bot writes/);
+  expect(() => makeEvent({ ...ok, kind: "auto_pause" })).toThrow(/no longer written/);
   for (const field of [{ approval_of: "e1" }, { approved_head: "abc" }]) expect(() => makeEvent({ ...bot, ...field })).toThrow(/only a human approves/);
-  expect(() => makeEvent({ ...bot, kind: "intent", title: "x", tier: "L1" })).toThrow(/carries no tier/);
   expect(() => makeEvent({ ...ok, evidence: { cmd: "x" } })).toThrow(/evidence/);
   expect(() => makeEvent({ ...ok, kind: "verify", thread: null })).toThrow(/verify needs evidence/);
   expect(() => makeEvent({ ...ok, needs: ["A"] })).toThrow(/intent events only/);
@@ -1893,18 +1893,15 @@ test("loomr config apply: invalid JSON, unknown keys, another vendor's model, a 
   const refused = [
     ['{"lead": {"agent": "claude",', "config apply: not valid JSON: "],
     ["", "config apply needs a JSON object on stdin or --file, e.g. {"],
-    ["[]", "config apply needs a non-empty JSON object with any of lead, worker, workers, auto, decision"],
-    ["{}", "config apply needs a non-empty JSON object with any of lead, worker, workers, auto, decision"],
-    ['{"leed": {"agent": "claude"}}', "settings take lead, worker, workers, auto, decision, bots, not leed"],
+    ["[]", "config apply needs a non-empty JSON object with any of lead, worker, workers, decision"],
+    ["{}", "config apply needs a non-empty JSON object with any of lead, worker, workers, decision"],
+    ['{"leed": {"agent": "claude"}}', "settings take lead, worker, workers, decision, bots, not leed"],
     ['{"lead": {"agent": "claude", "efort": "high"}}', "lead takes agent, model, effort, not efort"],
-    ['{"auto": {"wip": 2, "l2": ["claude:opus"]}}', "auto takes wip, l0, l1, not l2"],
-    ['{"auto": {"l0": [{"agent": "claude", "model": "opus", "tier": "L0"}]}}', "auto.l0[0] takes agent, model, effort, not tier"],
     ['{"workers": [{"name": "docs", "agent": "claude", "model": "sonnet", "whne": "docs"}]}', "workers[0] takes name, agent, model, effort, when, not whne"],
     ['{"decision": {"provider": "custom", "api_key": "sk-x"}}', "decision takes provider, model, base_url, api_format, api_key_env, light_model, heavy_model, not api_key"],
     ['{"worker": {"agent": "claude", "model": "gpt-5"}}', 'worker: model "gpt-5" belongs to codex, not claude'],
     ['{"workers": [{"name": "deep", "agent": "agy", "model": "opus"}]}', 'workers.deep: model "opus" belongs to claude, not agy'],
     ['{"lead": {"agent": "codex", "effort": "max"}}', 'lead.effort "max" is not a level of codex: pick low|medium|high|xhigh'],
-    ['{"auto": {"l1": ["claude:opus", "codex::max"]}}', 'auto.l1: effort "max" is not a level of codex: pick low|medium|high|xhigh, got "codex::max"'],
     ['{"workers": [{"name": "docs", "agent": "claude", "model": "sonnet"}, {"name": "Docs", "agent": "codex"}]}', "workers.Docs: the name is taken twice (names ignore case)"],
     ['{"worker": {"agent": "claude"}}', "worker: claude workers need a model"],
   ];
@@ -1920,14 +1917,14 @@ test("loomr config apply: invalid JSON, unknown keys, another vendor's model, a 
   expect([ok.code, ok.err, ok.out.split("\n")[0]]).toEqual([0, "", "applied worker, workers to " + path]);
   expect(ok.out).toContain("profile docs · claude:sonnet · docs and small fixes");
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ lead: { agent: "claude", model: "opus" }, note: "hand-written, kept as typed", worker: { agent: "codex", model: "gpt-5", effort: "high" }, workers: [{ name: "docs", agent: "claude", model: "sonnet", when: "docs and small fixes" }] });
-  writeFileSync(join(dir, "patch.json"), '{"auto": {"wip": 3, "l0": ["claude:opus:high"], "l1": ["claude:opus", "agy::low"]}}');
+  writeFileSync(join(dir, "patch.json"), '{"worker": {"agent": "claude", "model": "opus"}}');
   const viaFile = apply("", "--file", join(dir, "patch.json"), "--json"), j = JSON.parse(viaFile.out);
-  expect([viaFile.code, j.ok, j.applied, j.path, j.auto.wip, j.auto.l0]).toEqual([0, true, ["auto"], path, 3, [{ agent: "claude", model: "opus", effort: "high" }]]);
+  expect([viaFile.code, j.ok, j.applied, j.path, j.worker.model]).toEqual([0, true, ["worker"], path, "opus"]);
   expect(readdirSync(dir).sort()).toEqual(["config.json", "patch.json"]);
 });
 
 
-test("verify wakes the Lead with needs_unlocked exactly once per edge: A1+A2 -> B, A1 -> C-SINGLE, and never an --auto thread", async () => {
+test("verify wakes the Lead with needs_unlocked exactly once per edge: A1+A2 -> B, A1 -> C-SINGLE", async () => {
   const file = tempFile(), terms = { t1: "working" }, sends = [];
   const exec = async (cmd) => {
     if (cmd[0] === "hc" && cmd[1] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: Object.entries(terms).map(([address, status]) => ({ address, state: "live", status })) }), stderr: "" };
@@ -1943,7 +1940,6 @@ test("verify wakes the Lead with needs_unlocked exactly once per edge: A1+A2 -> 
   for (const id of ["A1", "A2"]) await quiet(["post", "--repo", "app", "--title", id, "--thread", id]);
   await quiet(["post", "--repo", "app", "--title", "B", "--thread", "B", "--needs", "A1,A2"]);
   await quiet(["post", "--repo", "app", "--title", "C single", "--thread", "C-SINGLE", "--needs", "A1"]);
-  await quiet(["post", "--repo", "app", "--title", "B auto", "--thread", "B-AUTO", "--needs", "A1,A2", "--auto", "--owns", "src/"]);
   for (const id of ["A1", "A2"]) await quiet(["reply", id, "--kind", "evidence", "--role", "worker", "--cmd", "t", "--exit", "0", "--head", head[id], "done"]);
   const verify = (id, ...extra) => human(["verify", "--repo", "app", "--head", head[id], ...extra, "--", "true"]);
   const unlocks = () => queued(file).filter((i) => i.kind === "needs_unlocked");
@@ -1969,9 +1965,9 @@ test("verify wakes the Lead with needs_unlocked exactly once per edge: A1+A2 -> 
   expect(unlocks().map((i) => i.thread)).toEqual(["C-SINGLE", "B"]);
 });
 
-test("unlockedBy is the edge alone: needs all verified now, some open before; retired, verified and tier threads never", () => {
+test("unlockedBy is the edge alone: needs all verified now, some open before; retired and verified threads never", () => {
   const t = (thread, needs_open, extra = {}) => ({ thread, needs: ["A"], needs_open, retired: null, verified: false, tier: null, ...extra });
-  const before = [t("B", ["A"]), t("R", ["A"]), t("V", ["A"]), t("L", ["A"]), t("S", [])], after = [t("B", []), t("R", [], { retired: { event: "e" } }), t("V", [], { verified: true }), t("L", [], { tier: "L0" }), t("S", [])];
+  const before = [t("B", ["A"]), t("R", ["A"]), t("V", ["A"]), t("S", [])], after = [t("B", []), t("R", [], { retired: { event: "e" } }), t("V", [], { verified: true }), t("S", [])];
   const edge = (was) => unlockedBy(after.map((t, i) => ({ thread: t.thread, before: was[i] ?? null, after: t }))).map((x) => x.thread);
   expect([edge(before), edge(after), edge([])]).toEqual([["B"], [], []]);
 });
@@ -2047,7 +2043,7 @@ test("I3_OWNS_VISIBLE: 2000B+ intent with --owns still prints OWNS: in loomr sho
   expect(headerLines[2]).toBe("OWNS: cli/db.js, cli/feed.js");
 
   const { firstPrompt } = await import("../cli/launch.js");
-  expect(firstPrompt("BIG-OWNS", "ship", [], [], null, ["cli/db.js", "cli/feed.js"])).toContain("\nOWNS: cli/db.js, cli/feed.js");
+  expect(firstPrompt("BIG-OWNS", "ship", [], [], ["cli/db.js", "cli/feed.js"])).toContain("\nOWNS: cli/db.js, cli/feed.js");
 
   expect((await feed(file, ["dispatch", "BIG-OWNS", "--launch", "--runtime", "hc", "--repo-dir", rig.repo, "--model", "opus"], { exec: rig.exec })).code).toBe(0);
   expect(rig.runs[0].at(-1)).toContain("\nOWNS: cli/db.js, cli/feed.js");

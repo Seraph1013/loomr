@@ -56,12 +56,6 @@ export function writeActionCache(cacheDir, action, key, receipt) {
 
 export const touchedClosures = (changedFiles, closures = DEFAULT_CLOSURES) => Object.keys(closures).filter((name) => changedFiles.some((f) => inside(closures[name], f)));
 
-export function areClosuresDisjoint(filesA, filesB, closures = DEFAULT_CLOSURES) {
-  const reach = (files) => { const each = (files ?? []).map((f) => touchedClosures([f], closures)); return each.length && each.every((names) => names.length) ? new Set(each.flat()) : null; };
-  const a = reach(filesA), b = a && reach(filesB);
-  return Boolean(b) && a.isDisjointFrom(b);
-}
-
 const USAGE = `usage: bun cli/cache.js key <action> --repo-dir <d> [--extra <v>]...   print the action's key for HEAD of <d>
        bun cli/cache.js get <cacheDir> <action> <key>             print the receipt's summary; exit 1 on a miss
        bun cli/cache.js put <cacheDir> <action> <key> <summary>   file a pass

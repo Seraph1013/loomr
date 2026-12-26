@@ -116,8 +116,8 @@ test("dispatch --launch: a thread with no parent or needs gets a past same-repo 
   expect(prompt).not.toContain("canvas rail");
 });
 
-test("firstPrompt: recalled dead ends join the thread's own under one header, ahead of the prior-attempt checkpoint", async () => {
+test("firstPrompt: recalled dead ends join the thread's own under one header, once", async () => {
   const { firstPrompt } = await import("../cli/launch.js");
-  const p = firstPrompt("T", "x", [{ rel: "parent", thread: "P", title: "Parent", status: "OPEN" }, { rel: "dead_end", thread: "OLD", title: "Old", status: "OPEN", text: "tried Y" }], [{ text: "tried X" }], "CHECKPOINT");
-  expect(p.slice(p.indexOf("Related threads")).split("\n")).toEqual(["Related threads (loomr show <ID> as needed):", "- [parent] P: Parent", HEADER, "- tried X", "- [OLD] tried Y", expect.stringMatching(/^The last attempt at this thread failed/), "CHECKPOINT"]);
+  const p = firstPrompt("T", "x", [{ rel: "parent", thread: "P", title: "Parent", status: "OPEN" }, { rel: "dead_end", thread: "OLD", title: "Old", status: "OPEN", text: "tried Y" }], [{ text: "tried X" }]);
+  expect(p.slice(p.indexOf("Related threads")).split("\n")).toEqual(["Related threads (loomr show <ID> as needed):", "- [parent] P: Parent", HEADER, "- tried X", "- [OLD] tried Y"]);
 });

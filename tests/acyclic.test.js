@@ -85,7 +85,7 @@ test("the scan sees static, re-exported and dynamic imports in .js and .jsx, and
 });
 
 const GUARDED = ["markerOf", "validSession", "readMarker", "writeMarker", "isOrchestrator", "terminalMarkers", "NAME_MAX", "cleanName", "customNames", "nameTerminal", "guardedTerminals",
-  "preToolUse", "verdict", "envelopeVerdict", "hook", "stopGate", "stopVerdict", "pseudoPromptVerdict", "breakerAt", "recordBreaker", "briefHook", "setRole", "install", "installAgent", "uninstall", "installPi", "uninstallPi"];
+  "preToolUse", "verdict", "envelopeVerdict", "hook", "stopGate", "stopVerdict", "breakerAt", "recordBreaker", "briefHook", "setRole", "install", "installAgent", "uninstall", "installPi", "uninstallPi"];
 test("every export the guard decides with is defined in a CRITICAL module", () => {
   const where = new Map();
   for (const f of sources(["cli"])) for (const m of readFileSync(join(ROOT, f), "utf8").matchAll(/^export (?:async )?(?:function\*?|const|let|class) ([\w$]+)/gm)) where.set(m[1], [...(where.get(m[1]) ?? []), f]);

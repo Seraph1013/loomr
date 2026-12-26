@@ -92,7 +92,7 @@ test("lead decision (explicit role), human reply (CLI) and human reply (Web) eac
   const s = await setup();
   const d = await s.as("t1")(["reply", "T", "--kind", "decision", "--role", "lead", "ship A"]);
   const h = await s.human(["reply", "T", "--kind", "reply", "--role", "human", "approved"]);
-  const server = serve({ port: 0, env: { FEED_FILE: s.file, FEED_TERMINAL: "t1" }, exec: s.hc.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0 });
+  const server = serve({ port: 0, env: { FEED_FILE: s.file, FEED_TERMINAL: "t1" }, exec: s.hc.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0 });
   servers.push(server);
   const w = await fetch("http://127.0.0.1:" + server.port + "/api/reply", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ thread: "T", text: "go web" }) });
   expect(await w.json()).toEqual({ ok: true, thread: "T", sent: "w1" });
@@ -390,15 +390,15 @@ test("dispatch --launch arms the watchdog on the first prompt (turn 0, the workt
 test("serve ticks the watchdog before each notify flush: a stalled worker is kicked with no command run", async () => {
   const w = await armed();
   w.hc.terms.w1 = { status: "done", turn: 4 };
-  const server = serve({ port: 0, env: { FEED_FILE: w.file }, exec: w.hc.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 20, outlineFlushMs: 0, autoTickMs: 0 });
+  const server = serve({ port: 0, env: { FEED_FILE: w.file }, exec: w.hc.exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 20, outlineFlushMs: 0, workspaceMs: 0 });
   servers.push(server);
   for (let i = 0; i < 100 && !w.hc.sends().length; i++) await Bun.sleep(10);
   expect(w.hc.sends()).toEqual([["w1", kickText({ thread: "T", eventId: w.eventId })]]);
   expect(readArms(w.file)[0].kicks).toBe(1);
   const order = [];
-  const quiet = serve({ port: 0, env: { FEED_FILE: tempFile() }, exec: fakeHc().exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, watchdog: async () => order.push("w") });
+  const quiet = serve({ port: 0, env: { FEED_FILE: tempFile() }, exec: fakeHc().exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, watchdog: async () => order.push("w") });
   servers.push(quiet);
-  const ticking = serve({ port: 0, env: { FEED_FILE: tempFile() }, exec: fakeHc().exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 20, outlineFlushMs: 0, autoTickMs: 0, watchdog: async () => order.push("w"), flush: async () => order.push("f") });
+  const ticking = serve({ port: 0, env: { FEED_FILE: tempFile() }, exec: fakeHc().exec, chat: quietChat, nudgeEveryMs: 0, notifyFlushMs: 20, outlineFlushMs: 0, workspaceMs: 0, watchdog: async () => order.push("w"), flush: async () => order.push("f") });
   servers.push(ticking);
   for (let i = 0; i < 100 && order.length < 4; i++) await Bun.sleep(10);
   expect(order.slice(0, 4)).toEqual(["w", "f", "w", "f"]);

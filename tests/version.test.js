@@ -186,7 +186,7 @@ test("loomr update checks GitHub now, past the cache, and says what to run", asy
   expect((await run(["--help"], { env: ON })).out).toContain("loomr --version|-v | update [--json]");
 });
 
-const quiet = { nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0, chat: { watch() {}, async close() {} }, exec: async () => ({ code: 0, stdout: '{"terminals":[]}', stderr: "" }) };
+const quiet = { nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0, chat: { watch() {}, async close() {} }, exec: async () => ({ code: 0, stdout: '{"terminals":[]}', stderr: "" }) };
 const stateOf = async (server, etag) => { const r = await fetch("http://127.0.0.1:" + server.port + "/api/state", { headers: etag ? { "if-none-match": etag } : {} }); return { status: r.status, etag: r.headers.get("etag"), body: r.status === 200 ? await r.json() : null }; };
 
 test("loomr serve refreshes the check in the background and /api/state carries update: the notice, or null", async () => {

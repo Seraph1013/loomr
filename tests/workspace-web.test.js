@@ -7,7 +7,6 @@ import { run } from "../cli/main.js";
 import { serve } from "../cli/serve.js";
 import { setRole } from "../cli/guard.js";
 import { spawnExec } from "../cli/runtime.js";
-import { PAUSE_REASON } from "../cli/workspace.js";
 import { closedWorkspaces, sideRepos } from "../web/src/rail.js";
 
 const servers = [];
@@ -43,13 +42,13 @@ async function setup() {
     { address: "t7", agent: "claude", parent: "t1", cwd: alpha + "-x", state: "live", status: "idle" },
   ]);
   const feed = async (args) => { const r = await run(args, { env, exec: hc.exec, stdin: () => "" }); if (r.code !== 0) throw new Error(args.join(" ") + ": " + (r.err || r.out)); };
-  await feed(["post", "--repo", "alpha", "--title", "Goal", "--thread", "A1", "--tier", "L0", "--owns", "src"]);
+  await feed(["post", "--repo", "alpha", "--title", "Goal", "--thread", "A1", "--owns", "src"]);
   await feed(["post", "--repo", "alpha", "--title", "Worker task", "--thread", "W1"]);
   await feed(["dispatch", "W1", "--worker", "w1", "--terminal", "t9", "--accept", "go"]);
   await feed(["post", "--repo", "beta", "--title", "Beta task", "--thread", "B1"]);
   await feed(["post", "--repo", "gamma", "--title", "No checkout", "--thread", "G1"]);
   setRole(file, "S-alpha", true, { terminal: "t1", agent: "claude", repo: "alpha", cwd: alpha });
-  const server = serve({ port: 0, env, exec: hc.exec, chat: { watch() {}, close: async () => {} }, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0 });
+  const server = serve({ port: 0, env, exec: hc.exec, chat: { watch() {}, close: async () => {} }, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0 });
   servers.push(server);
   const base = "http://127.0.0.1:" + server.port;
   const post = async (path, body, headers = {}) => { const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
@@ -138,32 +137,25 @@ test("POST /api/workspace/open refuses a bad slug or a path escape and touches n
   expect(hc.of("run")).toEqual([]);
 });
 
-test("POST /api/workspace/close {stopWorkers: false} closes the Lead only: hc kills t1, live workers keep running, and the open auto goal is paused", async () => {
-  const { post, hc, file, list } = await setup();
+test("POST /api/workspace/close {stopWorkers: false} closes the Lead only: hc kills t1, and live workers keep running", async () => {
+  const { post, hc, list } = await setup();
   const r = await post("/api/workspace/close", { repo: "alpha" });
-  expect(r).toEqual({ status: 200, body: { ok: true, repo: "alpha", stoppedLeads: ["t1"], stoppedWorkers: [], keptWorkers: ["t7", "t9"], autoPaused: true } });
+  expect(r).toEqual({ status: 200, body: { ok: true, repo: "alpha", stoppedLeads: ["t1"], stoppedWorkers: [], keptWorkers: ["t7", "t9"] } });
   expect(hc.of("kill")).toEqual([["hc", "kill", "t1"]]);
-  const paused = (await readEvents(file)).filter((e) => e.kind === "auto_pause");
-  expect(paused).toMatchObject([{ repo: "alpha", role: "human", thread: null, body: PAUSE_REASON }]);
   expect(await list()).toContainEqual({ repo: "alpha", dir: expect.any(String), active: false, leads: [], workers: 0 });
   expect((await post("/api/workspace/close", { repo: "alpha" })).status).toBe(409);
 });
 
-test("POST /api/workspace/close {stopWorkers: true} stops the Lead and every live worker; a paused repo or pauseAuto: false writes no pause", async () => {
-  const { post, hc, file } = await setup();
-  await run(["auto", "pause", "--repo", "alpha"], { env: { FEED_FILE: file, FEED_AUTHOR: "orch" }, exec: hc.exec, stdin: () => "" });
+test("POST /api/workspace/close {stopWorkers: true} stops the Lead and every live worker", async () => {
+  const { post, hc } = await setup();
   const r = await post("/api/workspace/close", { repo: "alpha", stopWorkers: true });
-  expect(r.body).toEqual({ ok: true, repo: "alpha", stoppedLeads: ["t1"], stoppedWorkers: ["t7", "t9"], keptWorkers: [], autoPaused: false });
+  expect(r.body).toEqual({ ok: true, repo: "alpha", stoppedLeads: ["t1"], stoppedWorkers: ["t7", "t9"], keptWorkers: [] });
   expect(hc.of("kill").map((c) => c[2])).toEqual(["t1", "t7", "t9"]);
   expect(hc.of("kill").map((c) => c[2])).not.toContain("t8");
-  expect((await readEvents(file)).filter((e) => e.kind === "auto_pause").length).toBe(1);
 });
 
-test("POST /api/workspace/close {pauseAuto: false} leaves the auto goals running", async () => {
-  const { post, file } = await setup();
-  const r = await post("/api/workspace/close", { repo: "alpha", pauseAuto: false });
-  expect(r.body).toMatchObject({ ok: true, stoppedLeads: ["t1"], autoPaused: false });
-  expect((await readEvents(file)).some((e) => e.kind === "auto_pause")).toBe(false);
+test("POST /api/workspace/close refuses a bad flag or repo name", async () => {
+  const { post } = await setup();
   expect((await post("/api/workspace/close", { repo: "alpha", stopWorkers: "all" })).status).toBe(400);
   expect((await post("/api/workspace/close", { repo: "../alpha" })).status).toBe(400);
 });

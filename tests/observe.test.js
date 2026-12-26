@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { makeEvent, readEvents } from "../cli/ledger.js";
 import { BRIEF_BYTES, observeExpired, tickObserveLaunch, tickObserveTimeouts } from "../cli/commands.js";
-import { checkoutOf } from "../cli/reconciler.js";
+import { checkoutOf } from "../cli/terminals.js";
 import { spawnExec } from "../cli/runtime.js";
 import { kvKeys } from "../cli/store.js";
 import { seed } from "./store-fixture.js";
@@ -15,7 +15,6 @@ import { ORCH_ROLE } from "../cli/orch.js";
 import { run } from "../cli/feed.js";
 import { LIVE_HEAD, serve } from "../cli/serve.js";
 import { advance, foldThreads, memoryStore, reduceThreads } from "../core/ledger.js";
-import { confirmed, energyOf, foldAutoState, goalState, openGoals, planReconcile, stopReason } from "../core/reconciler.js";
 import { blockedTag, compactThread, isPending, isSettled, taskStatus, threadState } from "../core/view.js";
 
 const H1 = "a1".repeat(20), H2 = "b2".repeat(20), H3 = "c3".repeat(20), T0 = Date.parse("2026-01-01T00:00:00Z");
@@ -33,18 +32,16 @@ function log() {
     drift: (head, o = {}) => put({ kind: "observe_drift", head, summary: "missed at " + s7(head), ...o }),
     timeout: (o = {}) => put({ kind: "blocked", blocked_kind: "observe_timeout", body: "no ruling", ...o }),
     at: (id = "T") => foldThreads([...events]).find((t) => t.thread === id),
-    goal: (id = "T") => foldAutoState(events).threads.get(id),
-    plan: () => planReconcile({ threads: foldThreads([...events]), autoState: foldAutoState(events), liveTerminals: new Set() }),
   };
   return api;
 }
 const upTo = (head, o) => log().intent(o).evidence(head).verify(head);
 
 describe("the fold", () => {
-  test("legacy: a thread with no setpoint is VERIFIED on its verify, satisfies its dependents and reads E0", () => {
+  test("legacy: a thread with no setpoint is VERIFIED on its verify, satisfies its dependents", () => {
     const l = log().intent({ setpoint: undefined }).intent({ thread: "D", setpoint: undefined, needs: ["T"] }).evidence(H1).verify(H1), t = l.at();
     expect(t).toMatchObject({ status: "VERIFIED:" + s7(H1), verified: true, observing: false, setpoint: null, observe_window_s: null, observed_ok_head: null, observe_drift_heads: [] });
-    expect([l.at("D").needs_open, confirmed(t, null), energyOf(t, null)]).toEqual([[], true, 0]);
+    expect(l.at("D").needs_open).toEqual([]);
   });
 
   test("happy path: intent(setpoint) -> evidence -> verify -> OBSERVING -> observe_ok -> VERIFIED", () => {
@@ -94,28 +91,21 @@ describe("the fold", () => {
     expect(upTo(H1).ok(H1).drift(H1).at()).toMatchObject({ status: "STALE", verified: false, observed_ok_head: null, observe_drift_heads: [s7(H1)] });
   });
 
-  test("R3: drift on a second head trips the breaker, stops the repo, and no later verify lifts it, only a ruling", () => {
-    const l = log().intent({ tier: "L0", owns: ["src/"] }).evidence(H1).verify(H1).drift(H1).evidence(H2).verify(H2).drift(H2), hit = l.events.at(-1);
+  test("R3: drift on a second head trips the breaker, and no later verify lifts it, only a ruling", () => {
+    const l = log().intent({ owns: ["src/"] }).evidence(H1).verify(H1).drift(H1).evidence(H2).verify(H2).drift(H2), hit = l.events.at(-1);
     expect(l.at()).toMatchObject({ status: "BLOCKED:observe_breaker", blocked_reason: hit.summary, blocked_event_id: hit.id, blocked_at: hit.ts, blocked_head: H2, observe_drift_heads: [s7(H1), s7(H2)] });
-    expect(stopReason("app", foldThreads([...l.events]), foldAutoState(l.events))).toBe("blocked: T waits for an answer");
     expect(l.evidence(H3).verify(H3).at().status).toBe("BLOCKED:observe_breaker");
     expect(l.put({ kind: "decision", body: "try a queue" }).at().status).toBe("OBSERVING:" + s7(H3));
     expect(l.drift(H3).at().status).toBe("BLOCKED:observe_breaker");
   });
 
-  test("R3: the breaker stops the repo for an L2 goal with no attempt too", () => {
-    const l = log().intent({ tier: "L2" }).evidence(H1).verify(H1).drift(H1).evidence(H2).verify(H2).drift(H2), threads = foldThreads([...l.events]), auto = foldAutoState(l.events);
-    expect(stopReason("app", threads, auto)).toBe("blocked: T waits for an answer");
-    expect(goalState(auto.threads.get("T"), threads[0], true, () => true)).toBe("blocked");
-  });
-
-  test("R4: a dependent waits in needs_open, and the thread is unconfirmed at E1, until observe_ok", () => {
+  test("R4: a dependent waits in needs_open, until observe_ok", () => {
     const l = log().intent().intent({ thread: "D", setpoint: undefined, needs: ["T"] }).evidence(H1).verify(H1);
-    expect([l.at("D").needs_open, confirmed(l.at(), null), energyOf(l.at(), null)]).toEqual([["T"], false, 1]);
+    expect(l.at("D").needs_open).toEqual(["T"]);
     l.timeout();
-    expect([l.at("D").needs_open, confirmed(l.at(), null), energyOf(l.at(), null)]).toEqual([["T"], false, 1]);
+    expect(l.at("D").needs_open).toEqual(["T"]);
     l.ok(H1);
-    expect([l.at().status, l.at("D").needs_open, confirmed(l.at(), null), energyOf(l.at(), null)]).toEqual(["VERIFIED:" + s7(H1), [], true, 0]);
+    expect([l.at().status, l.at("D").needs_open]).toEqual(["VERIFIED:" + s7(H1), []]);
   });
 
   test("an OBSERVING thread withdrawn before its ok satisfies no dependent", () => {
@@ -145,41 +135,6 @@ describe("the fold", () => {
   test("folding event by event ends where one fold of the whole log does", () => {
     const l = log().intent().intent({ thread: "D", setpoint: undefined, needs: ["T"] }).evidence(H1).verify(H1).timeout().drift(H1).evidence(H2).verify(H2).ok(H2).drift(H2);
     expect(oneByOne(l.events)).toEqual(foldThreads(l.events));
-  });
-});
-
-describe("the planner", () => {
-  const proof = (head) => ({ branch: "wt/t-a1", head, tier: "standard", stats: {}, changedFiles: ["src/a.js"], ts: "2026-01-01T00:00:00Z" });
-  const shipped = (head, attempt, l = log().intent({ tier: "L0", owns: ["src/"] })) => l
-    .put({ kind: "dispatch", attempt, assignee: { worker: "w", terminal: "w-" + attempt } }).evidence(head, { attempt })
-    .put({ kind: "proof", role: "system", attempt, proof: proof(head), evidence: { cmd: "kernel", exit: 0, head, summary: null } })
-    .verify(head).put({ kind: "auto_ship_ok", role: "system", attempt, body: "shipped" });
-  const state = (l) => goalState(l.goal(), l.at(), !confirmed(l.at(), l.goal()), () => true);
-
-  test("a shipped goal under observation is open at E1, takes no step and holds up its dependent until the ok", () => {
-    const l = shipped(H1, "a1").intent({ thread: "D", setpoint: undefined, tier: "L0", owns: ["src/"], needs: ["T"] });
-    expect([confirmed(l.at(), l.goal()), energyOf(l.at(), l.goal()), state(l)]).toEqual([false, 1, "observing"]);
-    expect(openGoals(foldThreads([...l.events]), foldAutoState(l.events)).map((g) => g.thread)).toEqual(["T", "D"]);
-    expect(l.plan()).toEqual({ action: "noop" });
-    l.ok(H1);
-    expect([energyOf(l.at(), l.goal()), state(l), l.plan()]).toMatchObject([0, "verified", { action: "launch", thread: "D" }]);
-  });
-
-  test("drift reopens a shipped goal: it launches again with its dead end instead of resting at E0 or being held", () => {
-    const l = shipped(H1, "a1").drift(H1, { dead_end: "no index" });
-    expect([confirmed(l.at(), l.goal()), energyOf(l.at(), l.goal())]).toEqual([false, 4]);
-    expect(l.goal().attempts).toMatchObject([{ id: "a1", status: "drifted", retired: true, reason: "no index" }]);
-    expect(l.plan()).toMatchObject({ action: "launch", thread: "T", phase: "L0->L1" });
-    shipped(H2, "a2", l);
-    expect([l.at().status, energyOf(l.at(), l.goal()), l.plan()]).toEqual(["OBSERVING:" + s7(H2), 1, { action: "noop" }]);
-    l.drift(H2);
-    expect(l.plan().action).toBe("noop");
-    expect(l.at().status).toBe("BLOCKED:observe_breaker");
-  });
-
-  test("a stale drift leaves a shipped goal alone", () => {
-    const l = shipped(H1, "a1").evidence(H2, { attempt: "a1" }).verify(H2).ok(H2).drift(H1);
-    expect([l.goal().attempts[0].status, l.at().status, energyOf(l.at(), l.goal())]).toEqual(["shipped", "VERIFIED:" + s7(H2), 0]);
   });
 });
 
@@ -365,7 +320,7 @@ describe("R5: the window", () => {
 
   test("serve ticks it on the real clock and stops with the server", async () => {
     const r = await waiting(), calls = [];
-    const s = serve({ port: 0, env: r.env, exec: r.exec, chat: { watch() {}, async close() {} }, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0, updateMs: 0, observeMs: 5,
+    const s = serve({ port: 0, env: r.env, exec: r.exec, chat: { watch() {}, async close() {} }, nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0, updateMs: 0, observeMs: 5,
       observeTick: (o) => { calls.push(o); return tickObserveTimeouts({ ...o, now: o.now + 61_000 }); } });
     servers.push(s);
     for (let i = 0; i < 300 && (await r.thread()).status !== "BLOCKED:observe_timeout"; i++) await Bun.sleep(10);
@@ -542,7 +497,7 @@ describe("the contract's observer", () => {
     await r.post("T", "--setpoint", "no 5xx"); await r.post("D", "--needs", "T"); await r.deliver(H1);
     expect((await r.thread()).status).toBe("OBSERVING:" + s7(H1));
     const s = serve({ port: 0, env: { ...r.env, PATH: bin + ":" + process.env.PATH, LOOM_NO_NOTIFY: "1", HC_TERMINAL_ID: "t42", REX_BLOCK: "b7" }, exec: (cmd) => (cmd[0] === "git" ? spawnExec(cmd) : r.exec(cmd)), chat: { watch() {}, async close() {} },
-      nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, autoTickMs: 0, webhookMs: 0, updateMs: 0, observeMs: 10 });
+      nudgeEveryMs: 0, notifyFlushMs: 0, outlineFlushMs: 0, workspaceMs: 0, webhookMs: 0, updateMs: 0, observeMs: 10 });
     servers.push(s);
     for (let i = 0; i < 800 && !(await r.thread()).status.startsWith("VERIFIED"); i++) await Bun.sleep(10);
     expect(await r.thread()).toMatchObject({ status: "VERIFIED:" + s7(H1), observing: false, observed_ok_head: H1 });
@@ -615,7 +570,7 @@ describe("the contract's observer", () => {
       nudgeEveryMs: 0,
       notifyFlushMs: 0,
       outlineFlushMs: 0,
-      autoTickMs: 0,
+      workspaceMs: 0,
       webhookMs: 0,
       updateMs: 0,
       observeMs: 5,

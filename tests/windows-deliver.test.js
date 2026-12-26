@@ -10,7 +10,7 @@ import { deliverReply, unsentOf, unsentWhy, waitingIn } from "../core/view.js";
 import { claimName, nameTaken } from "../cli/winbox.js";
 import { run } from "../cli/feed.js";
 import { change, queued, refuse, rows } from "./store-fixture.js";
-import { drainOutboxes } from "../cli/reconciler.js";
+import { drainOutboxes } from "../cli/outbox.js";
 import { setRole } from "../cli/guard.js";
 import { WAKE } from "../cli/ledger.js";
 

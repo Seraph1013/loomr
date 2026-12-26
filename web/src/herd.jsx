@@ -189,7 +189,7 @@ export function Sidebar(props) {
       const j = await closeWorkspace({ repo, stopWorkers });
       if (props.repo === repo) tree.scope("");
       const crew = j.stoppedWorkers.length ? " \u00b7 stopped " + workers(j.stoppedWorkers.length) : j.keptWorkers.length ? " \u00b7 " + workers(j.keptWorkers.length) + tr(" still running") : "";
-      say(true, tr("Closed ") + repo + crew + (j.autoPaused ? tr(" · auto paused") : ""));
+      say(true, tr("Closed ") + repo + crew);
     } catch (err) { say(false, tr("Not closed ") + repo + " \u00b7 " + err.message); }
     finally { setBusy(null); }
   };
