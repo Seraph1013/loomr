@@ -80,7 +80,7 @@ export async function terminalsView(file, { env = process.env, exec = spawnExec,
   const all = env.FEED_LIVE !== undefined
     ? new Map(env.FEED_LIVE.split(",").map((t) => t.trim()).filter(Boolean).map((id) => [id, null]))
     : new Map([...hc.list.filter((t) => t?.state === "live").flatMap((t) => [t.address, t.name].filter(Boolean).map((id) => [id, t.status ?? null])),
-      ...(hasRex(ix) ? await makeRuntime("rex", { env, exec }).liveStatus() : [])]);
+      ...(hasRex(ix) ? (await makeRuntime("rex", { env, exec }).status()).live : [])]);
   const live = {};
   for (const t of ix.current) if (t.terminal && all.has(t.terminal)) live[t.terminal] = all.get(t.terminal) ?? null;
   return { terminals: mapTerminals(hc.list, terminalRepos({ file, threads: ix.snapshots, terminals: hc.list })), live };

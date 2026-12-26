@@ -2,7 +2,7 @@ import { listLiveOrchestrators } from "./terminals.js";
 import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readSync, rmSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import { makeRuntime, runtimeOf, spawnExec } from "./runtime.js";
+import { makeRuntime, NoAnswer, noAnswer, runtimeOf, spawnExec } from "./runtime.js";
 import { SAFE_GIT, realPath } from "./confine.js";
 import { nameTaken, selfTrust } from "./winbox.js";
 import { loadContract } from "./contract.js";
@@ -32,15 +32,22 @@ export const appendAs = ({ file, caller, key = null, now = Date.now() }, build) 
   appendEvent(file, key, (feed) => makeEvent({ author: caller.author, terminal: caller.terminal, idempotency_key: key, ...externalize(feed, build(feed)) }, now));
 
 export async function liveTerminals(snapshots, env, exec) {
-  if (env.FEED_LIVE !== undefined) return env.FEED_LIVE.split(",").map((t) => t.trim()).filter(Boolean);
-  return new Map((await Promise.all([...new Set(liveCandidates(snapshots).map((t) => t.runtime))].map((n) => makeRuntime(n, { env, exec }).liveStatus()))).flatMap((m) => [...m]));
+  if (env.FEED_LIVE !== undefined) return { live: new Map(env.FEED_LIVE.split(",").map((t) => t.trim()).filter(Boolean).map((id) => [id, null])), unknown: new Map() };
+  const names = [...new Set(liveCandidates(snapshots).filter((t) => !t.retired).map((t) => t.runtime))], seen = await Promise.all(names.map((n) => makeRuntime(n, { env, exec }).status()));
+  return { live: new Map(seen.flatMap((s) => [...s.live])), unknown: new Map(names.flatMap((n, i) => (seen[i].ok ? [] : [[n, seen[i].why]]))) };
 }
+export function showStatus(snapshots, { live, unknown }) {
+  withStatus(snapshots, live);
+  for (const t of snapshots) if (t.status === "STALE" && t.terminal && unknown.has(t.runtime)) t.status = "UNKNOWN:" + t.terminal;
+  return snapshots;
+}
+export const unknownNote = (unknown) => (unknown.size ? "terminals unknown (" + [...unknown].map(([name, why]) => noAnswer(name, why)).join("; ") + ")" : null);
 export async function liveThreads({ file, env, exec }) {
   const { seq, threads } = look(file, (feed) => ({ seq: feed.seq(), threads: feed.threads() }));
-  withStatus(threads, await liveTerminals(threads, env, exec));
-  return { seq, threads };
+  const seen = await liveTerminals(threads, env, exec);
+  return { seq, threads: showStatus(threads, seen), unknown: seen.unknown };
 }
-function buildBriefView(snapshots, { repo = null, now = Date.now(), seq = 0, after = null, cursor, ratchet }) {
+function buildBriefView(snapshots, { repo = null, now = Date.now(), seq = 0, after = null, cursor, ratchet, unknown = new Map() }) {
   const row = (t) => ({ thread: t.thread, status: t.status, repo: t.repo, cursor: cursor.get(t.thread), updated: t.updated, title: t.title });
   const pick = (filter) => selectThreads(snapshots, { filter, repo }).map(row);
   const queue = (filter) => { const all = pick(filter); return { count: all.length, top: all.slice(0, 5) }; };
@@ -48,7 +55,8 @@ function buildBriefView(snapshots, { repo = null, now = Date.now(), seq = 0, aft
     .sort((a, b) => (a.updated < b.updated ? -1 : a.updated > b.updated ? 1 : 0)).map(row);
   const observing = sortThreads(snapshots).filter((t) => (!repo || t.repo === repo) && t.observing)
     .map((t) => ({ ...row(t), head: t.evidence_head, setpoint: t.setpoint, observe_window_s: t.observe_window_s, verified_at: t.verified_at }));
-  return { repo, seq, ...(after !== null ? { after } : {}), idle, blocked: pick("blocked"), live: pick("live"), observing, ready: queue("ready"), stale: queue("stale"), ratchet };
+  const note = unknownNote(unknown), dark = note && { why: note, threads: sortThreads(snapshots).filter((t) => (!repo || t.repo === repo) && t.status.startsWith("UNKNOWN")).map(row) };
+  return { repo, seq, ...(after !== null ? { after } : {}), ...(dark ? { unknown: dark } : {}), idle, blocked: pick("blocked"), live: pick("live"), observing, ready: queue("ready"), stale: queue("stale"), ratchet };
 }
 
 export function briefView(events, snapshots, { repo = null, now = Date.now(), seq = events.length } = {}) {
@@ -109,7 +117,7 @@ export function formatBrief(view, now = Date.now()) {
     const idle = [...view.idle.slice(0, cap).map((t) => `${t.thread}(${relTime(t.updated, now)})`), view.idle.length > cap && `+${view.idle.length - cap} more`].filter(Boolean);
     const obs = view.observing ?? [];
     const rat = view.ratchet ?? [], ratchet = [...rat.slice(0, cap).map((t) => `${t.thread}(${clip(t.reasons.join("; "), 48)})`), rat.length > cap && `+${rat.length - cap} more`].filter(Boolean);
-    out = [head, ...(view.idle.length ? [`IDLE ${view.idle.length}: ${idle.join(", ")}`] : []), "BLOCKED " + view.blocked.length, ...fold(view.blocked, view.blocked.length, tLine(true)), "LIVE " + view.live.length, ...fold(view.live, view.live.length, tLine(true)), ...(obs.length ? ["OBSERVING " + obs.length, ...fold(obs, obs.length, obsLine)] : []), "ready " + view.ready.count, ...fold(view.ready.top, view.ready.count, tLine(false)), "stale " + view.stale.count, ...fold(view.stale.top, view.stale.count, tLine(false)), ...(rat.length ? [`RATCHET ${rat.length}: ${ratchet.join(", ")} · loomr ratchet <T>`] : []), BRIEF_HINT, seqLine].join("\n") + "\n";
+    out = [head, ...(view.idle.length ? [`IDLE ${view.idle.length}: ${idle.join(", ")}`] : []), "BLOCKED " + view.blocked.length, ...fold(view.blocked, view.blocked.length, tLine(true)), "LIVE " + view.live.length, ...fold(view.live, view.live.length, tLine(true)), ...(view.unknown ? [view.unknown.why + " " + view.unknown.threads.length, ...fold(view.unknown.threads, view.unknown.threads.length, tLine(true))] : []), ...(obs.length ? ["OBSERVING " + obs.length, ...fold(obs, obs.length, obsLine)] : []), "ready " + view.ready.count, ...fold(view.ready.top, view.ready.count, tLine(false)), "stale " + view.stale.count, ...fold(view.stale.top, view.stale.count, tLine(false)), ...(rat.length ? [`RATCHET ${rat.length}: ${ratchet.join(", ")} · loomr ratchet <T>`] : []), BRIEF_HINT, seqLine].join("\n") + "\n";
     if (Buffer.byteLength(out) <= BRIEF_BYTES) break;
   }
   return out;
@@ -127,11 +135,12 @@ export async function executeBrief({ file, repo = null, cwd = undefined, dir = n
   });
   const snapshots = rows.map((r) => r.snap);
   const cursor = new Map(rows.map((r) => [r.snap.thread, r.cursor]));
-  withStatus(snapshots, await liveTerminals(snapshots, env, exec));
+  const seen = await liveTerminals(snapshots, env, exec);
+  showStatus(snapshots, seen);
   const since = now - WINDOW_DAYS * 864e5;
   const cands = snapshots.filter((t) => t.verified && !t.retired && (!scope || t.repo === scope) && Date.parse(t.verify?.ts ?? "") >= since);
   const ratchet = ratchetRowsTargeted({ cands, verifies, trails, now, cursor });
-  const view = buildBriefView(snapshots, { repo: scope, now, seq, after, cursor, ratchet });
+  const view = buildBriefView(snapshots, { repo: scope, now, seq, after, cursor, ratchet, unknown: seen.unknown });
   const limits = dir ? limitsText(file, dir, now) : "";
   return { view: limits ? { ...view, limits } : view, text: (limits ? limits + "\n\n" : "") + formatBrief(view, now) };
 }
@@ -167,13 +176,22 @@ export async function foreignLead(file, { caller, t, env, exec }) {
   if (!WIN || !t || !caller) return null;
   const own = ownerOf(file, t), me = bareId(caller);
   if (!own || bareId(own) === me) return null;
-  const leads = (await listLiveOrchestrators({ file, env, exec, repo: t.repo })).filter((l) => l.guarded).map((l) => bareId(l.terminal));
+  let listed;
+  try { listed = await listLiveOrchestrators({ file, env, exec, repo: t.repo }); }
+  catch (e) {
+    if (!(e instanceof NoAnswer)) throw e;
+    return "thread " + t.thread + " belongs to Lead " + bareId(own) + ", which may still be live: " + e.message + ". If the human told you to take it over, pass --force";
+  }
+  const leads = listed.filter((l) => l.guarded).map((l) => bareId(l.terminal));
   return leads.includes(me) && leads.includes(bareId(own)) ? "thread " + t.thread + " belongs to Lead " + bareId(own) + ", which is live and gets its answers and evidence. Leave it to that Lead. If the human told you to take it over, pass --force" : null;
 }
 export async function noticeToLead({ file, env, exec, snap, target, note, sender }) {
-  const dest = await snap.lead({ repo: target.repo, preferred: WIN ? ownerOf(file, target) : target.dispatcher_terminal, since: target.dispatched_at });
+  let silent = null;
+  const dest = await snap.lead({ repo: target.repo, preferred: WIN ? ownerOf(file, target) : target.dispatcher_terminal, since: target.dispatched_at })
+    .catch((e) => { if (!(e instanceof NoAnswer)) throw e; silent = e.message; return null; });
   const to = dest?.to, answer = WIN && note.kind === "reply";
   const later = (why, runtime = dest?.runtime ?? "hc") => { enqueueNotification(file, { to: ownerOf(file, target) ?? to, at: to, runtime, thread: target.thread, repo: target.repo, role: "lead", kind: note.kind, summary: note.summary, text: note.text, why }); return "waiting: " + why; };
+  if (silent) return later(silent);
   if (!dest && answer) return later("no-lead");
   const rt = !dest || bareId(to) === bareId(sender) ? null : makeRuntime(dest.runtime, { env, exec }), live = rt ? await snap.live(rt.name) : null;
   if (!live?.has(to)) return null;
@@ -396,9 +414,10 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
         const wt = !leadAsked && target.terminal && bareId(target.terminal) !== bareId(caller.terminal) ? target.terminal : null;
         let miss = null;
         if (wt) {
-          const rt = makeRuntime(target.runtime ?? runtimeOf(wt), { env, exec }), live = await snap.live(rt.name);
-          const key = [wt, bareId(wt)].find((k) => live.has(k)), status = key === undefined ? "offline" : live.get(key);
-          if (status === "offline" || status === "error") miss = `worker ${wt} is ${status}`;
+          const rt = makeRuntime(target.runtime ?? runtimeOf(wt), { env, exec }), live = await snap.live(rt.name).catch((e) => { if (!(e instanceof NoAnswer)) throw e; return null; });
+          const key = live && [wt, bareId(wt)].find((k) => live.has(k)), status = key === undefined ? "offline" : live?.get(key);
+          if (!live) miss = `not delivered to ${wt}: ${rt.name} did not answer`;
+          else if (status === "offline" || status === "error") miss = `worker ${wt} is ${status}`;
           else {
             const sent = await rt.send(wt, workerNotice({ thread: target.thread, role, kind, summary, eventId: written.event.id }));
             if (sent.ok) {
@@ -406,7 +425,7 @@ export async function executeReply({ file, caller, thread, kind, role, body, blo
               notes.push("notified " + wt);
               if (rt.name === "hc" && bareId(wt) !== bareId(target.dispatcher_terminal)) {
                 armWatchdog(file, { thread: target.thread, repo: target.repo, terminal: wt, eventId: written.event.id, headAtSend: await headOf(exec, target.worktree),
-                  turnAtSend: (await snap.terminal(wt))?.turn ?? null, sentAt: now });
+                  turnAtSend: (await snap.terminal(wt).catch(() => null))?.turn ?? null, sentAt: now });
               }
             } else miss = `not delivered to ${wt}: ${sent.note}`;
           }

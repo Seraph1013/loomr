@@ -1,14 +1,14 @@
 import { readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import { RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
+import { NoAnswer, RUNTIMES, makeRuntime, runtimeOf } from "./runtime.js";
 import { LEAD_ROLE, ringDeliverer, look, readThreads } from "./ledger.js";
 import { claimGone, dropClaim, newClaim, openDb, pidDead, readTx, writeTx } from "./db.js";
 import { sameHead } from "../core/ledger.js";
 import { kvAdvance, kvAll, kvGet, kvPin, kvPut, kvUpdate } from "./store.js";
 import { markerOf, terminalMarkers } from "./registry.js";
 import { processInfo, processTable } from "./win32.js";
-import { hcTerminals, listLiveOrchestrators } from "./terminals.js";
+import { hcRows, listLiveOrchestrators, queryHc } from "./terminals.js";
 
 export const pidPath = (file) => join(dirname(file), "serve.pid");
 
@@ -108,8 +108,8 @@ const mtimeOf = (p) => { try { return statSync(p).mtimeMs; } catch { return Numb
 const onlyShell = (agent) => /(?:^|[\\/])(?:pwsh|powershell|cmd|bash|sh|zsh|fish|nu)(?:\.exe)?$/i.test(String(agent ?? ""));
 export function liveSnapshot({ file, env = process.env, exec } = {}) {
   const lives = new Map(), leads = new Map();
-  let terminals = null, starts = null;
-  const hcList = async () => (terminals ??= await hcTerminals(exec));
+  let asked = null, starts = null;
+  const hcList = () => (asked ??= hcRows(exec));
   const live = async (runtime) => {
     if (!lives.has(runtime)) lives.set(runtime, runtime === "hc" ? new Map(RUNTIMES.hc.live({ terminals: await hcList() })) : await makeRuntime(runtime, { env, exec }).liveStatus());
     return lives.get(runtime);
@@ -131,23 +131,25 @@ export function liveSnapshot({ file, env = process.env, exec } = {}) {
     return starts.get(bare(id)) ?? null;
   };
   async function lead({ repo = null, preferred = null, runtime = null, since = null } = {}) {
-    let newest = null, top = -Infinity;
+    let newest = null, top = -Infinity, silent = null;
+    const leadsSeen = await leadsOf(repo).catch((e) => { if (!(e instanceof NoAnswer)) throw e; silent = e; return []; });
     if (WIN && preferred) {
-      const own = (await leadsOf(repo)).find((l) => l.guarded && bare(l.terminal) === bare(preferred));
+      const own = leadsSeen.find((l) => l.guarded && bare(l.terminal) === bare(preferred));
       if (own) return { to: own.terminal, runtime: "hc", status: own.status ?? null };
     }
-    for (const l of await leadsOf(repo)) {
+    for (const l of leadsSeen) {
       if (!l.guarded) continue;
       const s = (await startOf(l.terminal)) ?? -Infinity;
       if (!newest || s > top) { newest = l; top = s; }
     }
-    if (preferred && !(WIN && (await hcList()).some((x) => x.state === "live" && bare(x.address) === bare(preferred) && onlyShell(x.agent)))) {
+    if (preferred && !(WIN && (await hcList().catch(() => [])).some((x) => x.state === "live" && bare(x.address) === bare(preferred) && onlyShell(x.agent)))) {
       const rt = runtime ?? runtimeOf(preferred), map = await live(rt), key = [preferred, bare(preferred)].find((k) => map.has(k));
       if (key !== undefined) {
         const own = (await startOf(preferred)) ?? (Date.parse(since ?? "") || Infinity);
         if (!newest || bare(newest.terminal) === bare(preferred) || !(top > own)) return { to: preferred, runtime: rt, status: map.get(key) ?? null };
       }
     }
+    if (!newest && silent) throw silent;
     return newest ? { to: newest.terminal, runtime: "hc", status: newest.status ?? null, ...(WIN && preferred ? { instead: bare(preferred) } : {}) } : null;
   }
   const terminal = async (id) => (await hcList()).find((t) => t.state === "live" && (bare(t.address) === bare(id) || t.name === id)) ?? null;
@@ -281,7 +283,7 @@ async function deliverBatch(rows, { file, env, exec, now, maxWaitMs }) {
       dest = (i.role ?? "lead") === "lead"
         ? await snap.lead({ repo: i.repo ?? t?.repo ?? null, preferred: i.to, runtime: i.runtime, since: t?.dispatched_at ?? null })
         : (await snap.live(i.runtime)).has(i.to) ? { to: i.to, runtime: i.runtime, status: (await snap.live(i.runtime)).get(i.to) ?? null } : null;
-    } catch { keep.push(row); continue; }
+    } catch (e) { keep.push(...(e instanceof NoAnswer ? because([row], "no-answer") : [row])); continue; }
     if (!dest && stays && (!t?.retired || now - Date.parse(i.ts) < ANSWER_MS)) { const { at: _at, ...item } = i; keep.push({ id, item: { ...item, why: "no-lead" } }); continue; }
     if (!dest) { dropped++; continue; }
     const k = dest.runtime + "\0" + dest.to;
@@ -340,9 +342,8 @@ export async function tickWorkerWatchdog({ file, env = process.env, exec, now = 
   const out = { kicked: [], escalated: [], disarmed: [], waiting: [] };
   const arms = readArms(file);
   if (!arms.length) return out;
-  const ls = await exec(["hc", "ls", "--json"]).catch(() => null);
-  if (ls?.code !== 0) return { ...out, waiting: arms.map((a) => a.thread) };
-  const terminals = await hcTerminals(async () => ls);
+  const { ok, list: terminals } = await queryHc(exec);
+  if (!ok) return { ...out, waiting: arms.map((a) => a.thread) };
   const threads = new Map(readThreads(file).map((t) => [t.thread, t]));
   for (const arm of arms) {
     const t = threads.get(arm.thread);

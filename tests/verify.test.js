@@ -10,6 +10,7 @@ import { FOLD_VERSION } from "../core/ledger.js";
 import { quoted } from "../core/herd.js";
 import { closeDb } from "../cli/db.js";
 import { seed } from "./store-fixture.js";
+import { pathWithIdleHc } from "./hc-stub.js";
 
 const MAIN = join(import.meta.dir, "../cli/main.js"), made = [];
 afterAll(() => { for (const root of made) { closeDb(join(root, "loomr.db")); rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } });
@@ -31,7 +32,7 @@ async function rig() {
   const base = commit(repo, "a.txt");
   git(repo, "worktree", "add", "-q", "-b", "wt/t", tree);
   const head = commit(tree, "b.txt");
-  const env = { PATH: process.env.PATH, HOME: root, TMPDIR: root, FEED_FILE: file, FEED_AUTHOR: "lead", FEED_LIVE: "", LOOM_NO_NOTIFY: "1", LOOMR_NO_SANDBOX: "1" };
+  const env = { PATH: pathWithIdleHc(), HOME: root, TMPDIR: root, FEED_FILE: file, FEED_AUTHOR: "lead", FEED_LIVE: "", LOOM_NO_NOTIFY: "1", LOOMR_NO_SANDBOX: "1" };
   const cli = async (args, deps = {}) => {
     try { return { err: "", ...(await run(args, { env, stdin: () => "", cwd: tree, ...deps })) }; }
     catch (e) { if (!e.exit) throw e; return { code: e.exit, out: "", err: e.message }; }

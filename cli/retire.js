@@ -2,7 +2,7 @@ import { agentCaller } from "./caller.js";
 import { existsSync, lstatSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { makeRuntime } from "./runtime.js";
+import { makeRuntime, noAnswer } from "./runtime.js";
 import { SAFE_GIT, confineArgv, detectSandbox, isPrivateClone } from "./confine.js";
 import { firstLine } from "../core/view.js";
 import { spellings, under } from "./guard-win.js";
@@ -69,11 +69,19 @@ async function cloneGuard(exec, dir, force, env) {
   return { ok: true, remove: true, main, worktree: dir, clone: true, note: null };
 }
 
-export async function retireOne(t, { exec, env = process.env, dry = false, force = false, record = async () => {} }) {
+export async function retireOne(t, { exec, env = process.env, dry = false, force = false, record = async () => {}, silent = new Map() }) {
   const base = { thread: t.thread, terminal: t.terminal ?? null, worktree: t.worktree ?? null };
   if (!retirable(t)) return { ...base, action: "skip", note: "not finished: " + t.status };
   const runtime = t.terminal && t.runtime ? makeRuntime(t.runtime, { env, exec }) : null;
-  const live = runtime ? await runtime.isLive(t.terminal) : false;
+  let live = false;
+  if (runtime) {
+    const seen = silent.has(t.runtime) ? { ok: false, why: silent.get(t.runtime) } : await runtime.status();
+    if (!seen.ok) {
+      silent.set(t.runtime, seen.why);
+      return { ...base, action: "kept", note: noAnswer(t.runtime, seen.why) + "; " + t.terminal + " may still be live" };
+    }
+    live = seen.live.has(t.terminal);
+  }
   const guard = t.worktree ? await worktreeGuard(exec, t.worktree, force, env) : { ok: true, remove: false, note: null };
   if (!guard.ok) return { ...base, action: "kept", note: guard.note };
   if (!live && !guard.remove) return { ...base, action: "nothing", note: null };

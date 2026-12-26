@@ -6,6 +6,7 @@ import { appendEvent, makeEvent, readEvents } from "../cli/ledger.js";
 import { enqueueNotification, waitsForLead } from "../cli/notify-queue.js";
 import { outboxRoot, prepareOutbox, writeOutboxDraft } from "../cli/confine.js";
 import { closeDb } from "../cli/db.js";
+import { withIdleHc } from "./hc-stub.js";
 
 const win = test.skipIf(process.platform !== "win32"), ROOT = join(import.meta.dir, "..");
 const until = async (ok, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await ok()) return true; await Bun.sleep(40); } return false; };
@@ -15,7 +16,7 @@ function open() {
   try { linkSync(process.execPath, app); } catch { copyFileSync(process.execPath, app); }
   appendEvent(file, null, () => makeEvent({ kind: "intent", role: "orchestrator", thread: "T", repo: "r", author: "a", title: "t" }));
   closeDb(file);
-  const { TMPDIR: _t, ...rest } = process.env, env = { ...rest, HOME: home, USERPROFILE: home, HOME_AT: home, ROOT, FEED_FILE: file, LOOM_NO_NOTIFY: "" };
+  const { TMPDIR: _t, ...rest } = process.env, env = { ...withIdleHc(rest), HOME: home, USERPROFILE: home, HOME_AT: home, ROOT, FEED_FILE: file, LOOM_NO_NOTIFY: "" };
   const p = Bun.spawn([app, join(import.meta.dir, "deliver-window.js")], { env, stdin: "ignore", stdout: "pipe", stderr: "inherit" }), log = [];
   (async () => { let rest = ""; for await (const b of p.stdout) { rest += new TextDecoder().decode(b); const l = rest.split("\n"); rest = l.pop(); for (const x of l) log.push({ ...JSON.parse(x), at: Date.now() }); } })();
   const starts = () => log.filter((x) => x.started).length, running = () => starts() > log.filter((x) => x.ended).length;

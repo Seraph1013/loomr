@@ -1,6 +1,6 @@
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { readFileSync, statSync } from "node:fs";
-import { spawnExec } from "./runtime.js";
+import { makeRuntime, NoAnswer, noAnswer, spawnExec } from "./runtime.js";
 import { customNames, guardedTerminals, terminalMarkers } from "./registry.js";
 import { readThreads, repoOfCwd, DEFAULT_FILE } from "./ledger.js";
 import { REPO_RE } from "./chat.js";
@@ -8,10 +8,12 @@ import { REPO_RE } from "./chat.js";
 export const SHELLS = new Set(["zsh", "bash", "fish", "sh", "shell", "nu", "pwsh", "tmux"]);
 export const bare = (a) => String(a ?? "").replace(/^hc:/, "");
 
-export async function hcTerminals(exec = spawnExec) {
-  const r = await exec(["hc", "ls", "--json"]).catch(() => null);
-  if (r?.code !== 0) return [];
-  try { const l = JSON.parse(r.stdout).terminals; return Array.isArray(l) ? l : []; } catch { return []; }
+export const queryHc = (exec = spawnExec) => makeRuntime("hc", { exec }).query();
+export const hcTerminals = async (exec = spawnExec) => (await queryHc(exec)).list;
+export async function hcRows(exec = spawnExec) {
+  const { ok, list, why } = await queryHc(exec);
+  if (!ok) throw new NoAnswer(noAnswer("hc", why));
+  return list;
 }
 
 const GENERIC = new Set([...SHELLS, "antigravity", "agy", "claude code", "claude-code", "claude", "codex", "pi", "droid", "factory-droid", "agent", "terminal"]);
@@ -81,7 +83,7 @@ export function mapTerminals(list, identity) {
 
 export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process.env, exec = spawnExec, repo = null, terminals = null } = {}) {
   try {
-    const list = terminals ?? (await hcTerminals(exec));
+    const list = terminals ?? (await hcRows(exec));
     const guarded = new Set([...(file ? guardedTerminals(file) : [])].map(bare));
     const names = file ? customNames(file) : new Map();
     let threads = [];
@@ -99,5 +101,8 @@ export async function listLiveOrchestrators({ file = DEFAULT_FILE, env = process
     }
     const busy = (o) => (o.status === "working" ? 1 : 0);
     return out.sort((a, b) => Number(b.guarded) - Number(a.guarded) || busy(b) - busy(a) || (b.turn ?? 0) - (a.turn ?? 0) || a.terminal.localeCompare(b.terminal));
-  } catch { return []; }
+  } catch (e) {
+    if (e instanceof NoAnswer) throw e;
+    return [];
+  }
 }
