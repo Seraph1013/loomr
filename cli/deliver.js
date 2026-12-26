@@ -65,11 +65,10 @@ export async function deliverOnce({ file, env, exec, state, now = Date.now(), se
 }
 
 const wakeOf = (file) => { try { return readFileSync(join(dirname(file), WAKE), "utf8"); } catch { return ""; } };
-function stamp(file) {
-  const parts = [wakeOf(file)];
-  try { for (const d of readdirSync(outboxRoot(file), { withFileTypes: true })) if (d.isDirectory()) parts.push(...readdirSync(join(outboxRoot(file), d.name)).filter((n) => n.endsWith(".json")).map((n) => d.name + "/" + n)); } catch {}
-  return parts.join();
+function draftsOf(file) {
+  try { return readdirSync(outboxRoot(file), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => readdirSync(join(outboxRoot(file), d.name)).filter((n) => n.endsWith(".json")).map((n) => d.name + "/" + n)); } catch { return []; }
 }
+const stamp = (file) => [wakeOf(file), ...draftsOf(file)].join();
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, lingerMs = LINGER_MS, owner = windowOf(), sleep = Bun.sleep, once = deliverOnce, seat = claimName }) {
@@ -84,7 +83,7 @@ export async function watchDeliveries({ file, env, exec, stayMs = STAY_MS, linge
     if (seen !== was || (busy && now - at >= WORK_MS)) {
       at = now; was = seen; mark = wakeOf(file);
       try { await once({ file, env, exec, state, now, seat }); } catch {}
-      try { const left = waitsForLead(file); busy = (left.any && !left.only) || readArms(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
+      try { const left = waitsForLead(file); busy = (left.any && !left.only) || readArms(file).length > 0 || draftsOf(file).length > 0 || readThreads(file).some(waits); } catch { busy = false; }
     }
     await sleep(LOOK_MS);
   }
