@@ -4,6 +4,7 @@ import { loadFeed, pendingOf, deliverReply } from "../core/view.js";
 
 const bin = new URL("../bin/feed", import.meta.url).pathname;
 const dir = mkdtempSync(tmpdir() + "/spec01-e2e-");
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const env = { ...process.env, FEED_FILE: dir + "/feed.db", FEED_AUTHOR: "e2e", FEED_TERMINAL: "e2e-orch" };
 delete env.FEED_LIVE;
 

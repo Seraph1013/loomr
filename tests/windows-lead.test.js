@@ -95,7 +95,7 @@ win("an engine that npm installed as a batch file starts, and gets its many-line
   mkdirSync(join(dir, "node_modules\\pi"), { recursive: true });
   writeFileSync(join(dir, "node_modules\\pi\\cli.js"), "require('fs').writeFileSync(process.env.GOT, JSON.stringify(process.argv.slice(2)))");
   writeFileSync(join(dir, "pi.cmd"), '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nnode "%dp0%\\node_modules\\pi\\cli.js" %*\r\n');
-  copyFileSync(process.execPath, join(dir, "node.exe"));
+  try { linkSync(process.execPath, join(dir, "node.exe")); } catch { copyFileSync(process.execPath, join(dir, "node.exe")); }
   const p = Bun.spawn([process.execPath, join(import.meta.dir, "../cli/main.js"), "lead", "--dir", r.repo, "--agent", "pi", "--unguarded"], { env: { ...r.env, GOT: out, PATH: dir + ";" + r.env.PATH }, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
   expect([await p.exited, await new Response(p.stderr).text()]).toEqual([0, ""]);
   const role = JSON.parse(readFileSync(out, "utf8")).at(-1);

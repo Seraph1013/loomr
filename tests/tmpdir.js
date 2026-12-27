@@ -11,21 +11,29 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 const clear = (dirs, since = false) => {
   const killed = dirs.length && !WIN ? reap(dirs, { since }) : [];
   if (killed.length) console.warn(`tests/tmpdir.js: killed ${killed.length} processes a test left in ${dirs.join(", ")}: ${killed.map((p) => `${p.pid} ${p.command} (cwd ${p.cwd})`).join("; ")}`);
-  for (const d of dirs) try { rmSync(d, { recursive: true, force: true }); } catch (e) { if (!WIN || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(e.code)) throw e; }
+  return dirs.flatMap((d) => {
+    for (let i = 0; ; i++) try { rmSync(d, { recursive: true, force: true }); return []; } catch (e) {
+      if (!["EBUSY", "EPERM", "ENOTEMPTY"].includes(e.code) || i === 3) return [`${d} (${e.code} on ${e.path ?? d})`];
+      Bun.gc(true);
+      Bun.sleepSync(100);
+    }
+  });
 };
-clear(readdirSync(base).flatMap((name) => {
-  const pid = Number(/^loomr-test-(\d+)-/.exec(name)?.[1]), path = join(base, name);
-  return pid && !alive(pid) && lstatSync(path, { throwIfNoEntry: false })?.uid === (process.getuid?.() ?? 0) ? [path] : [];
+const stale = clear(readdirSync(base).flatMap((name) => {
+  const pid = Number(/^loomr-test-(\d+)-/.exec(name)?.[1]), path = join(base, name), st = pid && !alive(pid) ? lstatSync(path, { throwIfNoEntry: false }) : null;
+  return st?.isDirectory() && st.uid === (process.getuid?.() ?? 0) ? [path] : [];
 }));
+if (stale.length) console.warn(`tests/tmpdir.js: cannot remove what an earlier run left: ${stale.join("; ")}`);
 
-const dir = mkdtempSync(join(base, `loomr-test-${process.pid}-`)), bin = join(dir, "bin"), { PATH, HOME } = process.env, { spawn, spawnSync, which } = Bun;
+const dir = mkdtempSync(join(base, `loomr-test-${process.pid}-`)), bin = join(dir, "bin"), { PATH, HOME, TMPDIR, TEMP, TMP } = process.env, { spawn, spawnSync, which } = Bun;
 mkdirSync(bin);
+if (WIN) spawnSync([process.execPath, join(import.meta.dir, "rmlater.js"), "start", String(process.pid), dir], { stdio: ["ignore", "ignore", "inherit"] });
 const NONE = "tests/tmpdir.js: a test run has no terminals, inject exec to give it some";
 for (const name of ["hc", "rex"]) {
   writeFileSync(join(bin, name), `#!/bin/sh\necho '${NONE}' >&2\nexit 1\n`, { mode: 0o755 });
   if (WIN) writeFileSync(join(bin, name + ".cmd"), `@echo off\r\necho ${NONE} 1>&2\r\nexit /b 1\r\n`);
 }
-Object.assign(process.env, { TMPDIR: dir, PATH: bin + delimiter + (PATH ?? ""), HOME: join(dir, "home") });
+Object.assign(process.env, { TMPDIR: dir, ...(WIN ? { TEMP: dir, TMP: dir } : {}), PATH: bin + delimiter + (PATH ?? ""), HOME: join(dir, "home") });
 await import("../cli/db.js");
 if (HOME === undefined) delete process.env.HOME; else process.env.HOME = HOME;
 process.env.FEED_FILE = join(dir, "home", "loomr", ".state", "loomr.db");
@@ -34,4 +42,10 @@ Object.assign(Bun, { spawn: inherit(spawn), spawnSync: inherit(spawnSync), which
 
 const tree = WIN ? (await import("../cli/win32.js?reap")).holdTree() : null;
 if (WIN) { const path = join(import.meta.dir, "../cli/caller.js"), real = { ...(await import(path)) }; mock.module(path, () => ({ ...real, typedByPerson: async (o = {}) => (o.line ? real.typedByPerson(o) : false), agentCaller: (o = {}) => (o.line ? real.agentCaller(o) : null), notPerson: async (o = {}) => (o.line ? real.notPerson(o) : null) })); }
-afterAll(() => { Object.assign(process.env, { TMPDIR: base, PATH }); tree?.kill(); clear([dir], true); });
+afterAll(() => {
+  for (const [k, v] of Object.entries({ TMPDIR, TEMP, TMP, PATH })) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  tree?.kill();
+  if (process.cwd().startsWith(dir)) process.chdir(base);
+  const left = clear([dir], true);
+  if (left.length && !WIN) throw new Error(`tests/tmpdir.js: cannot remove this run's temp dir: ${left.join("; ")}`);
+}, 60_000);

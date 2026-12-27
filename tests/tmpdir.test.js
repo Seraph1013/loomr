@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strays } from "./strays.js";
@@ -20,7 +20,7 @@ const fixture = (names, body = LEAK) => {
   const dir = mkdtempSync(join(tmpdir(), "scope-")), base = join(dir, "tmp"), files = names.map((n) => `${n}.test.js`);
   mkdirSync(base);
   names.forEach((n) => writeFileSync(join(dir, `${n}.test.js`), typeof body === "function" ? body(n) : body));
-  const run = (args = [], env = {}) => Bun.spawnSync([process.execPath, "test", "--preload", SCOPE, ...args, ...files], { cwd: dir, env: { ...process.env, TMPDIR: base, ...env }, stdout: "pipe", stderr: "pipe" });
+  const run = (args = [], env = {}) => Bun.spawnSync([process.execPath, "test", "--preload", SCOPE, ...args, ...files], { cwd: dir, env: { ...process.env, TMPDIR: base, TEMP: base, TMP: base, ...env }, stdout: "pipe", stderr: "pipe" });
   return { dir, base, run, done: () => rmSync(dir, { recursive: true, force: true }) };
 };
 
@@ -55,7 +55,9 @@ for (const [how, args] of [["one file", null], ["several files in one process", 
     f.done();
   });
 
-test("a run killed by SIGKILL cannot clean up; the next run removes its dir by the dead pid and leaves a live run's alone", () => {
+const WIN = process.platform === "win32", posix = test.skipIf(WIN), win = test.skipIf(!WIN);
+
+posix("a run killed by SIGKILL cannot clean up; the next run removes its dir by the dead pid and leaves a live run's alone", () => {
   const f = fixture(["self"]);
   expect(f.run([], { KILL: "1" }).signalCode).toBe("SIGKILL");
   expect(readdirSync(f.base)).toEqual([expect.stringMatching(/^loomr-test-\d+-/)]);
@@ -69,7 +71,7 @@ test("a run killed by SIGKILL cannot clean up; the next run removes its dir by t
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return e.code === "ESRCH"; } };
 const allGone = (pids) => { for (let i = 0; i < 200 && !pids.every(gone); i++) Bun.sleepSync(10); return pids.filter((p) => !gone(p)); };
 
-test("no process a test started in its temp dir outlives the run: each one's whole group is killed", () => {
+posix("no process a test started in its temp dir outlives the run: each one's whole group is killed", () => {
   const f = fixture(["reconcile"], SPAWN), out = join(f.dir, "pids"), r = f.run([], { OUT: out });
   const pids = JSON.parse(readFileSync(out, "utf8"));
   expect([r.exitCode, r.stderr.toString()]).toEqual([0, expect.stringMatching(/killed 2 processes a test left/)]);
@@ -77,7 +79,7 @@ test("no process a test started in its temp dir outlives the run: each one's who
   f.done();
 });
 
-test("a run killed by SIGKILL leaves its processes behind; the next run kills them before it removes their dir", () => {
+posix("a run killed by SIGKILL leaves its processes behind; the next run kills them before it removes their dir", () => {
   const f = fixture(["reconcile"], SPAWN), out = join(f.dir, "pids");
   expect(f.run([], { OUT: out, KILL: "1" }).signalCode).toBe("SIGKILL");
   const pids = JSON.parse(readFileSync(out, "utf8"));
@@ -86,3 +88,48 @@ test("a run killed by SIGKILL leaves its processes behind; the next run kills th
   expect([readdirSync(f.base), strays([f.base]), allGone(pids)]).toEqual([[], [], []]);
   f.done();
 });
+
+const HELD = `import { expect, test } from "bun:test"; import { Database } from "bun:sqlite"; import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
+const held = [];
+const fill = () => {
+  const d = mkdtempSync(join(tmpdir(), "held-")), db = new Database(join(d, "loomr.db"));
+  db.run("create table t (x)"); held.push(db);
+  if (process.env.OUTSIDE) symlinkSync(process.env.OUTSIDE, join(d, "out"), "junction");
+  mkdirSync(join(d, "cwd"));
+  const child = Bun.spawn(["ping", "-n", "600", "127.0.0.1"], { cwd: join(d, "cwd"), stdio: ["ignore", "ignore", "ignore"] });
+  if (process.env.OUT) writeFileSync(process.env.OUT, String(child.pid));
+};
+test("held", async () => {
+  fill();
+  if (process.env.HOW === "fail") expect(1).toBe(2);
+  if (process.env.HOW === "timeout" || process.env.HOW === "hang") await Bun.sleep(600_000);
+}, process.env.HOW === "hang" ? 600_000 : 2_000);`;
+
+for (const [how, code] of [["pass", 0], ["fail", 1], ["timeout", 1]])
+  win(`Windows: a run that ends by ${how} with a database open, a child in its temp dir and a junction out of it leaves nothing, and keeps the junction's target`, () => {
+    const f = fixture(["held"], HELD), outside = join(f.dir, "outside"), out = join(f.dir, "pid");
+    mkdirSync(outside); writeFileSync(join(outside, "keep"), "x");
+    const r = f.run([], { HOW: how, OUTSIDE: outside, OUT: out });
+    expect(r.exitCode).toBe(code);
+    expect([readdirSync(f.base), existsSync(join(outside, "keep")), allGone([Number(readFileSync(out, "utf8"))])]).toEqual([[], true, []]);
+    f.done();
+  }, 60_000);
+
+win("Windows: a run killed with its whole process tree still has its temp dir removed", async () => {
+  const f = fixture(["held"], HELD), out = join(f.dir, "pid");
+  const run = Bun.spawn([process.execPath, "test", "--preload", SCOPE, "held.test.js"], { cwd: f.dir, env: { ...process.env, TEMP: f.base, TMP: f.base, HOW: "hang", OUT: out }, stdout: "ignore", stderr: "ignore" });
+  for (let i = 0; i < 300 && !existsSync(out); i++) await Bun.sleep(100);
+  expect(readdirSync(f.base)).toHaveLength(1);
+  Bun.spawnSync(["taskkill", "/f", "/t", "/pid", String(run.pid)]);
+  for (let i = 0; i < 300 && readdirSync(f.base).length; i++) await Bun.sleep(100);
+  expect(readdirSync(f.base)).toEqual([]);
+  f.done();
+}, 90_000);
+
+test("the next run removes the dir a dead run left and keeps a live run's", () => {
+  const f = fixture(["self"]), dead = Bun.spawnSync([process.execPath, "-e", "0"]).pid, live = `loomr-test-${process.pid}-live`;
+  for (const name of [`loomr-test-${dead}-left`, live]) mkdirSync(join(f.base, name));
+  expect(f.run().exitCode).toBe(0);
+  expect(readdirSync(f.base)).toEqual([live]);
+  f.done();
+}, 60_000);

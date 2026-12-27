@@ -109,9 +109,16 @@ function launch(cmd, agent, { env = {}, stub = STUB } = {}) {
   return { pid: p.pid, done, who, marks, file, repo, out };
 }
 
-test("loomr lead becomes the agent: same pid, no loomr left above it, the marker written first and ending with it", async () => {
+let built = null;
+function compiled() {
+  if (built) return built;
   const bin = join(tmp(), "loomr");
   expect(Bun.spawnSync(["bun", "build", "--compile", "--minify", "--bytecode", SRC, "--outfile", bin], { cwd: dirname(bin) }).exitCode).toBe(0);
+  return (built = bin);
+}
+
+test("loomr lead becomes the agent: same pid, no loomr left above it, the marker written first and ending with it", async () => {
+  const bin = compiled();
   for (const [cmd, agent] of [[[process.execPath, SRC], "agy"], ...["agy", "claude", "codex", "pi"].map((a) => [[bin], a])]) {
     const l = launch(cmd, agent, { env: { HC_TERMINAL_ID: "t42" } });
     expect(await l.done).toEqual({ code: 7, stdout: "agent got hello\n", stderr: "" });
@@ -151,8 +158,7 @@ test("a marker with a pid holds while that process lives, over guard on and a re
 });
 
 test("agy and codex leads start disarmed for this session only: source and compiled binary print the same flags", async () => {
-  const dir = tmp(), home = tmp(), bin = join(tmp(), "loomr");
-  expect(Bun.spawnSync(["bun", "build", "--compile", "--minify", "--bytecode", SRC, "--outfile", bin], { cwd: dirname(bin) }).exitCode).toBe(0);
+  const dir = tmp(), home = tmp(), bin = compiled();
   const env = { PATH: process.env.PATH, HOME: home, FEED_FILE: join(dir, "loomr.db"), FEED_LIVE: "", HC_TERMINAL_ID: "t42" };
   const plans = (agent, extra = {}) => [[process.execPath, SRC], [bin]].map((cmd) => JSON.parse(Bun.spawnSync([...cmd, "lead", "--agent", agent, "--dir", dir, "--repo", "alpha", "--print-cmd"], { env: { ...env, ...extra } }).stdout.toString()));
   for (const { cmd, args } of plans("agy")) {
